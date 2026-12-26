@@ -29,6 +29,8 @@ async function page() {
 }
 /** What the X button sends, to the window with our title. The app has another, invisible window that Windows may take for the main one. */
 const close = () => ps(`Add-Type -Name U -Namespace W -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'; [void][W.U]::PostMessage([W.U]::FindWindow('Tauri Window', 'Lomodo'), 0x112, [IntPtr]0xF060, [IntPtr]::Zero)`);
+/** Asks Windows itself where the icon next to the clock is. An answer means that it is there, also behind the small arrow. */
+const icon = () => ps(`Add-Type -Name T -Namespace W -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct Id { public int size; public IntPtr window; public uint id; public Guid guid; } [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); [DllImport("shell32.dll")] public static extern int Shell_NotifyIconGetRect(ref Id i, out Guid r); public static bool Has(uint pid) { IntPtr h = IntPtr.Zero; while ((h = FindWindowEx(IntPtr.Zero, h, "tray_icon_app", null)) != IntPtr.Zero) { uint owner; GetWindowThreadProcessId(h, out owner); if (owner != pid) continue; for (uint n = 0; n < 20; n++) { Id i = new Id(); i.size = Marshal.SizeOf(typeof(Id)); i.window = h; i.id = n; Guid r; if (Shell_NotifyIconGetRect(ref i, out r) == 0) return true; } } return false; }'; [W.T]::Has(${app.pid})`) === 'True';
 let api;
 const answers = () => fetch(`http://127.0.0.1:${api.port}/v1/models`, { headers: { Authorization: `Bearer ${api.key}` } }).then((r) => r.ok);
 
@@ -37,13 +39,22 @@ let serve;
 try {
   await page();
   api = await call('settings');
+  await call('saveSettings', { ...api, tray: false });
+  await wait(300);
+  check('no icon with the setting off', !icon());
   await call('saveSettings', { ...api, tray: true });
+  check('the icon appears with the setting on', await until(icon));
   const [model] = await fetch('http://127.0.0.1:41734/app/events').then(async (r) => {
     const reader = r.body.getReader(); let text = '';
     while (!/"type":"models".*\n\n/.test(text)) text += new TextDecoder().decode((await reader.read()).value);
     await reader.cancel();
     return JSON.parse(text.split('\n').find((l) => l.includes('"type":"models"')).slice(6)).models;
   });
+  close();
+  check('without a model: the window closes', await until(() => !ours().includes('msedgewebview2')), ours());
+  check('without a model: icon and API stay', icon() && await answers() && !ours().includes('llama-server'));
+  await window().ended;
+  check('without a model: opens again', await (await page()).getByRole('navigation').isVisible());
   await call('load', model.id);
   await wait(500);
   close();
