@@ -3,6 +3,8 @@ import { type IncomingMessage, type Server, type ServerResponse, createServer, r
 import { connect } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
+import { LONGEST, isSilent, joinText, splitSpeech } from '../src/lib/transcript.ts';
+import { readWav, wavBytes } from '../src/lib/wav.ts';
 import { languageOf, spoken } from './spoken.ts';
 
 export type Item = Record<string, unknown>;
@@ -214,16 +216,16 @@ export class Gateway {
     const form = await new Response(await readAll(request), { headers: { 'Content-Type': type } }).formData()
       .catch(() => { throw new ApiError(400, 'invalid_form', "Send a form with the sound in 'file'."); });
     this.#check(form.get('model'));
-    if (!(form.get('file') instanceof Blob)) throw new ApiError(400, 'invalid_form', "The sound is missing. Send it as 'file'.", 'file');
+    const file = form.get('file');
+    if (!(file instanceof Blob)) throw new ApiError(400, 'invalid_form', "The sound is missing. Send it as 'file'.", 'file');
     const format = String(form.get('response_format') ?? 'json');
     if (!['json', 'text'].includes(format)) throw new ApiError(400, 'unsupported_format', `'${format}' is not possible, because the model gives no times. Use 'json' or 'text'.`, 'response_format');
     form.set('response_format', 'json');
-    if (!this.target) throw this.#absent();
-    const { url, key } = this.target;
     const control = new AbortController();
     response.once('close', () => control.abort());
-    const answer = await fetch(`${url}/v1/audio/transcriptions`, { method: 'POST', signal: control.signal, headers: { Authorization: `Bearer ${key}` }, body: form });
-    if (!answer.ok) throw await refusal(answer, '/v1/audio/transcriptions');
+    const wav = readWav(await file.arrayBuffer());
+    if (wav && wav.samples.length > LONGEST * wav.rate) return this.#transcribeLong(wav, form, format, response, control.signal);
+    const answer = await this.transcribe(form, control.signal);
     if (format === 'text' && form.get('stream') !== 'true') {
       response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(((await answer.json()) as { text: string }).text);
       return;
@@ -231,6 +233,34 @@ export class Gateway {
     response.writeHead(200, { 'Content-Type': answer.headers.get('content-type') ?? 'application/json' });
     for await (const chunk of answer.body ?? []) response.write(chunk);
     response.end();
+  }
+
+  /** Some models only take short sounds, so a long WAV file is sent in parts. */
+  async #transcribeLong({ samples, rate }: { samples: Float32Array; rate: number }, form: FormData, format: string, response: ServerResponse, signal: AbortSignal) {
+    const stream = form.get('stream') === 'true';
+    form.delete('stream');
+    const send = (event: object) => response.write(`data: ${JSON.stringify(event)}\n\n`);
+    let text = '';
+    for (const piece of splitSpeech(samples, rate)) {
+      if (isSilent(piece)) continue;
+      form.set('file', new Blob([wavBytes(piece, rate)], { type: 'audio/wav' }), 'part.wav');
+      const next = joinText(text, ((await (await this.transcribe(form, signal)).json()) as { text: string }).text);
+      if (stream && !response.headersSent) response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+      if (stream && next !== text) send({ type: 'transcript.text.delta', delta: next.slice(text.length) });
+      text = next;
+    }
+    if (!stream) return format === 'text' ? void response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(text) : json(response, 200, { text });
+    if (!response.headersSent) response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+    send({ type: 'transcript.text.done', text });
+    response.end('data: [DONE]\n\n');
+  }
+
+  async transcribe(form: FormData, signal: AbortSignal): Promise<Response> {
+    if (!this.target) throw this.#absent();
+    const { url, key } = this.target;
+    const answer = await fetch(`${url}/v1/audio/transcriptions`, { method: 'POST', signal, headers: { Authorization: `Bearer ${key}` }, body: form });
+    if (!answer.ok) throw await refusal(answer, '/v1/audio/transcriptions');
+    return answer;
   }
 
   async #embed(request: IncomingMessage, response: ServerResponse) {
@@ -435,6 +465,9 @@ function refused(status: number, body: string, path: string): ApiError {
   if (error.type === 'exceed_context_size_error') {
     return new ApiError(400, 'context_length_exceeded', `The request has ${error.n_prompt_tokens} tokens, and the model reads at most ${error.n_ctx} now. Shorten it, or choose a longer context length in the settings of Lomodo.`,
       path === '/v1/responses' ? 'input' : path.includes('audio') ? 'file' : 'messages');
+  }
+  if (/audio may be too long/i.test(said)) {
+    return new ApiError(400, 'audio_too_long', `This model takes at most ${LONGEST} seconds in this format. Send a 16-bit WAV file, which Lomodo splits by itself, or send shorter parts.`, 'file');
   }
   if (/failed to load image or audio/i.test(said)) {
     return path.includes('audio') ? new ApiError(400, 'invalid_audio', 'This file could not be read as sound. Use WAV, MP3 or FLAC.', 'file')

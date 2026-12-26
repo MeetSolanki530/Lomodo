@@ -1,6 +1,6 @@
 // All text of the app. A label may appear once per screen (tests check this).
 export const strings = {
-  nav: { label: 'Main', chat: 'Chat', embeddings: 'Embeddings', models: 'Models', downloads: 'Downloads', api: 'API', settings: 'Settings' },
+  nav: { label: 'Main', chat: 'Chat', transcribe: 'Transcribe', embeddings: 'Embeddings', models: 'Models', downloads: 'Downloads', api: 'API', settings: 'Settings' },
   running: (n: number) => `Downloads (${n})`,
   memory: {
     choose: 'Choose a model', loading: (name: string) => `Loading ${name}`, menu: 'Your models',
@@ -31,7 +31,16 @@ export const strings = {
     idle: 'No model is loaded', none: 'There is no model on this PC yet', find: 'Find one',
     ready: (name: string) => `${name} is ready`, load: (name: string) => `Load ${name}`,
     private: 'Chats are saved on this PC only.',
-    cannot: (name: string) => `${name} makes embeddings and cannot chat`, toEmbeddings: 'Try it with your texts', needsChat: 'Load a chat model to go on',
+    cannot: (name: string) => `${name} makes embeddings and cannot chat`, toEmbeddings: 'Try it with your texts',
+    onlyHears: (name: string) => `${name} writes down speech and cannot chat`, toTranscribe: 'Try it with a recording', needsChat: 'Load a chat model to go on',
+  },
+  transcribe: {
+    choose: 'Choose a recording', record: 'Record', stopRecording: 'Stop recording', recorded: 'My recording', noMicrophone: 'The microphone is not available. Check the Windows privacy settings.',
+    ready: (name: string) => `${name} is ready`, loading: (name: string) => `${name} is loading`, how: 'You can also drop a sound or video file here. Long recordings work too.',
+    idle: 'No model that hears speech is loaded', none: 'There is no speech model on this PC yet', what: 'These models write down what is said in a recording.',
+    find: 'Find one', load: (name: string) => `Load ${name}`,
+    writing: 'Written down so far', progress: (now: string, all: string) => `${now} of ${all}`, stop: 'Stop', stopped: 'Stopped before the end.',
+    nothing: 'No speech was found in it.', unreadable: 'This file could not be read as sound.', copy: 'Copy text', copied: 'Copied', save: 'Save as file',
   },
   embeddings: {
     texts: 'Texts to search', each: 'One text per line', question: 'What are you looking for?', compare: 'Compare',
@@ -49,7 +58,7 @@ export const strings = {
     short: 'Name for other apps', change: 'Change name', shortHelp: 'Leave it empty for the automatic name.',
     search: 'Search Hugging Face', local: 'On this PC', online: 'Most downloaded', results: 'Results',
     folder: 'Open folder', size: 'Size', context: 'Longest context', reads: 'Reads', licence: 'Licence', text: 'Text',
-    images: 'images', sound: 'sound', answers: 'Answers with', speech: 'Text and speech', embeddings: 'Embeddings', compression: 'Compression', load: 'Load', unload: 'Unload', loading: 'Loading',
+    images: 'images', sound: 'sound', answers: 'Answers with', speech: 'Text and speech', embeddings: 'Embeddings', written: 'The spoken words as text', compression: 'Compression', load: 'Load', unload: 'Unload', loading: 'Loading',
     download: 'Download', remove: 'Delete from PC', sure: 'Delete the file for good?', yes: 'Delete', keep: 'Keep',
     inUse: 'In use', none: 'Nothing found.', noneLocal: 'Nothing here yet. Pick a model below to download it.',
     pick: 'Select a model.', searching: 'Searching', show: 'Show download',

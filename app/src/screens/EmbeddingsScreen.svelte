@@ -60,7 +60,7 @@
     <p class="muted">{text.what}</p>
     <div class="choices">
       {#each own as model (model.id)}<button class="primary" disabled={app.status.state === 'loading'} onclick={() => app.load(model.id)}>{text.load(model.name)}</button>
-      {:else}<button class="primary" onclick={() => { app.query = 'embed'; app.screen = 'models'; }}>{text.find}</button>{/each}
+      {:else}<button class="primary" onclick={() => { app.findModels('embeddings'); }}>{text.find}</button>{/each}
     </div>
   </div>
 {/if}

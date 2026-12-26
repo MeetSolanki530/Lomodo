@@ -107,7 +107,11 @@ async function command([name, ...rest]: string[]): Promise<boolean> {
   const store = () => { const { data, models } = folders(); return new Store(join(data, 'app.db'), { folder: models }); };
   switch (name) {
     case 'serve': await serve(rest.join(' ') || undefined); return true;
-    case 'list': console.log(modelList(new Library(() => store().settings().folder, () => {}).models()) || 'There is no model on this PC yet.'); break;
+    case 'list': {
+      const book = store();
+      console.log(modelList(new Library(() => book.settings().folder, () => {}, undefined, undefined, book).models()) || 'There is no model on this PC yet.');
+      break;
+    }
     case 'key': console.log(store().settings().key); break;
     case 'version': case '--version': case '-v': console.log(version); break;
     case 'help': case '--help': case '-h': console.log(usage); break;

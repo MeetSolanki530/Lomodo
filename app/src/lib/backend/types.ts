@@ -207,4 +207,6 @@ export interface Backend extends Calls {
   streamChat: StreamChat;
   /** Makes a WAV file from a short text. */
   speak(text: string): Promise<Blob>;
+  /** Writes down a WAV file of at most half a minute. */
+  transcribe(sound: Blob, signal: AbortSignal): Promise<string>;
 }

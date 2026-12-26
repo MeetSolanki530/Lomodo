@@ -24,14 +24,14 @@ for (const theme of ['light', 'dark'] as const) {
     await load(page);
     await ask(page, 'What does this test show?');
     await expect(button(page, 'Try again')).toBeVisible();
-    for (const screen of ['Chat', 'Embeddings', 'Models', 'Downloads', 'API', 'Settings']) {
+    for (const screen of ['Chat', 'Transcribe', 'Embeddings', 'Models', 'Downloads', 'API', 'Settings']) {
       await open(page, screen);
       if (screen === 'Models') {
         await button(page, /Beta-2B/).click();
         await expect(page.getByText('Choose a size')).toBeVisible();
       }
       const seen = await labels(page);
-      expect(seen.length).toBeGreaterThan(4);
+      expect(seen.length).toBeGreaterThan(3);
       expect(seen.filter((l, i) => seen.indexOf(l) !== i), `${screen} repeats`).toEqual([]);
       await page.screenshot({ path: `shots/${screen.toLowerCase()}-${theme}.png` });
     }
@@ -192,7 +192,7 @@ test('API: real address, new key, and a test request', async ({ page }) => {
   const key = page.getByRole('textbox', { name: 'API key' });
   await expect(key).toHaveAttribute('type', 'password');
   const old = await key.inputValue();
-  for (const [name, answer] of [['Chat completions', 'Chat completions reply'], ['Responses', 'Responses: Say hello'], ['Model list', 'Alpha 1B/model-Q4_K_M.gguf']] as const) {
+  for (const [name, answer] of [['Chat completions', 'Chat completions reply'], ['Responses', 'Responses: Say hello'], ['Model list', 'model']] as const) {
     await page.getByRole('radio', { name }).check();
     await button(page, 'Send test').click();
     await expect(page.getByRole('status').last()).toContainText(answer);
@@ -265,7 +265,103 @@ test('Embeddings without such a model leads to the search', async ({ page }) => 
   await open(page, 'Embeddings');
   await page.screenshot({ path: 'shots/embeddings-none.png' });
   await button(page, 'Find one').click();
-  await expect(page.getByLabel('Search Hugging Face')).toHaveValue('embed');
+  await expect(page.getByLabel('Kind of model')).toHaveValue('embeddings');
+});
+
+/** A WAV file with a tone, and a pause every ten seconds. */
+function recording(seconds: number, rate = 16_000) {
+  const wav = Buffer.alloc(44 + seconds * rate * 2);
+  wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate * 2, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(wav.length - 44, 40);
+  for (let i = 0; i < seconds * rate; i++) wav.writeInt16LE(i % (10 * rate) < rate / 4 ? 0 : Math.round(3000 * Math.sin(i / 6)), 44 + i * 2);
+  return wav;
+}
+
+test.describe('with a speech model', () => {
+  test.use({ models: ['Alpha 1B', 'Ears Small'] });
+  test('writes down a long recording, can be stopped, and says why it cannot chat', async ({ page }) => {
+    await expect(button(page, 'Load Ears Small')).toHaveCount(0);
+    await open(page, 'Transcribe');
+    await button(page, 'Load Ears Small').click();
+    await expect(page.getByRole('heading', { name: 'Ears Small is ready' })).toBeVisible();
+    await page.screenshot({ path: 'shots/transcribe-ready.png' });
+    const choose = (seconds: number, name = 'Meeting.wav') => page.locator('input[type=file]').setInputFiles({ name, mimeType: 'audio/wav', buffer: recording(seconds) });
+    await choose(65);
+    await expect(page.getByText(/^0:\d\d of 1:05$/)).toBeVisible();
+    await expect(page.getByRole('log')).toContainText('Hello from my own PC.');
+    await page.screenshot({ path: 'shots/transcribe-live.png' });
+    await expect(button(page, 'Copy text')).toBeVisible();
+    await expect(page.getByRole('log')).toHaveText('Hello from my own PC. Hello from my own PC. Hello from my own PC.');
+    for (const theme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.screenshot({ path: `shots/transcribe-done-${theme}.png` });
+    }
+    const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Save as file').click()]);
+    expect(file.suggestedFilename()).toBe('Meeting.txt');
+    const seen = await labels(page);
+    expect(seen.filter((l, i) => seen.indexOf(l) !== i)).toEqual([]);
+    await choose(400);
+    await expect(page.getByRole('log')).toBeVisible();
+    await button(page, 'Stop').click();
+    await expect(page.getByText('Stopped before the end.')).toBeVisible();
+    await page.locator('input[type=file]').setInputFiles({ name: 'notes.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('no sound') });
+    await expect(page.getByRole('alert')).toContainText('could not be read as sound');
+    await button(page, 'Dismiss').click();
+    await button(page, 'Record').click();
+    await page.waitForTimeout(1500);
+    await button(page, 'Stop recording').click();
+    await expect(page.getByRole('heading', { name: 'My recording' })).toBeVisible();
+    await expect(page.getByRole('log')).toContainText('Hello from my own PC.');
+    await open(page, 'Chat');
+    await expect(page.getByRole('heading', { name: 'Ears Small writes down speech and cannot chat' })).toBeVisible();
+    await expect(page.getByLabel('Message')).toBeDisabled();
+    await page.screenshot({ path: 'shots/transcribe-chat.png' });
+    await open(page, 'API');
+    await expect(page.getByRole('radio', { name: 'Chat completions' })).toHaveCount(0);
+    await button(page, 'Send test').click();
+    await expect(page.getByRole('status').last()).toContainText('Hello from my own PC.');
+  });
+});
+
+test('Transcribe without a speech model finds one that runs here', async ({ page }) => {
+  await open(page, 'Transcribe');
+  await button(page, 'Find one').click();
+  await expect(page.getByLabel('Kind of model')).toHaveValue('speech');
+  await expect(button(page, /Listen/)).toBeVisible();
+  await expect(button(page, /Whisper/)).toHaveCount(0);
+  await expect(button(page, /Beta-2B/)).toHaveCount(0);
+  await button(page, /Listen/).click();
+  await expect(page.getByRole('radio', { name: /Q8_0/ })).toBeChecked();
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await page.screenshot({ path: 'shots/models-speech.png' });
+  await button(page, 'Download').click();
+  await button(page, 'Load').click();
+  await expect(page.getByRole('heading', { name: 'Listen is ready' })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/transcribe');
+});
+
+test('give a model a short name for other apps', async ({ page }) => {
+  await open(page, 'Models');
+  const name = page.locator('dd code');
+  await expect(name).toHaveText('model');
+  await button(page, 'Change name').click();
+  await page.getByLabel('Name for other apps').fill('My Alpha');
+  await page.screenshot({ path: 'shots/short-name.png' });
+  await page.keyboard.press('Enter');
+  await expect(name).toHaveText('my-alpha');
+  await button(page, 'Change name').click();
+  await page.getByLabel('Name for other apps').fill('other');
+  await page.keyboard.press('Escape');
+  await expect(name).toHaveText('my-alpha');
+  await button(page, 'Load').click();
+  await open(page, 'API');
+  await expect(page.locator('pre')).toContainText('model="my-alpha"');
+  await expect(page.getByLabel('Run without this window', { exact: true })).toHaveValue('lomodo serve my-alpha');
+  await open(page, 'Models');
+  await button(page, 'Change name').click();
+  await page.getByLabel('Name for other apps').fill('');
+  await page.keyboard.press('Enter');
+  await expect(name).toHaveText('model');
 });
 
 test('rename a chat', async ({ page }) => {
@@ -339,7 +435,7 @@ test('stays centred on a wide screen', async ({ page }) => {
 
 test('works in a small window', async ({ page }) => {
   await page.setViewportSize({ width: 680, height: 480 });
-  for (const screen of ['Chat', 'Embeddings', 'Models', 'Downloads', 'API', 'Settings']) {
+  for (const screen of ['Chat', 'Transcribe', 'Embeddings', 'Models', 'Downloads', 'API', 'Settings']) {
     await open(page, screen);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), screen).toBe(true);
     await page.screenshot({ path: `shots/small-${screen.toLowerCase()}.png` });

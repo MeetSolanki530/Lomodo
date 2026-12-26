@@ -18,7 +18,7 @@ export class Store implements ResponseLog, NameBook {
   #db: DatabaseSync;
 
   constructor(file: string, defaults: Pick<Settings, 'folder'>) {
-    this.#db = new DatabaseSync(file);
+    this.#db = new DatabaseSync(file, { timeout: 5000 });
     this.#db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;

@@ -74,6 +74,7 @@ describe('the lomodo program', () => {
     mkdirSync(join(home, 'data'));
     const store = new Store(join(home, 'data', 'app.db'), { folder: join(home, 'models') });
     store.saveSettings({ ...store.settings(), port: 18471, key: 'sk-cli' });
+    store.setName('words/words.gguf', 'my-words');
     store.close();
   });
   afterEach(async () => {
@@ -97,7 +98,7 @@ describe('the lomodo program', () => {
     const all = [run('list'), run('key'), run('help'), run('nonsense'), run('serve'), run('serve', 'zeta')];
     expect(await Promise.all(all.map((r) => r.ended))).toEqual([0, 0, 0, 1, 1, 1]);
     const [list, key, help, bad, , unknown] = all.map((r) => r.text());
-    expect(list).toMatch(/alpha\/alpha\.gguf {3}.*\n.*words\/words\.gguf .*embeddings/);
+    expect(list).toMatch(/^alpha {3}alpha\/alpha\.gguf {3}.*\nmy-words {3}words\/words\.gguf .*embeddings/);
     expect(key!.trim()).toBe('sk-cli');
     expect(help).toContain('lomodo serve');
     expect(bad).toMatch(/Unknown command: nonsense/);

@@ -185,9 +185,12 @@ export class Library {
     // Files that differ only in compression are the same model, so one of each is read.
     const stem = (path: string) => path.slice(0, path.length - '.gguf'.length - quantOf(path).length);
     const main = all.filter((f) => !isVision(f.path));
-    const stems = new Map(main.map((f) => [stem(f.path), f.path]));
-    const facts = new Map(await Promise.all([...stems].map(async ([name, path]) => [name, await this.#facts(repo, path)] as const)));
+    const stems = new Map(main.toReversed().map((f) => [stem(f.path), f.path]));
+    let problem: unknown;
+    const facts = new Map(await Promise.all([...stems].map(async ([name, path]) => [name, await this.#facts(repo, path).catch((error) => { problem = error; return {} as Facts; })] as const)));
     const files = main.filter((f) => canUse(facts.get(stem(f.path))!));
+    // One odd file does not hide the others.
+    if (!files.length && problem) throw problem;
     const eyes = all.filter((f) => isVision(f.path));
     // The 8-bit helper reads images and sound nearly as well as the full one, at half the size.
     const best = eyes.find((f) => f.quant === 'Q8_0') ?? eyes[0];

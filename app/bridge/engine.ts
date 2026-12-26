@@ -9,6 +9,7 @@ import type { Embeddings, Endpoint, Settings, Status } from '../src/lib/backend/
 import { WORKING_ROOM, fitOf, memoryGb } from '../src/lib/format.ts';
 import type { Gateway, Reason } from './gateway.ts';
 import { LAST_TOKEN, RANK, type LocalModel } from './library.ts';
+import { SAMPLE } from './sample.ts';
 import { languageOf, spoken } from './spoken.ts';
 import { runs } from './supported.ts';
 
@@ -286,6 +287,14 @@ export class Engine {
     });
   }
 
+  /** Speech to text for the app itself. */
+  async transcribe(sound: Buffer<ArrayBuffer>, signal: AbortSignal): Promise<string> {
+    if (!this.gateway.target?.hears) throw new Error('Load a model that hears speech first.');
+    const form = new FormData();
+    form.append('file', new Blob([sound], { type: 'audio/wav' }), 'speech.wav');
+    return ((await (await this.gateway.transcribe(form, signal)).json()) as { text: string }).text;
+  }
+
   /** Numbers for the app itself. */
   async embed(texts: string[]): Promise<Embeddings> {
     if (!this.gateway.target) throw new Error('Load a model first.');
@@ -337,10 +346,13 @@ export class Engine {
       const detail = await response.json().catch(() => null);
       throw new Error(detail?.error?.message ?? `The API answered with status ${response.status}.`);
     };
-    const speech = await check(await fetch(`${this.address()}/v1/audio/speech`, {
-      method: 'POST', signal, headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ input: 'Hello from my own PC.', voice: 'alloy' }),
-    }));
-    const sound = Buffer.from(await speech.arrayBuffer());
+    let sound = SAMPLE;
+    if (this.gateway.target?.speaks) {
+      const speech = await check(await fetch(`${this.address()}/v1/audio/speech`, {
+        method: 'POST', signal, headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ input: 'Hello from my own PC.', voice: 'alloy' }),
+      }));
+      sound = Buffer.from(await speech.arrayBuffer());
+    }
     if (endpoint === 'speech') return `WAV file, ${((sound.length - 44) / sound.readUInt32LE(28)).toFixed(1)} seconds`;
     const form = new FormData();
     form.append('model', this.status.modelId ?? '');

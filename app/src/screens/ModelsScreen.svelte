@@ -143,8 +143,8 @@
         {:else}<code data-content>{local.short}</code><button class="plain icon" aria-label={text.change} title={text.change} onclick={() => (naming = true)}><Icon name="edit" /></button>{/if}
       </dd>
       <dt>{text.size}</dt><dd data-content>{gigabytes(local.bytes)} GB</dd>
-      <dt>{text.reads}</dt><dd data-content>{[text.text, ...(local.vision ? [text.images] : []), ...(local.audioIn ? [text.sound] : [])].join(', ')}</dd>
-      {#if local.audioOut || local.embeds}<dt>{text.answers}</dt><dd data-content>{local.embeds ? text.embeddings : text.speech}</dd>{/if}
+      <dt>{text.reads}</dt><dd data-content>{[...(local.transcribes ? [] : [text.text]), ...(local.vision ? [text.images] : []), ...(local.audioIn ? [text.sound] : [])].join(', ').replace(/^./, (c) => c.toUpperCase())}</dd>
+      {#if local.audioOut || local.embeds || local.transcribes}<dt>{text.answers}</dt><dd data-content>{local.embeds ? text.embeddings : local.transcribes ? text.written : text.speech}</dd>{/if}
       {#if local.contextMax}<dt>{text.context}</dt><dd data-content>{thousands(local.contextMax)} tokens</dd>{/if}
       {#if local.quant}<dt>{text.compression}</dt><dd data-content>{local.quant}</dd>{/if}
       {#if local.licence}<dt>{text.licence}</dt><dd data-content>{local.licence}</dd>{/if}

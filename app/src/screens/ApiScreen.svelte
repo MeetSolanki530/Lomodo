@@ -16,7 +16,7 @@
   let copied = $state('');
   let language = $state<Language>('Python');
   let endpoint = $state<Endpoint>('chat');
-  const endpoints = $derived<Endpoint[]>(app.model?.embeds ? ['embeddings', 'models'] : ['chat', 'responses', 'models', ...(app.model?.audioOut ? ['speech' as const] : []), ...(app.model?.audioIn ? ['transcription' as const] : [])]);
+  const endpoints = $derived<Endpoint[]>(app.model?.embeds ? ['embeddings', 'models'] : app.model?.transcribes ? ['transcription', 'models'] : ['chat', 'responses', 'models', ...(app.model?.audioOut ? ['speech' as const] : []), ...(app.model?.audioIn ? ['transcription' as const] : [])]);
   $effect(() => { if (!endpoints.includes(endpoint)) endpoint = endpoints[0]!; });
   let answer = $state('');
   let failure = $state('');

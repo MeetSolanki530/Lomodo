@@ -30,7 +30,7 @@ export function isOwnPage(headers: IncomingMessage['headers']): boolean {
   return !headers['sec-fetch-site'] || ['same-origin', 'none'].includes(String(headers['sec-fetch-site']));
 }
 
-async function readBody(request: IncomingMessage, limit = 64 * 1024 * 1024): Promise<string> {
+async function readBody(request: IncomingMessage, limit = 64 * 1024 * 1024): Promise<Buffer<ArrayBuffer>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request) {
@@ -38,7 +38,7 @@ async function readBody(request: IncomingMessage, limit = 64 * 1024 * 1024): Pro
     if (size > limit) throw new Error('This request is too large.');
     chunks.push(chunk);
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
 }
 
 export interface Service {
@@ -145,16 +145,25 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
         request.once('close', () => listeners.delete(response));
         return;
       }
-      if (request.method !== 'POST' || !request.headers['content-type']?.startsWith('application/json')) return reply(405, { error: { message: 'Not allowed.' } });
-      const body = await readBody(request);
-      if (request.url === '/chat' || request.url === '/speech') {
+      /** Runs until it is done or the page stops waiting. */
+      const whileOpen = async (work: (signal: AbortSignal) => Promise<void>) => {
         const control = new AbortController();
         engine.active++;
         response.once('close', () => { engine.active--; control.abort(); });
-        const answer = request.url === '/chat' ? await engine.chat(body, control.signal) : await engine.speak(String(JSON.parse(body).input ?? ''), control.signal);
-        response.writeHead(answer.status, { 'Content-Type': answer.headers.get('content-type') ?? 'application/json' });
-        await pipeline(Readable.fromWeb(answer.body as never), response).catch((error) => { if (!control.signal.aborted) throw error; });
-        return;
+        await work(control.signal).catch((error) => { if (!control.signal.aborted) throw error; });
+      };
+      if (request.url === '/transcribe' && request.method === 'POST' && request.headers['content-type'] === 'audio/wav') {
+        const sound = await readBody(request);
+        return await whileOpen(async (signal) => reply(200, { text: await engine.transcribe(sound, signal) }));
+      }
+      if (request.method !== 'POST' || !request.headers['content-type']?.startsWith('application/json')) return reply(405, { error: { message: 'Not allowed.' } });
+      const body = (await readBody(request)).toString('utf8');
+      if (request.url === '/chat' || request.url === '/speech') {
+        return await whileOpen(async (signal) => {
+          const answer = request.url === '/chat' ? await engine.chat(body, signal) : await engine.speak(String(JSON.parse(body).input ?? ''), signal);
+          response.writeHead(answer.status, { 'Content-Type': answer.headers.get('content-type') ?? 'application/json' });
+          await pipeline(Readable.fromWeb(answer.body as never), response);
+        });
       }
       const name = request.url?.replace('/call/', '') ?? '';
       if (!Object.hasOwn(calls, name)) return reply(404, { error: { message: 'Unknown call.' } });

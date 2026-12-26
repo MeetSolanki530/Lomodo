@@ -10,7 +10,7 @@
   const text = strings.chat;
   let view = $state<HTMLElement>();
   let follow = true;
-  const chatty = $derived(app.models.filter((m) => !m.embeds));
+  const chatty = $derived(app.models.filter((m) => !m.embeds && !m.transcribes));
   const messages = $derived(app.chat?.messages ?? []);
 
   /** Pictures and long answers change the height later than the text. */
@@ -44,6 +44,9 @@
         {#if app.model?.embeds}
           <h1>{text.cannot(app.model.name)}</h1>
           <button class="primary" onclick={() => (app.screen = 'embeddings')}>{text.toEmbeddings}</button>
+        {:else if app.model?.transcribes}
+          <h1>{text.onlyHears(app.model.name)}</h1>
+          <button class="primary" onclick={() => (app.screen = 'transcribe')}>{text.toTranscribe}</button>
         {:else if app.model}
           <h1>{text.ready(app.model.name)}</h1>
           <p class="muted">{text.private}</p>

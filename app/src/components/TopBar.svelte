@@ -7,7 +7,7 @@
 
   let { app }: { app: App } = $props();
   const text = strings.memory;
-  const screens: Screen[] = ['chat', 'embeddings', 'models', 'downloads', 'api', 'settings'];
+  const screens: Screen[] = ['chat', 'transcribe', 'embeddings', 'models', 'downloads', 'api', 'settings'];
   const status = $derived(app.status);
   const label = $derived(
     status?.state === 'loading' ? text.loading(app.model?.name ?? '') : status?.state === 'failed' ? text.failed : (app.model?.name ?? text.choose),
@@ -75,5 +75,5 @@
   .amount { font-variant-numeric: tabular-nums; }
   .memory progress { grid-column: 1 / -1; width: 100%; }
   .find { width: 100%; text-align: left; padding-left: 12px; }
-  @media (max-width: 760px) { nav button { padding: 0 8px; } .model { max-width: 220px; } }
+  @media (max-width: 760px) { nav button { padding: 0 6px; } .model { max-width: 150px; } }
 </style>

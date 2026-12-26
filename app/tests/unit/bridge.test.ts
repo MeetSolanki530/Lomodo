@@ -12,6 +12,7 @@ import { parseGguf } from '../../bridge/gguf.ts';
 import { Library, quantOf } from '../../bridge/library.ts';
 import { folders, isOwnPage } from '../../bridge/service.ts';
 import { Store, createKey } from '../../bridge/store.ts';
+import { wavBytes } from '../../src/lib/wav.ts';
 import { listedFor } from '../../bridge/supported.ts';
 import { RELEASE } from '../../bridge/builds.ts';
 import { makeGguf, testEars, testEmbedder, testHelper, testModel } from '../fixtures/gguf.ts';
@@ -486,6 +487,22 @@ describe('Gateway', () => {
     engine.freeMemory = () => 1;
     for (let i = 0; i < 3; i++) await engine.guard();
     await expect(chat('good')).rejects.toMatchObject({ status: 503, code: 'out_of_memory' });
+  });
+
+  it('splits a long WAV file for models that only take short sounds', async () => {
+    const { engine } = await start(18464);
+    const client = new OpenAI({ baseURL: 'http://127.0.0.1:18464/v1', apiKey: 'sk-test', maxRetries: 0 });
+    const tone = (seconds: number) => Float32Array.from({ length: seconds * 8000 }, (_, i) => 0.3 * Math.sin(i / 3));
+    const file = (seconds: number) => new File([wavBytes(tone(seconds), 8000)], 'a.wav');
+    const sent = vi.spyOn(engine.gateway, 'transcribe');
+    const line = 'Hello from my own PC.';
+    expect((await client.audio.transcriptions.create({ model: 'good', file: file(20) })).text).toBe(line);
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect((await client.audio.transcriptions.create({ model: 'good', file: file(65) })).text).toBe([line, line, line].join(' '));
+    expect(await client.audio.transcriptions.create({ model: 'good', file: file(35), response_format: 'text' })).toBe(`${line} ${line}`);
+    const events = [];
+    for await (const event of await client.audio.transcriptions.create({ model: 'good', file: file(35), stream: true })) events.push(event);
+    expect(events).toMatchObject([{ type: 'transcript.text.delta', delta: line }, { type: 'transcript.text.delta', delta: ` ${line}` }, { type: 'transcript.text.done', text: `${line} ${line}` }]);
   });
 
   it('joins a live voice connection only with the right key', async () => {

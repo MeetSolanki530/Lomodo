@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Store } from '../../bridge/store.ts';
-import { testEmbedder, testHelper, testModel } from '../fixtures/gguf.ts';
+import { testEars, testEmbedder, testHelper, testModel } from '../fixtures/gguf.ts';
 import { startHub } from '../fixtures/hub.ts';
 
 export { expect };
@@ -24,9 +24,9 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
       const folder = join(home, 'models', name);
       mkdirSync(folder, { recursive: true });
       const embeds = name.startsWith('Embed');
-      writeFileSync(join(folder, 'model-Q4_K_M.gguf'), embeds ? testEmbedder(name) : testModel(name));
+      writeFileSync(join(folder, 'model-Q4_K_M.gguf'), embeds ? testEmbedder(name) : name.startsWith('Ears') ? testEars(name) : testModel(name));
       if (embeds) continue;
-      writeFileSync(join(folder, 'mmproj.gguf'), testHelper(name.startsWith('Omni') ? ['vision', 'audio', 'gen_audio'] : ['vision']));
+      writeFileSync(join(folder, 'mmproj.gguf'), testHelper(name.startsWith('Omni') ? ['vision', 'audio', 'gen_audio'] : name.startsWith('Ears') ? ['audio'] : ['vision']));
     }
     mkdirSync(join(home, 'data'), { recursive: true });
     const store = new Store(join(home, 'data', 'app.db'), { folder: join(home, 'models') });
@@ -37,7 +37,10 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
       { path: 'Beta-2B-Q8_0.gguf', size: 5_200_000_000 },
       { path: 'Beta-2B-BF16.gguf', size: 900_000_000_000 },
       { path: 'mmproj-Beta-2B.gguf', data: testHelper(['vision']) },
-    ], 60);
+    ], 60, [
+      { id: 'maker/Listen-GGUF', kind: 'qwen3vl', task: 'automatic-speech-recognition', files: [{ path: 'Listen-Q8_0.gguf', data: testEars('Listen') }, { path: 'mmproj-Listen-Q8_0.gguf', data: testHelper(['audio']) }] },
+      { id: 'maker/Whisper-for-others', kind: 'whisper', task: 'automatic-speech-recognition', files: [{ path: 'w-Q8_0.gguf', size: 9 }] },
+    ]);
     // APP_BUILT=1 tests the service and page of the installer instead of the dev server.
     const command = process.env.APP_BUILT ? [join(project, 'build/service/service.mjs')] : [join(project, 'node_modules/vite/bin/vite.js'), '--port', String(port), '--strictPort'];
     const server = spawn(process.execPath, command, {

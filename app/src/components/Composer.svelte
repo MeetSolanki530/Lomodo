@@ -17,8 +17,9 @@
   let elapsed = $state(0);
   let timer = 0;
   let picker: HTMLInputElement;
-  const sees = $derived(app.model?.vision ?? false);
-  const hears = $derived(app.model?.audioIn ?? false);
+  const cannot = $derived(app.model !== null && (app.model.embeds || app.model.transcribes));
+  const sees = $derived(!cannot && (app.model?.vision ?? false));
+  const hears = $derived(!cannot && (app.model?.audioIn ?? false));
   const canSend = $derived(app.canChat && !recording && (draft.trim() !== '' || images.length > 0 || sounds.length > 0));
 
   const read = (file: Blob) =>
@@ -106,7 +107,7 @@
     </div>
   {/if}
   <!-- svelte-ignore a11y_autofocus -->
-  <textarea bind:value={draft} rows="2" aria-label={text.input} disabled={app.model?.embeds} placeholder={app.model?.embeds ? text.needsChat : text.hint(!app.model || sees, hears)} autofocus onkeydown={key} onpaste={paste}></textarea>
+  <textarea bind:value={draft} rows="2" aria-label={text.input} disabled={cannot} placeholder={cannot ? text.needsChat : text.hint(!app.model || sees, hears)} autofocus onkeydown={key} onpaste={paste}></textarea>
   <div class="row">
     <button type="button" class="plain icon" aria-label={text.attach} title={text.attach} disabled={!sees && !hears} onclick={() => picker.click()}><Icon name="attach" /></button>
     <input bind:this={picker} type="file" accept={[...(sees ? imageTypes : []), ...(hears ? ['audio/*'] : [])].join(',')} multiple hidden onchange={() => { add(picker.files ?? []); picker.value = ''; }} />

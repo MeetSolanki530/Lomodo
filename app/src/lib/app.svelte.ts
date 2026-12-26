@@ -1,9 +1,11 @@
 import type { Backend, Chat, ChatSummary, Download, Message, Model, Repo, Settings, Status } from './backend/types.ts';
-import { playParts, spokenParts } from './audio.ts';
+import { RATE, playParts, samplesOf, spokenParts, toWav } from './audio.ts';
 import { titleFrom } from './format.ts';
+import { strings } from './strings.ts';
 import { type Comparison, compare, linesOf } from './similarity.ts';
+import { type Transcript, isSilent, joinText, splitSpeech } from './transcript.ts';
 
-export type Screen = 'chat' | 'embeddings' | 'models' | 'downloads' | 'api' | 'settings';
+export type Screen = 'chat' | 'transcribe' | 'embeddings' | 'models' | 'downloads' | 'api' | 'settings';
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** State shared by the screens. It only talks to the Backend interface. */
@@ -28,15 +30,19 @@ export class App {
   question = $state('');
   comparison = $state.raw<Comparison | null>(null);
   comparing = $state(false);
+  /** The Transcribe page. */
+  transcript = $state<Transcript | null>(null);
+  transcribing = $state(false);
 
   model = $derived(this.models.find((m) => m.id === this.status?.modelId) ?? null);
   ready = $derived(this.status?.state === 'running' && this.model !== null);
-  canChat = $derived(this.ready && !this.model!.embeds);
+  canChat = $derived(this.ready && !this.model!.embeds && !this.model!.transcribes);
 
   running = $derived(this.downloads.filter((d) => d.state === 'downloading' || d.state === 'checking').length);
 
   #reply: AbortController | null = null;
   #voice: AbortController | null = null;
+  #listening: AbortController | null = null;
   #opening = 0;
   #off: () => void;
 
@@ -56,6 +62,7 @@ export class App {
 
   close() {
     this.#off();
+    this.stopTranscribing();
     this.silence();
     this.stop();
   }
@@ -188,9 +195,48 @@ export class App {
     this.comparing = false;
   }
 
+  /** Writes down a recording, piece by piece. */
+  async transcribe(file: Blob, name: string) {
+    if (!this.ready || !this.model!.audioIn || this.transcribing) return;
+    const control = new AbortController();
+    this.#listening = control;
+    this.transcribing = true;
+    if (this.transcript) URL.revokeObjectURL(this.transcript.sound);
+    this.transcript = null;
+    await this.attempt(async () => {
+      const samples = await samplesOf(file).catch(() => { throw new Error(strings.transcribe.unreadable); });
+      if (control.signal.aborted) return;
+      this.transcript = { name, seconds: samples.length / RATE, done: 0, text: '', sound: URL.createObjectURL(file), stopped: false };
+      const result = this.transcript;
+      try {
+        for (const piece of splitSpeech(samples, RATE)) {
+          if (!isSilent(piece)) result.text = joinText(result.text, await this.backend.transcribe(toWav(piece), control.signal));
+          result.done += piece.length / RATE;
+        }
+      } catch (error) {
+        result.stopped = true;
+        if (!control.signal.aborted) throw error;
+      }
+    });
+    if (this.#listening === control) this.transcribing = false;
+  }
+
+  stopTranscribing() {
+    this.#listening?.abort();
+  }
+
+  /** Opens the search with only one kind of model. */
+  findModels(kind: NonNullable<Repo['kind']>) {
+    this.query = '';
+    this.kind = kind;
+    this.screen = 'models';
+  }
+
   /** Loads a model and opens the page where it is used. */
   async use(id: string) {
-    if (this.models.find((m) => m.id === id)?.embeds) this.screen = 'embeddings';
+    const model = this.models.find((m) => m.id === id);
+    if (model?.embeds) this.screen = 'embeddings';
+    else if (model?.transcribes) this.screen = 'transcribe';
     else void this.openChat(null);
     await this.load(id);
   }
@@ -202,6 +248,7 @@ export class App {
 
   async load(id: string) {
     this.stop();
+    this.stopTranscribing();
     this.silence();
     this.comparison = null;
     // A failed load is shown through the status, with the reason from the engine.
@@ -215,6 +262,7 @@ export class App {
 
   async unload() {
     this.stop();
+    this.stopTranscribing();
     this.silence();
     await this.attempt(() => this.backend.unload());
   }

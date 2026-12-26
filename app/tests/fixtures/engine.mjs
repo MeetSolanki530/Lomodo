@@ -29,7 +29,13 @@ createServer(async (request, response) => {
   if (request.headers.authorization !== `Bearer ${process.env.LLAMA_API_KEY}`) return response.writeHead(401).end('{"error":{"message":"Invalid API Key"}}');
   if (request.url === '/v1/models') return response.setHeader('Content-Type', 'application/json').end(JSON.stringify({ data: [{ id: option('--alias') }] }));
   if (request.url === '/props') return response.end(JSON.stringify({ voices: ['female', 'male'] }));
-  if (request.url === '/v1/audio/transcriptions') { request.resume(); return response.setHeader('Content-Type', 'application/json').end('{"text":"Hello from my own PC."}'); }
+  if (request.url === '/v1/audio/transcriptions') {
+    let size = 0;
+    for await (const chunk of request) size += chunk.length;
+    // Long pieces take a moment, as with a real model.
+    if (size > 300_000) await wait(400);
+    return response.setHeader('Content-Type', 'application/json').end('{"text":"Hello from my own PC."}');
+  }
   let body = '';
   for await (const chunk of request) body += chunk;
   if (request.url === '/v1/audio/speech') {
