@@ -1,8 +1,8 @@
 import type { Model } from './backend/types.ts';
-import { type EndpointId, question } from './endpoints.ts';
+import { type EndpointId, angry, complaint, question } from './endpoints.ts';
 
 /** What the API page can try with one call. Each fills in the request, which the reader can still change. */
-export type Trial = 'text' | 'json' | 'tool' | 'picture' | 'typed' | 'spoken';
+export type Trial = 'text' | 'json' | 'tool' | 'picture' | 'typed' | 'spoken' | 'yesNo' | 'choice' | 'score';
 export type Switch = 'stream' | 'think';
 type Body = Record<string, unknown>;
 
@@ -34,6 +34,12 @@ const requests: Partial<Record<EndpointId, Partial<Record<Trial, Body>>>> = {
     json: { max_tokens: 2000, messages: user(about), output_config: { format: { type: 'json_schema', schema } } },
     tool: { max_tokens: 2000, messages: user(weather), tools: [{ ...tool, input_schema: parameters }] },
     picture: { max_tokens: 2000, messages: user([{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: picture } }, { type: 'text', text: colour }]) },
+  },
+  decide: {
+    yesNo: { state: complaint, questions: { angry } },
+    choice: { state: complaint, questions: { team: { type: 'choice', instructions: 'Which team should handle this?', criteria: { billing: 'Payments and refunds', shipping: 'Parcels and delivery', technical: null } } } },
+    score: { state: complaint, questions: { urgency: { type: 'score', instructions: 'How urgent is this?', criteria: ['can wait', 'this week', 'today', 'right now'] } } },
+    picture: { state: 'A picture that a customer sent.', files: [`data:image/png;base64,${picture}`], questions: { colour: { type: 'choice', instructions: 'Which colour is the picture?', criteria: { red: null, green: null, blue: null } } } },
   },
   realtime: {
     typed: { events: [

@@ -294,5 +294,25 @@
   "chatterbox",
   "chatterbox_spkenc",
   "inkling2v"
+ ],
+ "decisions": [
+  "openjev",
+  "lev",
+  "kev",
+  "nimble",
+  "laya",
+  "clef",
+  "pplx-decider",
+  "vllm-decision2",
+  "vllm-d3",
+  "lfm2-d1",
+  "lfm2-d1-omni",
+  "granite-switch",
+  "h2o-lightning",
+  "nvidia-nemotron-decision",
+  "openbmb-minicpm-ocr-jev",
+  "lfm3-d1",
+  "lfm3-d1-omni",
+  "cloudflare-clef-omni"
  ]
 }

@@ -56,8 +56,8 @@ export function parseGguf(data: Buffer): Record<string, Value> {
 }
 
 /** Reads the facts of a file on a website, without downloading the rest. */
-export async function readRemoteGguf(url: URL): Promise<Record<string, Value>> {
-  const response = await fetch(url, { headers: { Range: `bytes=0-${256 * 1024 - 1}` }, signal: AbortSignal.timeout(15_000) });
+export async function readRemoteGguf(url: URL, kilobytes = 256): Promise<Record<string, Value>> {
+  const response = await fetch(url, { headers: { Range: `bytes=0-${kilobytes * 1024 - 1}` }, signal: AbortSignal.timeout(15_000) });
   if (response.status !== 206) {
     void response.body?.cancel();
     throw new Error(`The site answered with status ${response.status}.`);

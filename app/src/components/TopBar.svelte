@@ -7,7 +7,7 @@
 
   let { app }: { app: App } = $props();
   const text = strings.memory;
-  const screens: Screen[] = ['chat', 'transcribe', 'embeddings', 'models', 'downloads', 'api', 'settings'];
+  const screens: Screen[] = ['chat', 'transcribe', 'embeddings', 'decisions', 'models', 'downloads', 'api', 'settings'];
   const status = $derived(app.status);
   const label = $derived(
     status?.state === 'loading' ? text.loading(app.model?.name ?? '') : status?.state === 'failed' ? text.failed : (app.model?.name ?? text.choose),

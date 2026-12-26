@@ -5,13 +5,13 @@ import { constants, cpus, freemem, setPriority, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
-import type { ApiRequest, Embeddings, Settings, Status } from '../../src/lib/backend/types.ts';
+import type { ApiRequest, Decisions, Embeddings, Settings, Status } from '../../src/lib/backend/types.ts';
 import { WORKING_ROOM, fitOf, memoryGb } from '../../src/lib/format.ts';
-import type { Gateway, Reason } from '../api/gateway.ts';
+import { type Gateway, why } from '../api/gateway.ts';
 import { LAST_TOKEN, RANK, type LocalModel } from '../models/library.ts';
 import { SAMPLE } from './sample.ts';
 import { languageOf, spoken } from '../api/spoken.ts';
-import { runs } from '../models/supported.ts';
+import { inOneStep, runs } from '../models/supported.ts';
 
 const run = promisify(execFile);
 /** Settings the engine only reads when it starts. */
@@ -36,6 +36,10 @@ export class Engine {
   /** Starting and ending an engine happen one after another, so two can never run at once. */
   #line: Promise<unknown> = Promise.resolve();
   #low = 0;
+  /** The model that is being loaded, for others that want the same one. */
+  #coming: { id: string; done: Promise<void> } | null = null;
+  /** After an emergency no request may load a model for a minute, or the PC would run full again. */
+  #restUntil = 0;
   #closed = false;
   /** Replaced in tests. */
   freeMemory = freemem;
@@ -102,10 +106,26 @@ export class Engine {
     this.#low = this.#child && this.freeMemory() < DANGER ? this.#low + 1 : 0;
     if (this.#low < 3) return;
     this.#low = 0;
+    this.#restUntil = Date.now() + 60_000;
     await this.stop('The model was unloaded, because this PC was almost out of memory. Close other programs, then load it again.');
   }
 
+  /** For a request of another app. Joins a load that has begun, and never cuts one off. */
+  async bring(model: LocalModel) {
+    while (this.#coming && this.#coming.id !== model.id) await this.#coming.done.catch(() => {});
+    if (this.#coming) return this.#coming.done;
+    if (this.gateway.target?.id === model.id) return;
+    if (Date.now() < this.#restUntil) throw new Error('This PC was almost out of memory a moment ago, so no model is loaded for a minute.');
+    await this.load(model);
+  }
+
   async load(model: LocalModel) {
+    const coming = { id: model.id, done: this.#load(model) };
+    this.#coming = coming;
+    try { await coming.done; } finally { if (this.#coming === coming) this.#coming = null; }
+  }
+
+  async #load(model: LocalModel) {
     const { memoryTotal, ramTotal, setup } = this.status;
     if (setup) throw new Error('The engine is not installed yet.');
     if (model.kind && !runs(model.kind)) throw new Error(`${model.name} is made for another program and cannot run here.`);
@@ -164,12 +184,15 @@ export class Engine {
       // The others must read a text in one step. They need no such memory, so four at once are twice as fast.
       if (model.pooling === LAST_TOKEN) args.push('--embeddings', '-c', String(longest), '--parallel', '1');
       else args.push('--embeddings', '-c', String(longest * 4), '-b', String(longest), '-ub', String(longest), '--parallel', '4');
+    } else if (inOneStep(model.decision)) {
+      const longest = String(Math.min(model.contextMax || LONGEST_TEXT, settings.context, LONGEST_TEXT));
+      args.push('-c', longest, '-b', longest, '-ub', longest, '--parallel', '1');
     } else args.push('-c', String(settings.context), '--parallel', '1');
     // The engine asks for this with Qwen. Without it, text in small images is misread.
     if (model.visionFile && /^qwen/i.test(model.kind)) args.push('--image-min-tokens', '1024');
     // Some models can think without end about a simple question.
     // Models that speak and cannot think need it off, or live voice starts its turns wrongly (docs of llama.cpp and Liquid AI).
-    if (model.embeds) { /* It writes no answers. */ }
+    if (!model.chats && !model.transcribes) { /* It writes no answers. */ }
     else if (model.audioOut && !model.thinking) args.push('--reasoning', 'off');
     else if (settings.thinkTokens) args.push('--reasoning-budget', String(settings.thinkTokens));
     // The key travels in the environment, because other programs can read a command line.
@@ -219,7 +242,7 @@ export class Engine {
       : {};
     if (turn !== this.#turn) return;
     const voices: string[] = Array.isArray(props.voices) ? props.voices.map((v: string | { id: string }) => (typeof v === 'string' ? v : v.id)) : [];
-    this.gateway.target = { ...inner, id: model.id, voices, hears: model.audioIn, speaks: model.audioOut, embeds: model.embeds };
+    this.gateway.target = { ...inner, id: model.id, voices, hears: model.audioIn, speaks: model.audioOut, embeds: model.embeds, decides: model.decides, chats: model.chats };
     this.#set({ state: 'running', voices });
     await this.measure();
   }
@@ -264,6 +287,19 @@ export class Engine {
   settingsChanged() {
     const now = this.settings();
     this.#set({ address: this.address(), stale: this.#launched !== null && launchKeys.some((k) => this.#launched![k] !== now[k]) });
+  }
+
+  /** Typed questions for the app itself. */
+  async decide(body: Record<string, unknown>): Promise<Decisions> {
+    if (!this.gateway.target) throw new Error('Load a model first.');
+    this.active++;
+    const began = performance.now();
+    try {
+      const { answers, usage } = (await (await this.gateway.decide(body)).json()) as { answers: Decisions['answers']; usage: { input_tokens: number } };
+      return { answers, tokens: usage.input_tokens, ms: performance.now() - began };
+    } finally {
+      this.active--;
+    }
   }
 
   chat(body: string, signal: AbortSignal) {
@@ -380,9 +416,6 @@ function cpuTimes() {
   const sum = (pick: (t: (typeof all)[number]) => number) => all.reduce((n, t) => n + pick(t), 0);
   return { idle: sum((t) => t.idle), total: sum((t) => t.user + t.nice + t.sys + t.idle + t.irq) };
 }
-
-/** What other apps are told when a model could not be loaded or had to go. */
-const why = (message: string): Reason => ({ code: /memory/i.test(message) ? 'out_of_memory' : 'model_failed', message });
 
 export function explain(log: string[]): string {
   const all = log.join('\n');

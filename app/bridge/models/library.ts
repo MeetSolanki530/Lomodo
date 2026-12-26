@@ -4,9 +4,9 @@ import type { Download, Model, Repo, RepoFile, RepoFiles } from '../../src/lib/b
 import { fetchFile } from './fetch.ts';
 import { readGguf, readRemoteGguf } from './gguf.ts';
 import { memoryBook, type NameBook, shortName, tidy } from './names.ts';
-import { type Kind, TASKS, helperRuns, isForeign, isPart, kindOf, runs } from './supported.ts';
+import { DECISION_TAG, type Kind, TASKS, alsoWrites, decides, decisionOf, helperRuns, isForeign, isPart, kindOf, runs } from './supported.ts';
 
-export interface LocalModel extends Model { file: string; visionFile: string | null; kind: string; pooling: number }
+export interface LocalModel extends Model { file: string; visionFile: string | null; kind: string; pooling: number; decision: string; added: number }
 /** How a model turns a text into one list of numbers, as llama.cpp counts it. Chat models do not say. */
 export const LAST_TOKEN = 3;
 export const RANK = 4;
@@ -17,7 +17,7 @@ export const quantOf = (name: string) =>
   /(?:^|[-._])((?:UD-)?(?:I?Q\d+(?:_[A-Z0-9]+)*|BF16|F16|F32))(?=\.gguf$)/i.exec(name)?.[1]?.toUpperCase() ?? '';
 type Facts = Record<string, unknown>;
 /** How a page is listed on Hugging Face. */
-interface Listed { id: string; downloads?: number; pipeline_tag?: string; gguf?: { architecture?: string }; siblings?: { rfilename: string }[] }
+interface Listed { id: string; downloads?: number; pipeline_tag?: string; tags?: string[]; gguf?: { architecture?: string }; siblings?: { rfilename: string }[] }
 
 const has = (facts: Facts, tag: string) => Array.isArray(facts['general.tags']) && facts['general.tags'].includes(tag);
 function poolingOf(facts: Facts): number {
@@ -25,8 +25,12 @@ function poolingOf(facts: Facts): number {
   // Old rerankers do not name their pooling, but read text in both directions, which no chat model does.
   return Number(facts[`${kind}.pooling_type`] ?? (facts[`${kind}.attention.causal`] === false ? RANK : 0));
 }
-/** Chats, makes embeddings or writes down speech, with the engine of this app. */
-const canUse = (facts: Facts) => runs(String(facts['general.architecture'])) && poolingOf(facts) !== RANK && !has(facts, 'text-to-speech');
+/** Chats, makes embeddings, writes down speech or decides, with the engine of this app. */
+const canUse = (facts: Facts) => {
+  const decision = decisionOf(facts);
+  // The engine loads other kinds too, but then answers nothing.
+  return runs(String(facts['general.architecture'])) && (decision ? decides(decision) : poolingOf(facts) !== RANK && !has(facts, 'text-to-speech'));
+};
 /** What the second file adds to a model. */
 const abilities = (helper: Facts) => ({
   audioIn: helper['clip.has_audio_encoder'] === true, audioOut: helper['clip.has_gen_audio_encoder'] === true,
@@ -68,19 +72,21 @@ export class Library {
         const facts = readGguf(file);
         const kind = facts['general.architecture'];
         const helper = vision ? readGguf(join(root, vision)) : {};
-        const pooling = poolingOf(facts);
+        const decision = decisionOf(facts);
+        const pooling = decision ? 0 : poolingOf(facts);
         const embeds = pooling > 0 && pooling < RANK;
         const { audioIn, audioOut, vision: sees } = vision ? abilities(helper) : { audioIn: false, audioOut: false, vision: false };
-        const transcribes = isTranscriber([facts, helper], { audioIn, audioOut });
+        const transcribes = !decision && isTranscriber([facts, helper], { audioIn, audioOut });
+        const chats = !embeds && !transcribes && (!decision || alsoWrites(decision));
         const model: LocalModel = {
-          id: name.split(sep).join('/'), short: '', transcribes, file, visionFile: vision ? join(root, vision) : null, kind: String(kind ?? ''), pooling, embeds,
+          id: name.split(sep).join('/'), short: '', chats, transcribes, decides: decision !== '', decision, added: Math.floor(mtimeMs / 1000), file, visionFile: vision ? join(root, vision) : null, kind: String(kind ?? ''), pooling, embeds,
           name: String(facts['general.name'] ?? basename(name, '.gguf')),
           bytes: size + (vision ? statSync(join(root, vision)).size : 0),
           quant: quantOf(name), contextMax: Number(facts[`${kind}.context_length`] ?? 0),
           audioIn, audioOut,
           vision: sees,
           // The LFM3 models that speak share a template with those that think, but always answer directly.
-          thinking: !embeds && !transcribes && String(facts['tokenizer.chat_template'] ?? '').includes('enable_thinking') && !(kind === 'lfm3' && audioOut),
+          thinking: chats && String(facts['tokenizer.chat_template'] ?? '').includes('enable_thinking') && !(kind === 'lfm3' && audioOut),
           licence: String(facts['general.license'] ?? ''),
         };
         this.#known.set(file, { stamp, model });
@@ -128,45 +134,49 @@ export class Library {
 
   /** The most downloaded models that the engine can run. Hugging Face also lists GGUF files made for other programs. */
   async search(query: string, kind?: Kind): Promise<Repo[]> {
-    const lists = await Promise.all((kind ? TASKS[kind] : ['']).map(async (task) => {
+    const lists = await Promise.all((kind && TASKS[kind].length ? TASKS[kind] : ['']).map(async (task) => {
       const url = new URL('/api/models', this.hub);
-      url.search = new URLSearchParams([['filter', 'gguf'], ['search', query.trim()], ['sort', 'downloads'], ['limit', kind === 'speech' ? '100' : kind ? '60' : '40'], ...(task ? [['pipeline_tag', task]] : []),
-        ...['gguf', 'siblings', 'downloads', 'pipeline_tag'].map((field) => ['expand[]', field])] as string[][]).toString();
+      url.search = new URLSearchParams([['filter', 'gguf'], ['search', query.trim()], ['sort', 'downloads'], ['limit', kind === 'speech' ? '100' : kind ? '60' : '40'], ...(task ? [['pipeline_tag', task]] : []), ...(kind === 'decisions' ? [['filter', DECISION_TAG]] : []),
+        ...['gguf', 'siblings', 'downloads', 'pipeline_tag', 'tags'].map((field) => ['expand[]', field])] as string[][]).toString();
       return (await this.#json(url)) as Listed[];
     }));
     const found = lists.flat().sort((a, b) => (b.downloads ?? 0) - (a.downloads ?? 0));
     const suitable = await Promise.all(found.map((repo) => this.#suits(repo).catch(() => false)));
-    return found.filter((_, i) => suitable[i]).slice(0, 25).map(({ id, downloads = 0, pipeline_tag: task }) => ({
-      id, downloads, publisher: id.split('/')[0] ?? '', name: (id.split('/')[1] ?? id).replace(/[-_]GGUF$/i, ''), ...(kindOf(task) ? { kind: kindOf(task) } : {}),
-    }));
+    return found.filter((_, i) => suitable[i]).slice(0, 25).map(({ id, downloads = 0, pipeline_tag, tags }) => {
+      const label = tags?.includes(DECISION_TAG) ? 'decisions' : kindOf(pipeline_tag);
+      return { id, downloads, publisher: id.split('/')[0] ?? '', name: (id.split('/')[1] ?? id).replace(/[-_]GGUF$/i, ''), ...(label ? { kind: label } : {}) };
+    });
   }
 
-  async #suits({ id, gguf, siblings = [], pipeline_tag: task }: Listed): Promise<boolean> {
+  async #suits({ id, gguf, siblings = [], pipeline_tag: task, tags = [] }: Listed): Promise<boolean> {
     if (isForeign(task)) return false;
     const files = siblings.map((f) => f.rfilename).filter((n) => n.toLowerCase().endsWith('.gguf') && !isPiece(n));
     const main = files.filter((n) => !isVision(n));
     const helper = files.find(isVision);
     if (!main.length) return false;
-    const speech = kindOf(task) === 'speech';
+    const speech = kindOf(task) === 'speech' && !tags.includes(DECISION_TAG);
     if (speech && !helper) return false;
     const kind = gguf?.architecture;
     // The site describes one file of the page, which can be a helper or a draft file. Then the main file is read.
     if (kind && !runs(kind) && !isPart(kind)) return false;
-    if (!kind || isPart(kind) || !task) {
-      const facts = await this.#facts(id, main.find((n) => !/mtp|draft|dflash|assistant/i.test(n)) ?? main[0]!);
+    const decision = tags.includes(DECISION_TAG);
+    if (!kind || isPart(kind) || !task || decision) {
+      // The kind of decision model is near the start.
+      const facts = await this.#facts(id, main.find((n) => !/mtp|draft|dflash|assistant/i.test(n)) ?? main[0]!, decision ? 32 : undefined);
       if (!canUse(facts) || (!helper && has(facts, 'automatic-speech-recognition'))) return false;
     }
     return !speech || helperRuns(await this.#facts(id, helper!));
   }
 
   /** What a file on the site says about itself. Remembered, because it does not change while the app is open. */
-  #facts(repo: string, path: string): Promise<Record<string, unknown>> {
+  #facts(repo: string, path: string, kilobytes = 256): Promise<Record<string, unknown>> {
     const url = this.#fileUrl(repo, path);
-    const known = this.#remote.get(url.href);
+    const name = `${kilobytes} ${url.href}`;
+    const known = this.#remote.get(name);
     if (known) return known;
-    const facts = readRemoteGguf(url);
-    this.#remote.set(url.href, facts);
-    facts.catch(() => this.#remote.delete(url.href));
+    const facts = readRemoteGguf(url, kilobytes);
+    this.#remote.set(name, facts);
+    facts.catch(() => this.#remote.delete(name));
     return facts;
   }
 

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Store } from '../../bridge/store.ts';
-import { testEars, testEmbedder, testHelper, testModel } from '../fixtures/gguf.ts';
+import { testDecider, testEars, testEmbedder, testHelper, testModel } from '../fixtures/gguf.ts';
 import { startHub } from '../fixtures/hub.ts';
 
 export { expect };
@@ -24,7 +24,7 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
       const folder = join(home, 'models', name);
       mkdirSync(folder, { recursive: true });
       const embeds = name.startsWith('Embed');
-      writeFileSync(join(folder, 'model-Q4_K_M.gguf'), embeds ? testEmbedder(name) : name.startsWith('Ears') ? testEars(name) : testModel(name));
+      writeFileSync(join(folder, 'model-Q4_K_M.gguf'), embeds ? testEmbedder(name) : name.startsWith('Ears') ? testEars(name) : name.startsWith('Judge') ? testDecider(name, 'laya') : testModel(name));
       if (embeds) continue;
       writeFileSync(join(folder, 'mmproj.gguf'), testHelper(name.startsWith('Omni') ? ['vision', 'audio', 'gen_audio'] : name.startsWith('Ears') ? ['audio'] : ['vision']));
     }

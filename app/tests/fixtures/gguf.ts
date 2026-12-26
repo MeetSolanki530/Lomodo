@@ -25,6 +25,11 @@ export const testEmbedder = (name: string, pooling = 1, more: Record<string, str
   ...(pooling ? { 'bert.pooling_type': pooling } : {}), ...more,
 });
 
+/** Answers typed questions. The type is one of the engine's own names. */
+export const testDecider = (name: string, type: string, more: Record<string, string | number | boolean> = {}) => makeGguf({
+  'general.architecture': 'llama', 'general.name': name, 'llama.context_length': 4096, 'general.license': 'apache-2.0', 'tokenizer.chat_template': '{% if enable_thinking %}', 'llama.decision.type': type, ...more,
+});
+
 /** The second file of a model: what it can see, hear and say. */
 export const testHelper = (abilities: ('vision' | 'audio' | 'gen_audio')[], more: Record<string, string | string[]> = {}) =>
   makeGguf({ 'general.architecture': 'clip', 'clip.projector_type': 'lfm2', ...Object.fromEntries(abilities.map((a) => [`clip.has_${a}_encoder`, true])), ...more });

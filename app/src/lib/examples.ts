@@ -1,4 +1,4 @@
-import { type EndpointId, groups, question } from './endpoints.ts';
+import { type EndpointId, complaint, groups, question } from './endpoints.ts';
 
 export type Language = 'Python' | 'JavaScript' | 'curl';
 export const languages: Language[] = ['Python', 'JavaScript', 'curl'];
@@ -39,6 +39,15 @@ print(count.input_tokens)`,
 )
 for item in result.data:
     print(len(item.embedding), item.embedding[:5])`,
+  decide: (model) => `answer = client.system_one(
+    model="${model}",
+    state="${complaint}",
+    questions={
+        "angry": Noul(instructions="Is the customer angry?"),
+        "team": Choice(instructions="Who should handle this?", criteria={"billing": None, "shipping": None}),
+    },
+)
+print(answer.nouls["angry"].noul, answer.choices["team"].choice)`,
   speech: (model) => `speech = client.audio.speech.create(
     model="${model}",
     voice="alloy",
@@ -83,6 +92,15 @@ console.log(count.input_tokens);`,
   input: ["How do I reset my password?", "Opening hours"],
 });
 for (const { embedding } of result.data) console.log(embedding.length, embedding.slice(0, 5));`,
+  decide: (model) => `const { answers } = await client.systemOne({
+  model: "${model}",
+  state: "${complaint}",
+  questions: {
+    angry: noul("Is the customer angry?"),
+    team: choice("Who should handle this?", { billing: null, shipping: null }),
+  },
+});
+console.log(answers.angry.noul, answers.team.choice);`,
   speech: (model) => `const speech = await client.audio.speech.create({
   model: "${model}",
   voice: "alloy",
@@ -105,21 +123,22 @@ const nodeImports: Partial<Record<Shown, string>> = {
 };
 
 /**
- * Code a developer can paste. Python and JavaScript use the official packages of OpenAI and Anthropic.
+ * Code a developer can paste. Python and JavaScript use the official packages of OpenAI, Anthropic and TypeSafe.
  * 'address' has no /v1 at the end. 'name' is a model, or a response id where the call needs one.
  */
 export function example(language: Language, id: Shown, address: string, key: string, name: string): string {
-  // Anthropic's packages add /v1 themselves.
-  const maker = isAnthropic(id) ? 'Anthropic' : 'OpenAI';
-  const base = isAnthropic(id) ? address : `${address}/v1`;
-  if (language === 'Python') return `from ${maker.toLowerCase()} import ${maker}
+  const { maker, python: from, javascript: npm } = id === 'decide' ? { maker: 'TypeSafeClient', python: 'typesafe_sdk import Choice, Noul,', javascript: '@typesafe-ai/sdk' }
+    : isAnthropic(id) ? { maker: 'Anthropic', python: 'anthropic import', javascript: '@anthropic-ai/sdk' } : { maker: 'OpenAI', python: 'openai import', javascript: 'openai' };
+  // The packages of Anthropic and TypeSafe add /v1 themselves.
+  const base = maker === 'OpenAI' ? `${address}/v1` : address;
+  if (language === 'Python') return `from ${from} ${maker}
 
 client = ${maker}(
     base_url="${base}",
     api_key="${key}",
 )
 ${python[id](name)}`;
-  if (language === 'JavaScript') return `${nodeImports[id] ?? ''}import ${maker} from "${isAnthropic(id) ? '@anthropic-ai/sdk' : 'openai'}";
+  if (language === 'JavaScript') return `${nodeImports[id] ?? ''}import ${id === 'decide' ? `{ choice, noul, ${maker} }` : maker} from "${npm}";
 
 const client = new ${maker}({
   baseURL: "${base}",

@@ -8,13 +8,14 @@
   import { strings } from './lib/strings.ts';
   import ApiScreen from './screens/ApiScreen.svelte';
   import ChatScreen from './screens/ChatScreen.svelte';
+  import DecisionsScreen from './screens/DecisionsScreen.svelte';
   import DownloadsScreen from './screens/DownloadsScreen.svelte';
   import ModelsScreen from './screens/ModelsScreen.svelte';
   import EmbeddingsScreen from './screens/EmbeddingsScreen.svelte';
   import TranscribeScreen from './screens/TranscribeScreen.svelte';
   import SettingsScreen from './screens/SettingsScreen.svelte';
 
-  const screens = ['chat', 'transcribe', 'embeddings', 'models', 'downloads', 'api', 'settings'] as const;
+  const screens = ['chat', 'transcribe', 'embeddings', 'decisions', 'models', 'downloads', 'api', 'settings'] as const;
   const app = new App(createBackend());
   // Each screen has its own address, so reload, Back and Forward work.
   const fromAddress = () => (app.screen = screens.find((name) => location.pathname === `/${name}`) ?? 'chat');
@@ -73,6 +74,7 @@
     {#if app.screen === 'chat'}<ChatScreen {app} />
     {:else if app.screen === 'transcribe'}<TranscribeScreen {app} />
     {:else if app.screen === 'embeddings'}<EmbeddingsScreen {app} />
+    {:else if app.screen === 'decisions'}<DecisionsScreen {app} />
     {:else if app.screen === 'models'}<ModelsScreen {app} />
     {:else if app.screen === 'downloads'}<DownloadsScreen {app} />
     {:else if app.screen === 'api'}<ApiScreen {app} />

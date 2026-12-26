@@ -11,7 +11,7 @@
   const text = strings.chat;
   let view = $state<HTMLElement>();
   let follow = true;
-  const chatty = $derived(app.models.filter((m) => !m.embeds && !m.transcribes));
+  const chatty = $derived(app.models.filter((m) => m.chats));
   const messages = $derived(app.chat?.messages ?? []);
 
   /** Pictures and long answers change the height later than the text. */
@@ -48,6 +48,9 @@
         {:else if app.model?.transcribes}
           <h1>{text.onlyHears(app.model.name)}</h1>
           <button class="primary" onclick={() => (app.screen = 'transcribe')}>{text.toTranscribe}</button>
+        {:else if app.model && !app.model.chats}
+          <h1>{text.onlyDecides(app.model.name)}</h1>
+          <button class="primary" onclick={() => (app.screen = 'decisions')}>{text.toDecisions}</button>
         {:else if app.model}
           <h1>{text.ready(app.model.name)}</h1>
           <p class="muted">{text.private}</p>

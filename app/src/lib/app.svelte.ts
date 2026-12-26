@@ -1,11 +1,12 @@
-import type { Backend, Chat, ChatSummary, Download, Message, Model, Repo, Settings, Status } from './backend/types.ts';
+import type { Backend, Chat, ChatSummary, Decision, Download, Message, Model, Repo, Settings, Status } from './backend/types.ts';
 import { RATE, playParts, samplesOf, spokenParts, toWav } from './audio.ts';
+import { type Kind, questionFrom } from './decisions.ts';
 import { titleFrom } from './format.ts';
 import { strings } from './strings.ts';
 import { type Comparison, compare, linesOf } from './similarity.ts';
 import { type Transcript, isSilent, joinText, splitSpeech } from './transcript.ts';
 
-export type Screen = 'chat' | 'transcribe' | 'embeddings' | 'models' | 'downloads' | 'api' | 'settings';
+export type Screen = 'chat' | 'transcribe' | 'embeddings' | 'decisions' | 'models' | 'downloads' | 'api' | 'settings';
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** State shared by the screens. It only talks to the Backend interface. */
@@ -30,13 +31,17 @@ export class App {
   question = $state('');
   comparison = $state.raw<Comparison | null>(null);
   comparing = $state(false);
+  /** The Decisions page. */
+  deciding = $state<{ state: string; question: string; answers: string; kind: Kind }>({ state: '', question: '', answers: '', kind: 'noul' });
+  decision = $state.raw<{ question: string; answer: Decision; tokens: number; ms: number } | null>(null);
+  busyDeciding = $state(false);
   /** The Transcribe page. */
   transcript = $state<Transcript | null>(null);
   transcribing = $state(false);
 
   model = $derived(this.models.find((m) => m.id === this.status?.modelId) ?? null);
   ready = $derived(this.status?.state === 'running' && this.model !== null);
-  canChat = $derived(this.ready && !this.model!.embeds && !this.model!.transcribes);
+  canChat = $derived(this.ready && this.model!.chats);
 
   running = $derived(this.downloads.filter((d) => d.state === 'downloading' || d.state === 'checking').length);
 
@@ -195,6 +200,20 @@ export class App {
     this.comparing = false;
   }
 
+  /** Asks one typed question about a text. */
+  async decide() {
+    const { state, kind, answers } = this.deciding;
+    const question = questionFrom(kind, this.deciding.question, answers);
+    if (!question || !state.trim() || !this.ready || !this.model!.decides || this.busyDeciding) return;
+    const model = this.model!.id;
+    this.busyDeciding = true;
+    await this.attempt(async () => {
+      const { answers: { it }, ...rest } = await this.backend.decide(state.trim(), { it: question });
+      if (this.model?.id === model) this.decision = { question: question.instructions, answer: it!, ...rest };
+    });
+    this.busyDeciding = false;
+  }
+
   /** Writes down a recording, piece by piece. */
   async transcribe(file: Blob, name: string) {
     if (!this.ready || !this.model!.audioIn || this.transcribing) return;
@@ -237,6 +256,7 @@ export class App {
     const model = this.models.find((m) => m.id === id);
     if (model?.embeds) this.screen = 'embeddings';
     else if (model?.transcribes) this.screen = 'transcribe';
+    else if (model && !model.chats) this.screen = 'decisions';
     else void this.openChat(null);
     await this.load(id);
   }
@@ -251,6 +271,7 @@ export class App {
     this.stopTranscribing();
     this.silence();
     this.comparison = null;
+    this.decision = null;
     // A failed load is shown through the status, with the reason from the engine.
     await this.backend.load(id).catch((error) => { if (this.status?.state !== 'failed') this.problem = reason(error); });
   }

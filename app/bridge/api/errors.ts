@@ -19,6 +19,9 @@ export function refused(status: number, body: string, path: string): ApiError {
     return new ApiError(400, 'context_length_exceeded', `The request has ${error.n_prompt_tokens} tokens, and the model reads at most ${error.n_ctx} now. Shorten it, or choose a longer context length in the settings of Lomodo.`,
       path === '/v1/responses' ? 'input' : path.includes('audio') ? 'file' : 'messages');
   }
+  const [, long, most] = /input \((\d+) tokens\) is too large to process.*?batch size: (\d+)/s.exec(said) ?? [];
+  if (long && path === '/v1/systemone') return new ApiError(400, 'context_length_exceeded', `The text and its questions have ${long} tokens, and this model reads at most ${most} now. Shorten them, or choose a longer context length in the settings of Lomodo.`, 'state');
+  if (/image input for decisions/i.test(said)) return new ApiError(400, 'files_not_supported', 'This model cannot read files, or was downloaded without its second file for images.', 'files');
   if (/audio may be too long/i.test(said)) {
     return new ApiError(400, 'audio_too_long', `This model takes at most ${LONGEST} seconds in this format. Send a 16-bit WAV file, which Lomodo splits by itself, or send shorter parts.`, 'file');
   }

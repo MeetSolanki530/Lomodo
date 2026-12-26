@@ -25,7 +25,7 @@ for (const theme of ['light', 'dark'] as const) {
     await load(page);
     await ask(page, 'What does this test show?');
     await expect(button(page, 'Try again')).toBeVisible();
-    for (const screen of ['Chat', 'Transcribe', 'Embeddings', 'Models', 'Downloads', 'API', 'Settings']) {
+    for (const screen of ['Chat', 'Transcribe', 'Embeddings', 'Decisions', 'Models', 'Downloads', 'API', 'Settings']) {
       await open(page, screen);
       if (screen === 'Models') {
         await button(page, /Beta-2B/).click();
@@ -350,6 +350,64 @@ test('Embeddings without such a model leads to the search', async ({ page }) => 
   await expect(page.getByLabel('Kind of model')).toHaveValue('embeddings');
 });
 
+test.describe('with a decision model', () => {
+  test.use({ models: ['Alpha 1B', 'Judge Small'] });
+  test('answers each kind of question, and explains why it cannot chat', async ({ page }) => {
+    await expect(button(page, 'Load Judge Small')).toHaveCount(0);
+    await open(page, 'Decisions');
+    await expect(page.getByRole('heading', { name: 'No decision model is loaded' })).toBeVisible();
+    await button(page, 'Load Judge Small').click();
+    await expect(page.getByRole('heading', { name: 'Judge Small is ready' })).toBeVisible({ timeout: 15_000 });
+    const decide = button(page, 'Decide');
+    const rows = page.locator('main ol li');
+    await expect(decide).toBeDisabled();
+    await page.getByLabel('Text to decide about').fill('I was charged twice. This is about billing, and it is urgent today.');
+    await page.getByLabel('Your question about it').fill('Is the customer angry?');
+    await page.keyboard.press('Enter');
+    await expect(rows).toHaveText([/Yes\s*90%/, /No\s*10%/]);
+    await page.getByLabel('One of several').check();
+    await page.getByLabel('Your question about it').fill('Who should answer?');
+    await page.getByLabel('Possible answers').fill('shipping');
+    await expect(decide).toBeDisabled();
+    await page.getByLabel('Possible answers').fill('shipping\nbilling\ntechnical');
+    await decide.click();
+    await expect(page.getByRole('heading', { name: 'Who should answer?' })).toBeVisible();
+    await expect(rows.first()).toHaveText(/billing\s*80%/);
+    for (const theme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      const seen = await labels(page);
+      expect(seen.filter((l, i) => seen.indexOf(l) !== i)).toEqual([]);
+      await page.screenshot({ path: `shots/decisions-${theme}-found.png` });
+    }
+    await page.getByLabel('On a scale').check();
+    await page.getByLabel('Possible answers').fill('can wait\ntoday');
+    await decide.click();
+    // A scale keeps its order, whatever is likely.
+    await expect(rows).toHaveText([/can wait\s*20%/, /today\s*80%/]);
+    await expect(page.locator('.best')).toHaveText('today');
+    await page.setViewportSize({ width: 680, height: 480 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: 'shots/small-decisions-found.png' });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await open(page, 'API');
+    await button(page, 'Send').click();
+    const status = page.getByRole('status').last();
+    await expect(status).toContainText('angry: yes 90%, no 10%');
+    await page.getByLabel('Test', { exact: true }).selectOption('On a scale');
+    await button(page, 'Send').click();
+    await expect(status).toContainText('urgency: can wait 80%');
+    await page.screenshot({ path: 'shots/decisions-api.png' });
+    await open(page, 'Downloads');
+    await button(page, 'Judge Small').click();
+    await expect(page.getByRole('definition').filter({ hasText: 'Probabilities for typed questions' })).toBeVisible();
+    await open(page, 'Chat');
+    await expect(page.getByLabel('Message')).toBeDisabled();
+    await expect(page.getByRole('heading', { name: 'Judge Small answers typed questions and cannot chat' })).toBeVisible();
+    await button(page, 'Ask it about a text').click();
+    await expect(rows).toHaveCount(2);
+  });
+});
+
 /** A WAV file with a tone, and a pause every ten seconds. */
 function recording(seconds: number, rate = 16_000) {
   const wav = Buffer.alloc(44 + seconds * rate * 2);
@@ -473,7 +531,7 @@ test('settings stay after a restart of the page', async ({ page }) => {
   await page.getByRole('radio', { name: 'Dark' }).check();
   await page.getByLabel('Context length').selectOption('16384');
   await expect(page.getByText('llama.cpp 9.9.9 (b999)')).toBeVisible();
-  await expect(page.getByText(/^Transcribe page:/)).toBeVisible();
+  await expect(page.getByText(/^Decisions page:/)).toBeVisible();
   await page.getByText(/^1\.0\.0,/).click();
   await expect(page.getByText('Record your voice, and hear answers read aloud, for models that can.')).toBeVisible();
   await expect(button(page, 'Reload model')).toHaveCount(0);
@@ -482,11 +540,14 @@ test('settings stay after a restart of the page', async ({ page }) => {
   await open(page, 'Settings');
   await expect(page.getByLabel('Context length')).toHaveValue('16384');
   await expect(page.getByText('The model is unloaded and other apps lose the API.')).toBeVisible();
+  await page.getByLabel('When an app names another model').selectOption('Refuse the request');
+  await expect(page.getByText('Only you choose the model.')).toBeVisible();
   await page.getByLabel('Closing the window').selectOption('tray');
   await expect(page.getByText('Open or quit Lomodo with its icon next to the clock.')).toBeVisible();
   await page.screenshot({ path: 'shots/settings-tray.png' });
   await page.reload();
   await expect(page.getByLabel('Closing the window')).toHaveValue('tray');
+  await expect(page.getByLabel('When an app names another model')).toHaveValue('refuse');
   await open(page, 'API');
   await expect(page.getByLabel('Run without this window', { exact: true })).toHaveValue('lomodo serve');
   await page.screenshot({ path: 'shots/api-serve.png' });
@@ -521,7 +582,7 @@ test('stays centred on a wide screen', async ({ page }) => {
 
 test('works in a small window', async ({ page }) => {
   await page.setViewportSize({ width: 680, height: 480 });
-  for (const screen of ['Chat', 'Transcribe', 'Embeddings', 'Models', 'Downloads', 'API', 'Settings']) {
+  for (const screen of ['Chat', 'Transcribe', 'Embeddings', 'Decisions', 'Models', 'Downloads', 'API', 'Settings']) {
     await open(page, screen);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), screen).toBe(true);
     await page.screenshot({ path: `shots/small-${screen.toLowerCase()}.png` });

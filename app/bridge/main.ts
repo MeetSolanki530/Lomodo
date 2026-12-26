@@ -4,12 +4,11 @@ import type { AddressInfo } from 'node:net';
 import { extname, join, resolve, sep } from 'node:path';
 import type { EngineSetup } from '../src/lib/backend/types.ts';
 import { version } from '../src/lib/releases.ts';
-import { modelList, pickModel, served, usage } from './command.ts';
-import { Library } from './models/library.ts';
+import * as actions from './actions.ts';
+import { pickModel, served, usage, waiting } from './command.ts';
 import { type Listeners, type Service, createService, folders, homeFolder } from './service.ts';
 import { Setup } from './engine/setup.ts';
 import { takeSeat } from './single.ts';
-import { Store } from './store.ts';
 
 // The service of the installed app. The window starts it and reads the address from its output.
 // In a terminal, "lomodo" starts it with a command (core/cli).
@@ -77,6 +76,23 @@ async function open(listeners: Listeners) {
   return { service, address: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 }
 
+async function prepared(service: Service) {
+  await service.ready;
+  const failed = service.status().setup?.error;
+  if (failed) throw new Error(`The engine is not installed. ${failed}`);
+}
+
+/** For "lomodo run" while no Lomodo runs: one that ends with the chat. */
+async function openForChat() {
+  const seat = await takeSeat(homeFolder());
+  if (!seat.first) throw new Error('Lomodo has just started. Try again.');
+  const { service, address } = await open({});
+  seat.tell(address);
+  for (const signal of ['SIGTERM', 'SIGBREAK', 'SIGHUP'] as const) process.once(signal, () => process.exit(0));
+  await prepared(service);
+  return service;
+}
+
 /** "lomodo serve": the API without the window, until Ctrl+C. */
 async function serve(wanted?: string) {
   const seat = await takeSeat(homeFolder());
@@ -92,10 +108,14 @@ async function serve(wanted?: string) {
   seat.tell(address);
   const stop = () => { service.close(); process.exit(0); };
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP'] as const) process.once(signal, stop);
-  const model = pickModel(service.models(), wanted);
-  await service.ready;
-  const failed = service.status().setup?.error;
-  if (failed) throw new Error(`The engine is not installed. ${failed}`);
+  const models = service.models();
+  // With several models and none named, the requests choose.
+  const model = !wanted && models.length > 1 && service.settings().autoLoad ? null : pickModel(models, wanted);
+  await prepared(service);
+  if (!model) {
+    running = '-';
+    return console.log(waiting(service.settings()));
+  }
   console.log(`Loading ${model.name}`);
   await service.load(model.id);
   running = model.id;
@@ -104,15 +124,18 @@ async function serve(wanted?: string) {
 
 /** Commands typed by a person. False when there is none. */
 async function command([name, ...rest]: string[]): Promise<boolean> {
-  const store = () => { const { data, models } = folders(); return new Store(join(data, 'app.db'), { folder: models }); };
+  const wanted = rest.join(' ') || undefined;
   switch (name) {
-    case 'serve': await serve(rest.join(' ') || undefined); return true;
-    case 'list': {
-      const book = store();
-      console.log(modelList(new Library(() => book.settings().folder, () => {}, undefined, undefined, book).models()) || 'There is no model on this PC yet.');
-      break;
-    }
-    case 'key': console.log(store().settings().key); break;
+    case 'serve': await serve(wanted); return true;
+    case 'run': await actions.run(rest, openForChat); break;
+    case 'status': case 'ps': await actions.status(); break;
+    case 'load': await actions.load(wanted); break;
+    case 'unload': case 'stop': await actions.unload(); break;
+    case 'list': case 'ls': actions.list(); break;
+    case 'show': actions.show(wanted); break;
+    case 'pull': await actions.pull(wanted); break;
+    case 'rm': await actions.remove(wanted); break;
+    case 'key': actions.key(); break;
     case 'version': case '--version': case '-v': console.log(version); break;
     case 'help': case '--help': case '-h': console.log(usage); break;
     default: return false;

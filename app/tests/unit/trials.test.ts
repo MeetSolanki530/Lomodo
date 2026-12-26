@@ -57,6 +57,8 @@ describe('Answer', () => {
       { content: [{ type: 'thinking', thinking: 'hm' }, { type: 'text', text: 'Hi you' }, { type: 'tool_use', name: 'f', input: {} }] },
     ];
     for (const body of whole) expect(read(JSON.stringify(body), false)).toMatchObject({ thinking: 'hm', text: 'Hi you', tools: [{ name: 'f', input: '{}' }] });
+    const answers = { a: { type: 'noul', noul: 0.94 }, b: { type: 'choice', probabilities: { x: 0.7, y: 0.3 } }, c: { type: 'score', legend: { 0: 'low', 1: 'high' }, probabilities: { 0: 0.1, 1: 0.9 } } };
+    expect(read(JSON.stringify({ answers }), false).text).toBe('a: yes 94%, no 6%\nb: x 70%, y 30%\nc: low 10%, high 90%');
     expect(read('plain words', false)).toMatchObject({ text: '', raw: 'plain words' });
   });
   it('joins the sound of live voice, and shortens it in the raw text', () => {

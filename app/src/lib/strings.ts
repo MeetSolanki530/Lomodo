@@ -4,7 +4,7 @@ const span = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000
 
 // All text of the app. A label may appear once per screen (tests check this).
 export const strings = {
-  nav: { label: 'Main', chat: 'Chat', transcribe: 'Transcribe', embeddings: 'Embeddings', models: 'Models', downloads: 'Downloads', api: 'API', settings: 'Settings' },
+  nav: { label: 'Main', chat: 'Chat', transcribe: 'Transcribe', embeddings: 'Embeddings', decisions: 'Decisions', models: 'Models', downloads: 'Downloads', api: 'API', settings: 'Settings' },
   running: (n: number) => `Downloads (${n})`,
   memory: {
     choose: 'Choose a model', loading: (name: string) => `Loading ${name}`, menu: 'Your models',
@@ -36,7 +36,7 @@ export const strings = {
     ready: (name: string) => `${name} is ready`, load: (name: string) => `Load ${name}`,
     private: 'Chats are saved on this PC only.',
     cannot: (name: string) => `${name} makes embeddings and cannot chat`, toEmbeddings: 'Try it with your texts',
-    onlyHears: (name: string) => `${name} writes down speech and cannot chat`, toTranscribe: 'Try it with a recording', needsChat: 'Load a chat model to go on',
+    onlyHears: (name: string) => `${name} writes down speech and cannot chat`, toTranscribe: 'Try it with a recording', onlyDecides: (name: string) => `${name} answers typed questions and cannot chat`, toDecisions: 'Ask it about a text', needsChat: 'Load a chat model to go on',
   },
   transcribe: {
     choose: 'Choose a recording', record: 'Record', stopRecording: 'Stop recording', recorded: 'My recording', noMicrophone: 'The microphone is not available. Check the Windows privacy settings.',
@@ -56,13 +56,23 @@ export const strings = {
     closest: 'Closest in meaning first', score: 'Similarity, at most 1',
     numbers: (n: number) => `${n} numbers for your search`, copy: 'Copy all', copied: 'Copied',
   },
+  decisions: {
+    state: 'Text to decide about', example: 'A message, a review, a report', question: 'Your question about it', decide: 'Decide', kind: 'Kind of question',
+    kinds: { noul: 'Yes or no', choice: 'One of several', score: 'On a scale' }, answers: 'Possible answers', yes: 'Yes', no: 'No',
+    each: { choice: 'One possible answer per line, for example the teams of your company', score: 'The steps of the scale, one per line, lowest first' },
+    ready: (name: string) => `${name} is ready`, loading: (name: string) => `${name} is loading`,
+    how: 'Put a text on the left, then ask about it. The model says how likely each answer is.',
+    what: 'These models read a text and pick one of the answers you allow, with a probability for each. They write no text of their own.',
+    idle: 'No decision model is loaded', pick: 'Choose the one to use now.', none: 'There is no decision model on this PC yet', find: 'Find one', load: (name: string) => `Load ${name}`,
+    facts: (tokens: number, ms: number) => `${tokens} tokens, ${ms} ms`,
+  },
   sound: { name: 'Attached sound', play: 'Play', pause: 'Pause', position: 'Position', at: (now: string, all: string) => `${now} of ${all}`, broken: 'This sound cannot be played.' },
   usage: { label: 'PC usage', gpu: 'GPU load', gpuMemory: 'GPU memory', cpu: 'CPU load', ram: 'RAM' },
   models: {
     search: 'Search Hugging Face', online: 'Most downloaded', results: 'Results', loading: 'Loading', download: 'Download', none: 'Nothing found.',
     pick: 'Select a model to see its sizes and what fits this PC.', searching: 'Searching', show: 'Show download',
     downloads: (n: string) => `${n} downloads`, versions: 'Choose a size', card: (gb: string) => `${gb} GB on your GPU`,
-    kind: 'Kind of model', kinds: { all: 'All kinds', chat: 'Chat', images: 'Reads images', speech: 'Speech to text', omni: 'Chat with sound', embeddings: 'Search by meaning' },
+    kind: 'Kind of model', kinds: { all: 'All kinds', chat: 'Chat', images: 'Reads images', speech: 'Speech to text', omni: 'Chat with sound', embeddings: 'Search by meaning', decisions: 'Decisions' },
     helper: (can: { vision: boolean; audioIn: boolean; audioOut: boolean }, gb: string) =>
       `${[...(can.vision ? ['images'] : []), ...(can.audioIn ? ['sound'] : []), ...(can.audioOut ? ['speech'] : [])].join(', ').replace(/, (\w+)$/, ' and $1').replace(/^./, (c) => c.toUpperCase())} (${gb} GB more)`, noFiles: 'This page has no file that runs here.',
     onGpu: 'On the GPU', onCpu: 'On the CPU, slower',
@@ -76,12 +86,12 @@ export const strings = {
     load: 'Load', unload: 'Unload', loading: 'Loading', inUse: 'In use',
     short: 'Name for other apps', change: 'Change name', shortHelp: 'Leave it empty for the automatic name.',
     size: 'Size', context: 'Longest context', reads: 'Reads', licence: 'Licence', text: 'Text', images: 'images', sound: 'sound',
-    answers: 'Answers with', speech: 'Text and speech', embeddings: 'Embeddings', written: 'The spoken words as text', compression: 'Compression',
+    answers: 'Answers with', speech: 'Text and speech', embeddings: 'Embeddings', written: 'The spoken words as text', decisions: (chats: boolean) => (chats ? 'Text, and probabilities for typed questions' : 'Probabilities for typed questions'), compression: 'Compression',
     remove: 'Delete from PC', sure: 'Delete the file for good?', yes: 'Delete', keep: 'Keep',
   },
   api: {
     title: 'Use your model from other apps', works: 'Works with apps made for the OpenAI or Anthropic API. Anthropic apps need the address without /v1.',
-    off: 'Other apps get an error until a model is loaded.',
+    off: 'Other apps get an error until a model is loaded.', offAuto: 'No model is loaded. The first request that names one of your models loads it.',
     address: 'Address', key: 'API key', copy: 'Copy', copied: 'Copied', show: 'Show', hide: 'Hide', generate: 'Generate new',
     sure: 'Apps with the old key will stop working.', yes: 'Replace key', keep: 'Keep current',
     port: 'Port', portError: 'Use a number from 1024 to 65535.', serve: 'Run without this window', network: 'Let other devices on this network connect',
@@ -89,9 +99,9 @@ export const strings = {
     withKey: 'The copy button puts your real key in the code.', sample: 'A short recording that says "Hello from my own PC." is sent with it.',
     send: 'Send', stop: 'Stop', testing: 'Waiting for the answer', answer: 'Answer', raw: 'As the API sent it',
     result: (status: number, ms: number, first: number, events: number) => [String(status), ...(first ? [`first words after ${span(first)}`] : []), `${span(ms)}${events ? ' in total' : ''}`, ...(events ? [`${events} events`] : [])].join(', '),
-    trial: 'Test', trials: { text: 'Plain text', json: 'JSON by schema', tool: 'Tool call', picture: 'Picture', typed: 'Typed question', spoken: 'Spoken question' }, switches: { stream: 'Stream', think: 'Think first' },
-    needs: { chats: 'Load a chat model to try this.', embeds: 'Load an embedding model to try this.', speaks: 'Load a model that speaks to try this, such as LFM3-Omni.', hears: 'Load a model that hears speech to try this.' },
-    groups: { text: 'Chat, as in the OpenAI API', anthropic: 'Chat, as in the Anthropic API', numbers: 'Search by meaning', sound: 'Speech', list: 'About the model' },
+    trial: 'Test', trials: { text: 'Plain text', json: 'JSON by schema', tool: 'Tool call', picture: 'Picture', typed: 'Typed question', spoken: 'Spoken question', yesNo: 'Yes or no', choice: 'One of several', score: 'On a scale' }, switches: { stream: 'Stream', think: 'Think first' },
+    needs: { chats: 'Load a chat model to try this.', embeds: 'Load an embedding model to try this.', decides: 'Load a decision model to try this.', speaks: 'Load a model that speaks to try this, such as LFM3-Omni.', hears: 'Load a model that hears speech to try this.' },
+    groups: { text: 'Chat, as in the OpenAI API', anthropic: 'Chat, as in the Anthropic API', numbers: 'Search by meaning', decisions: 'Typed questions', sound: 'Speech', list: 'Your models' },
     calls: {
       chat: { name: 'Chat completions', about: 'Answers a conversation. The app sends the whole conversation each time.', fields: {
         messages: 'The conversation: role and content of each message. Content can hold text, image_url and input_audio.', model: 'Short name of the model. The loaded one is used when it is left out.',
@@ -113,22 +123,25 @@ export const strings = {
         messages: 'The conversation to measure.', model: 'Short name of the model.', system: 'Counted too.', tools: 'Counted too.' } },
       embeddings: { name: 'Make embeddings', about: 'Turns texts into numbers. Texts with a similar meaning get similar numbers.', fields: {
         input: 'One text, or a list of texts.', model: 'Short name of the model.', dimensions: 'Shorter lists of numbers, for models that allow it.', encoding_format: 'float or base64.' } },
+      decide: { name: 'System One', about: 'Answers typed questions about a text, with a probability for each answer. Follows the System One API of TypeSafe, whose packages need the address without /v1.', fields: {
+        state: 'What the questions are about.', questions: 'A name for each question, with its type, instructions and criteria. noul is yes or no, choice picks one of the named criteria, score places it on a list of levels.',
+        model: 'Short name of the model.', files: 'Pictures as data URLs, for models that read them. Some also take sound.' } },
       speech: { name: 'Text to speech', about: 'Reads a text aloud and gives back the sound.', fields: {
         input: 'The text to read.', model: 'Short name of the model.', voice: 'A voice of the model. Names from OpenAI, such as alloy, use its first voice.', response_format: 'wav or pcm.' } },
       transcription: { name: 'Speech to text', about: 'Writes down a recording. Long WAV files are split at quiet moments.', fields: {
         file: 'WAV, MP3 or FLAC, sent as a form.', model: 'Short name of the model.', response_format: 'json or text.', stream: 'Sends the text piece by piece.', temperature: '0 when left out, so the same recording gives the same text.' } },
       realtime: { name: 'Live voice', about: 'A WebSocket for talking with the model, with the messages of the OpenAI Realtime API. The test sends the events below and shows what comes back.', fields: {} },
-      models: { name: 'Model list', about: 'Lists the loaded model. The list is empty when none is loaded.', fields: {} },
-      model: { name: 'Get a model', about: 'Tells more about the loaded model.', fields: { id: 'Short name of the model.' } },
+      models: { name: 'Model list', about: 'Lists the models a request can name. status.value tells which one is loaded.', fields: {} },
+      model: { name: 'Get a model', about: 'Tells more about one model.', fields: { id: 'Short name of the model.' } },
     } as Record<EndpointId, { name: string; about: string; fields: Record<string, string> }>,
     problems: 'When something goes wrong', codes: 'Error codes',
     errorForm: 'Errors have the form that the official OpenAI and Anthropic packages read. Look at error.code for the reason.',
     errors: [
-      [400, 'model_not_loaded', 'The model is on this PC, but another one is loaded.'], [400, 'context_length_exceeded', 'The text is longer than the model can read. Shorten it or raise the context length in Settings.'],
-      [400, 'chat_not_supported', 'The loaded model cannot chat.'], [400, 'speech_not_supported', 'The loaded model cannot speak.'], [400, 'audio_not_supported', 'The loaded model cannot hear.'], [400, 'invalid_json', 'The request is not valid JSON.'],
+      [400, 'model_not_loaded', 'The model is on this PC, but another one is loaded, and Settings do not let apps change it.'], [400, 'context_length_exceeded', 'The text is longer than the model can read. Shorten it or raise the context length in Settings.'],
+      [400, 'chat_not_supported', 'The loaded model cannot chat.'], [400, 'speech_not_supported', 'The loaded model cannot speak.'], [400, 'audio_not_supported', 'The loaded model cannot hear.'], [400, 'decisions_not_supported', 'The loaded model cannot answer typed questions.'], [400, 'invalid_json', 'The request is not valid JSON.'],
       [401, 'invalid_api_key', 'The API key is missing or wrong.'], [403, 'origin_not_allowed', 'A website tried to use the API. Only programs and pages on this PC may.'],
       [404, 'model_not_found', 'No model with this name is on this PC.'], [404, 'not_found', 'The address or the id does not exist.'], [413, 'too_large', 'The request is larger than 64 MB.'],
-      [503, 'model_loading', 'The model is still loading. Try again in a moment.'], [503, 'out_of_memory', 'This PC has too little free memory.'],
+      [503, 'model_loading', 'The model is still loading. Try again in a moment.'], [503, 'model_busy', 'Someone is using live voice with another model.'], [503, 'out_of_memory', 'This PC has too little free memory.'],
     ] as [number, string, string][],
   },
   settings: {
@@ -136,6 +149,8 @@ export const strings = {
     tokens: (n: string) => `${n} tokens`, idle: 'Free the memory when idle', never: 'Never', minutes: (n: number) => `After ${n} minutes`,
     think: 'Longest thinking', thinkHelp: 'After this the model must start its answer.', noLimit: 'No limit',
     voice: 'Voice', readAloud: 'Read every answer aloud',
+    auto: 'When an app names another model', autoLoad: 'Load it', autoRefuse: 'Refuse the request',
+    autoLoadHelp: 'The model in use finishes its answers first. The app waits until the new one is ready.', autoRefuseHelp: 'Only you choose the model.',
     closing: 'Closing the window', stopAll: 'Stops everything', stay: 'Keeps the API running',
     stopHelp: 'The model is unloaded and other apps lose the API.', stayHelp: 'Open or quit Lomodo with its icon next to the clock.',
     theme: 'Theme', system: 'Same as Windows', light: 'Light', dark: 'Dark', engine: 'Engine', missing: 'Not found',

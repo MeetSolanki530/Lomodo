@@ -7,7 +7,7 @@
 
   let { app }: { app: App } = $props();
   const text = strings.models;
-  const kinds = ['chat', 'images', 'speech', 'omni', 'embeddings'] as const;
+  const kinds = ['chat', 'images', 'speech', 'omni', 'embeddings', 'decisions'] as const;
   const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
   let repos = $state<Repo[]>([]);
   let searching = $state(true);

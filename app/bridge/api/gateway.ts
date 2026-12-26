@@ -10,6 +10,7 @@ import { ResponseEvents, Unsupported, callsTool, chatRequest, customCalls, custo
 import { ANTHROPIC_ERRORS, ApiError, refusal, refused } from './errors.ts';
 import { json, parse, readAll, readJson } from './http.ts';
 import { withSound } from './sound.ts';
+import { Turns } from './turns.ts';
 import { languageOf, spoken } from './spoken.ts';
 
 export type Item = Record<string, unknown>;
@@ -23,10 +24,16 @@ export interface ResponseLog {
 }
 
 /** An installed model, with the short name that other apps use. */
-export interface Named { id: string; name: string; short: string }
-export interface Target { id: string; url: string; key: string; voices: string[]; hears: boolean; speaks: boolean; embeds: boolean }
+export interface Named {
+  id: string; name: string; short: string;
+  /** For the model list. */
+  vision?: boolean; audioIn?: boolean; audioOut?: boolean; chats?: boolean; transcribes?: boolean; embeds?: boolean; decides?: boolean; added?: number;
+}
+/** Loads the model that a request names. */
+export type Loader = (id: string) => Promise<void>;
+export interface Target { id: string; url: string; key: string; voices: string[]; hears: boolean; speaks: boolean; embeds: boolean; decides: boolean; chats: boolean }
 /** Why no model can answer now. Other apps get this as their error. */
-export interface Reason { code: 'model_not_loaded' | 'model_loading' | 'out_of_memory' | 'model_failed'; message: string }
+export interface Reason { code: 'model_not_loaded' | 'model_loading' | 'model_busy' | 'out_of_memory' | 'model_failed'; message: string }
 const NOTHING_LOADED: Reason = { code: 'model_not_loaded', message: 'No model is loaded. Load one in Lomodo, then try again.' };
 /** Apps written for OpenAI send these names. Local models have their own voices. */
 const OPENAI_VOICES = ['alloy', 'ash', 'ballad', 'cedar', 'coral', 'echo', 'fable', 'marin', 'nova', 'onyx', 'sage', 'shimmer', 'verse'];
@@ -45,8 +52,11 @@ export class Gateway {
   /** Live voice connections. The server no longer tracks these itself. */
   readonly #live = new Set<Duplex>();
   #at = '';
+  /** Who uses the loaded model now. */
+  readonly turns = new Turns();
 
-  constructor(readonly log: ResponseLog, readonly key: () => string, readonly installed: () => Named[] = () => []) {}
+  /** 'loader' gives nothing while requests may not change the model. */
+  constructor(readonly log: ResponseLog, readonly key: () => string, readonly installed: () => Named[] = () => [], readonly loader: () => Loader | null = () => null) {}
 
   /** The model is gone, but the address keeps answering, so other apps learn why. */
   release(reason = NOTHING_LOADED) {
@@ -63,7 +73,7 @@ export class Gateway {
     const samePort = this.#at.endsWith(`:${port}`);
     if (samePort) await this.#shut(old);
     const server = createServer((request, response) => void this.#handle(request, response));
-    server.on('upgrade', (request, socket, head) => this.#upgrade(request, socket, head));
+    server.on('upgrade', (request, socket, head) => void this.#upgrade(request, socket, head));
     await new Promise<void>((resolve, reject) => {
       server.once('error', (error: NodeJS.ErrnoException) => reject(
         ['EADDRINUSE', 'EACCES'].includes(error.code ?? '') ? new Error('Another program is using this port. Choose a different one on the API page.') : error));
@@ -115,11 +125,15 @@ export class Gateway {
       const id = /^\/v1\/responses\/([\w-]+)$/.exec(pathname)?.[1];
       if (id) return this.#saved(request.method, id, response);
       if (pathname.startsWith('/v1/models') && request.method === 'GET') return await this.#models(pathname, response);
-      if (!this.target) throw this.#absent();
+      const wanted = await wantedModel(request);
+      await this.#bring(wanted, response);
+      if (!this.target) throw this.#absent(wanted);
+      if (pathname === '/v1/systemone' && request.method === 'POST') return await this.#decide(request, response);
       if (pathname === '/v1/embeddings' && request.method === 'POST') return await this.#embed(request, response);
       // These would load, but fail with an error that explains nothing.
-      if (this.target.embeds && request.method === 'POST') {
-        throw new ApiError(400, 'chat_not_supported', 'The loaded model only makes embeddings. Use /v1/embeddings, or load a chat model.', 'model');
+      const { embeds, decides, chats } = this.target;
+      if ((embeds || (decides && !chats)) && request.method === 'POST') {
+        throw new ApiError(400, 'chat_not_supported', `The loaded model only ${embeds ? 'makes embeddings. Use /v1/embeddings' : 'answers typed questions. Use /v1/systemone'}, or load a chat model.`, 'model');
       }
       if (pathname === '/v1/chat/completions' && request.method === 'POST') return await this.#chat(request, response);
       if (pathname === '/v1/responses' && request.method === 'POST') return await this.#respond(request, response);
@@ -138,8 +152,25 @@ export class Gateway {
     }
   }
 
-  #absent() {
-    return new ApiError(503, this.#reason.code, this.#reason.message);
+  /** Loads the model that a request names, when that is allowed. Requests in progress finish first. */
+  async #bring(wanted: string | undefined, response: ServerResponse) {
+    const done = await this.turns.enter(async (alone) => {
+      const load = this.loader();
+      const model = load && this.#find(wanted);
+      if (!model || this.target?.id === model.id) return;
+      if (this.#live.size) throw new ApiError(503, 'model_busy', `Someone is talking with '${this.#loaded().short}' now. Try again after the live voice connection is closed.`, 'model');
+      await alone();
+      if (response.destroyed) return;
+      await load(model.id).catch((error: Error) => { const { code, message } = why(error.message); throw new ApiError(503, code, message, 'model'); });
+    });
+    if (response.destroyed) done();
+    else response.once('close', done);
+  }
+
+  #absent(wanted?: string) {
+    if (wanted && this.#reason.code === 'model_not_loaded' && !this.#find(wanted)) return new ApiError(404, 'model_not_found', `There is no model '${wanted}' on this PC.`, 'model');
+    const hint = this.#reason === NOTHING_LOADED && this.loader() ? "No model is loaded. Name one of your models as 'model', or load one in Lomodo." : this.#reason.message;
+    return new ApiError(503, this.#reason.code, hint);
   }
 
   /** When the engine ends during a request, the connection breaks a moment before the reason is known. */
@@ -154,15 +185,18 @@ export class Gateway {
   #check(wanted: unknown) {
     if (typeof wanted !== 'string' || !wanted) return;
     const loaded = this.#loaded();
-    const names = (m: Named) => {
-      const file = m.id.split('/').at(-1)!;
-      return [m.short, m.id, m.name, file, file.replace(/\.gguf$/i, '')].map((n) => n.toLowerCase());
-    };
-    const text = wanted.toLowerCase();
-    if (names(loaded).includes(text)) return;
-    const other = this.installed().find((m) => names(m).includes(text));
+    if (isCalled(loaded, wanted)) return;
+    const other = this.#find(wanted);
     if (other) throw new ApiError(400, 'model_not_loaded', `'${other.short}' is on this PC but not loaded. Load it in Lomodo, or use '${loaded.short}', which is loaded.`, 'model');
     throw new ApiError(404, 'model_not_found', `There is no model '${wanted}' on this PC. The loaded model is '${loaded.short}'.`, 'model');
+  }
+
+  /** An installed model by any of its names. The loaded one first, because two can have the same name. */
+  #find(wanted: unknown): Named | undefined {
+    if (typeof wanted !== 'string' || !wanted) return undefined;
+    if (this.target && isCalled(this.#loaded(), wanted)) return this.#loaded();
+    const all = this.installed();
+    return all.find((m) => m.short.toLowerCase() === wanted.toLowerCase()) ?? all.find((m) => isCalled(m, wanted));
   }
 
   #loaded(): Named {
@@ -170,22 +204,50 @@ export class Gateway {
     return this.installed().find((m) => m.id === id) ?? { id, name: id, short: id };
   }
 
-  /** The loaded model. Without one the list is empty, which apps understand better than an error. */
+  /** Every model that a request can use: the loaded one first, then those that would be loaded. */
   async #models(pathname: string, response: ServerResponse) {
     const wanted = decodeURIComponent(pathname.slice('/v1/models/'.length));
-    if (!this.target) {
-      if (wanted) throw this.#absent();
-      return json(response, 200, { object: 'list', data: [] });
+    const others = this.loader() ? this.installed().filter((m) => m.id !== this.target?.id) : [];
+    if (wanted) {
+      const found = others.find((m) => isCalled(m, wanted));
+      if (found && this.#find(wanted) === found) return json(response, 200, describe(found, false));
+      if (!this.target) throw this.#absent(wanted);
+      this.#check(wanted);
     }
-    this.#check(wanted);
-    const { url, key } = this.target;
+    const all = [...(this.target ? [await this.#running()] : []), ...others.map((m) => describe(m, false))];
+    if (wanted) return json(response, 200, all[0]);
+    // Without a model the list is empty, which apps understand better than an error.
+    // TypeSafe's packages read 'models', with only the models for typed questions.
+    const deciding = this.installed().filter((m) => m.decides && all.some(({ id }) => id === m.short))
+      .map((m) => ({ name: m.short, description: m.name, release_date: new Date((m.added ?? 0) * 1000).toISOString().slice(0, 10) }));
+    json(response, 200, { object: 'list', data: all, ...(deciding.length ? { models: deciding } : {}), ...(all.length ? { has_more: false, first_id: all[0]!.id, last_id: all.at(-1)!.id } : {}) });
+  }
+
+  async #running(): Promise<Item> {
+    const { url, key } = this.target!;
     const list = (await (await fetch(`${url}/v1/models`, { headers: { Authorization: `Bearer ${key}` } })).json()) as { data: Item[] };
     // The name may have changed since the model was loaded.
-    const { short: id, name } = this.#loaded();
-    const made = Number(list.data[0]?.created) || 0;
-    // The last three are what Anthropic clients read. OpenAI clients ignore them.
-    const model = { ...list.data[0], id, type: 'model', display_name: name, created_at: new Date(made * 1000).toISOString() };
-    json(response, 200, wanted ? model : { object: 'list', data: [model], has_more: false, first_id: id, last_id: id });
+    return { ...list.data[0], ...describe(this.#loaded(), true) };
+  }
+
+  /** Typed questions, in the form of TypeSafe's System One API. */
+  async #decide(request: IncomingMessage, response: ServerResponse) {
+    const body = await readJson(request);
+    this.#check(await wantedModel(request));
+    const control = new AbortController();
+    response.once('close', () => control.abort());
+    json(response, 200, await (await this.decide(body, control.signal)).json());
+  }
+
+  async decide(body: Item, signal?: AbortSignal): Promise<Response> {
+    const { url, key, decides } = this.target!;
+    if (!decides) throw new ApiError(400, 'decisions_not_supported', 'The loaded model cannot answer typed questions. Load a decision model.', 'model');
+    if (Object.keys(body.assets ?? {}).length) throw new ApiError(400, 'assets_not_supported', "'assets' is not possible here. Send pictures as data URLs in 'files'.", 'assets');
+    const answer = await fetch(`${url}/v1/systemone`, {
+      method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body),
+    });
+    if (!answer.ok) throw await refusal(answer, '/v1/systemone');
+    return answer;
   }
 
   #saved(method: string | undefined, id: string, response: ServerResponse) {
@@ -319,10 +381,8 @@ export class Gateway {
   }
 
   /** Live voice (/v1/realtime) is a WebSocket. After the checks both sides are joined. */
-  #upgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
+  async #upgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
     const refuse = (status: string) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
-    this.#live.add(socket);
-    socket.on('close', () => this.#live.delete(socket));
     socket.on('error', () => socket.destroy());
     // Once one side has said its last, the connection is over.
     socket.on('finish', () => socket.destroy());
@@ -330,8 +390,20 @@ export class Gateway {
     if (origin && !localPage.test(origin)) return refuse('403 Forbidden');
     if (!request.url?.startsWith('/v1/realtime')) return refuse('404 Not Found');
     if (!this.#allowed(request.headers)) return refuse('401 Unauthorized');
-    if (!this.target) return refuse('503 Service Unavailable');
-    if (this.target.embeds) return refuse('400 Bad Request');
+    // Loads the named model like any other request. A model that is on this PC only under another name is no reason to refuse.
+    const wanted = new URL(request.url, 'http://gateway').searchParams.get('model') ?? undefined;
+    const ready = await this.turns.enter(async (alone) => {
+      const load = this.loader();
+      const model = load && this.#find(wanted);
+      if (!model || this.target?.id === model.id || this.#live.size) return;
+      await alone();
+      if (!socket.destroyed) await load(model.id);
+    }).then((done) => { done(); return true; }, () => false);
+    if (socket.destroyed) return;
+    if (!ready || !this.target) return refuse('503 Service Unavailable');
+    if (!this.target.chats) return refuse('400 Bad Request');
+    this.#live.add(socket);
+    socket.on('close', () => this.#live.delete(socket));
     const { url, key } = this.target;
     const { hostname, port, host } = new URL(url);
     const inner = connect(Number(port), hostname, () => {
@@ -492,6 +564,36 @@ export class Gateway {
     response.end();
   }
 }
+
+/** The model a request names: in its JSON, in its form, or in its address. */
+async function wantedModel(request: IncomingMessage): Promise<string | undefined> {
+  const named = new URL(request.url ?? '/', 'http://gateway').searchParams.get('model') ?? undefined;
+  if (request.method !== 'POST') return named;
+  const data = await readAll(request);
+  const type = request.headers['content-type'] ?? '';
+  // Broken bodies get their error later, from the call that reads them.
+  const model = type.startsWith('multipart/') ? await new Response(data, { headers: { 'Content-Type': type } }).formData().then((form) => form.get('model'), () => null)
+    : (() => { try { return parse(data).model; } catch { return null; } })();
+  return typeof model === 'string' && model ? model : named;
+}
+
+function isCalled({ id, name, short }: Named, wanted: string): boolean {
+  const file = id.split('/').at(-1)!;
+  return [short, id, name, file, file.replace(/\.gguf$/i, '')].some((n) => n.toLowerCase() === wanted.toLowerCase());
+}
+
+/** An entry of the model list. OpenAI clients read the first four, Anthropic clients the next three, llama.cpp clients the rest. */
+function describe({ short: id, name, added = 0, ...can }: Named, loaded: boolean): Item {
+  const inputs = ['text', ...(can.vision ? ['image'] : []), ...(can.audioIn ? ['audio'] : [])];
+  const outputs = [...(can.chats || can.transcribes ? ['text'] : []), ...(can.audioOut ? ['audio'] : []), ...(can.embeds ? ['embeddings'] : []), ...(can.decides ? ['decisions'] : [])];
+  return {
+    id, object: 'model', created: added, owned_by: 'llamacpp', type: 'model', display_name: name, created_at: new Date(added * 1000).toISOString(),
+    architecture: { input_modalities: inputs, output_modalities: outputs }, status: { value: loaded ? 'loaded' : 'unloaded' },
+  };
+}
+
+/** What other apps are told when a model could not be loaded or had to go. */
+export const why = (message: string): Reason => ({ code: /memory/i.test(message) ? 'out_of_memory' : 'model_failed', message });
 
 /** Keeps the first numbers, and brings the length back to 1 so that texts can still be compared. */
 function shorten(numbers: number[], count: number): number[] {

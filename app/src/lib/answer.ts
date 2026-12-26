@@ -100,6 +100,10 @@ export class Answer {
         this.thinking += block.thinking ?? '';
         this.text += block.text ?? '';
       }
+    } else if (body.answers) {
+      const percent = (n: number) => `${Math.round(n * 100)}%`;
+      this.text = Object.entries(body.answers as Json).map(([name, a]) => `${name}: ${a.type === 'noul' ? `yes ${percent(a.noul)}, no ${percent(1 - a.noul)}`
+        : Object.entries(a.probabilities as Record<string, number>).map(([key, n]) => `${a.legend?.[key] ?? key} ${percent(n)}`).join(', ')}`).join('\n');
     } else if (typeof body.text === 'string') this.text = body.text;
   }
 }

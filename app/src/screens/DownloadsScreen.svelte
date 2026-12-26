@@ -84,7 +84,7 @@
               </dd>
               <dt>{text.size}</dt><dd>{gigabytes(model.bytes)} GB</dd>
               <dt>{text.reads}</dt><dd>{reads(model)}</dd>
-              {#if model.audioOut || model.embeds || model.transcribes}<dt>{text.answers}</dt><dd>{model.embeds ? text.embeddings : model.transcribes ? text.written : text.speech}</dd>{/if}
+              {#if model.audioOut || model.embeds || model.transcribes || model.decides}<dt>{text.answers}</dt><dd>{model.embeds ? text.embeddings : model.transcribes ? text.written : model.decides ? text.decisions(model.chats) : text.speech}</dd>{/if}
               {#if model.contextMax}<dt>{text.context}</dt><dd>{thousands(model.contextMax)} tokens</dd>{/if}
               {#if model.quant}<dt>{text.compression}</dt><dd>{model.quant}</dd>{/if}
               {#if model.licence}<dt>{text.licence}</dt><dd>{model.licence}</dd>{/if}

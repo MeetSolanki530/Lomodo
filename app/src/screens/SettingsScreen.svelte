@@ -47,6 +47,15 @@
       <option value={0}>{text.never}</option>
     </select>
 
+    <label for="auto">{text.auto}</label>
+    <div>
+      <select id="auto" aria-describedby="auto-help" value={s.autoLoad ? 'load' : 'refuse'} onchange={(e) => app.change({ autoLoad: e.currentTarget.value === 'load' })}>
+        <option value="load">{text.autoLoad}</option>
+        <option value="refuse">{text.autoRefuse}</option>
+      </select>
+      <p id="auto-help" class="muted">{s.autoLoad ? text.autoLoadHelp : text.autoRefuseHelp}</p>
+    </div>
+
     <label for="closing">{text.closing}</label>
     <div>
       <select id="closing" aria-describedby="closing-help" value={s.tray ? 'tray' : 'stop'} onchange={(e) => app.change({ tray: e.currentTarget.value === 'tray' })}>

@@ -17,7 +17,7 @@
   let elapsed = $state(0);
   let timer = 0;
   let picker: HTMLInputElement;
-  const cannot = $derived(app.model !== null && (app.model.embeds || app.model.transcribes));
+  const cannot = $derived(app.model !== null && !app.model.chats);
   const sees = $derived(!cannot && (app.model?.vision ?? false));
   const hears = $derived(!cannot && (app.model?.audioIn ?? false));
   const canSend = $derived(app.canChat && !recording && (draft.trim() !== '' || images.length > 0 || sounds.length > 0));

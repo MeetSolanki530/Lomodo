@@ -3,6 +3,16 @@ export interface Release { version: string; date: string; changes: string[] }
 /** Newest first. The first entry is the version of the app; a test compares it with package.json. */
 export const releases: Release[] = [
   {
+    version: '1.2.0', date: '2026-12-26', changes: [
+      'Apps can choose the model: a request that names another model on this PC loads it. Answers in progress finish first. You can switch this off in Settings.',
+      'The model list of the API shows all your models, with the loaded one first.',
+      'Decisions page: ask typed questions about a text, with models such as d1, Laya, Clef and OpenJev. The answer is yes or no, one of several, or a place on a scale, each with its probability.',
+      'Decision models in the API too, at /v1/systemone, as TypeSafe describes it.',
+      'New commands for the terminal: run, status, load, unload, show, pull and rm. Type "lomodo" to see them all.',
+      '"lomodo serve" also starts without naming a model. The first request then loads the one it needs.',
+    ],
+  },
+  {
     version: '1.1.0', date: '2026-12-26', changes: [
       'Transcribe page: write down recordings of any length, from a file or the microphone, with speech models such as Qwen3-ASR and Cohere Transcribe.',
       'API page: every address of the API with its fields, example code, and a live test: streaming, thinking, JSON by schema, tool calls, pictures, speech and live voice.',

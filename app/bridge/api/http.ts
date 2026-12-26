@@ -8,7 +8,15 @@ export function json(response: ServerResponse, status: number, body: unknown) {
   response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
 }
 
-export async function readAll(message: IncomingMessage): Promise<Buffer<ArrayBuffer>> {
+const read = new WeakMap<IncomingMessage, Promise<Buffer<ArrayBuffer>>>();
+/** The whole body. A second call gives the same one, because the model is looked up before the request is handled. */
+export function readAll(message: IncomingMessage): Promise<Buffer<ArrayBuffer>> {
+  let body = read.get(message);
+  if (!body) read.set(message, (body = collect(message)));
+  return body;
+}
+
+async function collect(message: IncomingMessage): Promise<Buffer<ArrayBuffer>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of message) {

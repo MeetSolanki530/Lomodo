@@ -62,7 +62,7 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
   const home = folders();
   const store = new Store(join(home.data, 'app.db'), { folder: home.models });
   const listeners = new Set<ServerResponse>();
-  const visible = ({ file: _, visionFile: __, kind: ___, pooling: ____, ...model }: LocalModel) => model;
+  const visible = ({ file: _, visionFile: __, kind: ___, pooling: ____, decision: _____, added: ______, ...model }: LocalModel) => model;
   const make = {
     status: (): AppEvent => ({ type: 'status', status: engine.status }),
     downloads: (): AppEvent => ({ type: 'downloads', downloads: library.downloads() }),
@@ -74,7 +74,8 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
     listeners.forEach((listener) => listener.write(line));
   };
   let built = false;
-  const engine: Engine = new Engine(() => setup.root, home.data, join(home.logs, 'engine.log'), () => store.settings(), new Gateway(store, () => store.settings().key, () => library.models()), () => { send('status'); if (built) onStatus?.(engine.status); });
+  const gateway = new Gateway(store, () => store.settings().key, () => library.models(), () => (store.settings().autoLoad ? (id) => load(id, 'bring') : null));
+  const engine: Engine = new Engine(() => setup.root, home.data, join(home.logs, 'engine.log'), () => store.settings(), gateway, () => { send('status'); if (built) onStatus?.(engine.status); });
   built = true;
   const setup: Setup = new Setup(home.engine, (progress) => engine.report(progress));
   const library: Library = new Library(() => store.settings().folder, send, undefined, undefined, store);
@@ -89,7 +90,7 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
       library.remove(id);
     },
     nameModel: (id, name) => library.rename(id, name),
-    load,
+    load: (id) => load(id),
     unload: () => engine.stop(),
     setUpEngine() { void setup.start().then(() => engine.start()); },
     chats: () => store.chats(),
@@ -108,6 +109,11 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
     },
     newKey: () => createKey(),
     embed: (texts) => engine.embed(texts),
+    decide: (state, questions) => engine.decide({ state, questions }),
+    async overview() {
+      await engine.measure();
+      return { status: engine.status, downloads: library.downloads() };
+    },
     openFolder() { spawn('explorer.exe', [store.settings().folder], { detached: true, stdio: 'ignore' }).unref(); },
   };
 
@@ -131,9 +137,9 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
   const prepared = setup.start().then(() => engine.clearLeftover());
   const ready = prepared.then(() => engine.start());
   /** Until then the right engine for this PC is not known, and a load would lose its engine to the clean-up. */
-  async function load(id: string) {
+  async function load(id: string, how: 'load' | 'bring' = 'load') {
     if (!engine.status.setup) await prepared;
-    await engine.load(library.find(id));
+    await engine[how](library.find(id));
   }
 
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
@@ -154,7 +160,9 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
       const whileOpen = async (work: (signal: AbortSignal) => Promise<void>) => {
         const control = new AbortController();
         engine.active++;
-        response.once('close', () => { engine.active--; control.abort(); });
+        // A test goes through the public API, which counts it by itself.
+        const done = request.url === '/try' ? () => {} : gateway.turns.begin();
+        response.once('close', () => { engine.active--; done(); control.abort(); });
         await work(control.signal).catch((error) => { if (!control.signal.aborted) throw error; });
       };
       if (request.url === '/transcribe' && request.method === 'POST' && request.headers['content-type'] === 'audio/wav') {

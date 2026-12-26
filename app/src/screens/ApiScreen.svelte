@@ -45,7 +45,7 @@
 {#if s}
   <div class="scroll"><div class="page">
     <h1>{text.title}</h1>
-    <p class="muted">{app.ready ? text.works : text.off}</p>
+    <p class="muted">{app.ready ? text.works : s.autoLoad && app.models.length ? text.offAuto : text.off}</p>
     <section class="connect">
       <div class="field">
         <label for="address">{text.address}</label>

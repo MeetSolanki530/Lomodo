@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 /** More pages in the list of models, as the site describes them. */
-export interface HubPage { id: string; kind?: string; task?: string; files: HubFile[] }
+export interface HubPage { id: string; kind?: string; task?: string; tags?: string[]; files: HubFile[] }
 export interface HubFile { path: string; data?: Buffer; size?: number; sha?: string }
 
 /** Answers like the Hugging Face API for one model. `delay` slows each block of a file. */
@@ -16,8 +16,9 @@ export async function startHub(repo: string, files: HubFile[], delay = 0, more: 
     const json = (body: unknown) => response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
     if (url.pathname === '/api/models') {
       const task = url.searchParams.get('pipeline_tag');
-      return json(pages.filter((p) => p.id.toLowerCase().includes(url.searchParams.get('search')!.toLowerCase()) && (!task || p.task === task))
-        .map((p) => ({ id: p.id, downloads: 12345, pipeline_tag: p.task, gguf: { architecture: p.kind }, siblings: p.files.map((f) => ({ rfilename: f.path })) })));
+      const tags = url.searchParams.getAll('filter').filter((t) => t !== 'gguf');
+      return json(pages.filter((p) => p.id.toLowerCase().includes(url.searchParams.get('search')!.toLowerCase()) && (!task || p.task === task) && tags.every((t) => p.tags?.includes(t)))
+        .map((p) => ({ id: p.id, downloads: 12345, pipeline_tag: p.task, tags: p.tags, gguf: { architecture: p.kind }, siblings: p.files.map((f) => ({ rfilename: f.path })) })));
     }
     const page = pages.find((p) => url.pathname === `/api/models/${p.id}/tree/main`);
     if (page) {

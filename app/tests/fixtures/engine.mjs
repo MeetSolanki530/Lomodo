@@ -63,6 +63,22 @@ createServer(async (request, response) => {
     });
     return response.setHeader('Content-Type', 'application/json').end(JSON.stringify({ object: 'list', model: option('--alias'), usage: { prompt_tokens: texts.length, total_tokens: texts.length }, data }));
   }
+  if (request.url === '/v1/systemone') {
+    const { state, questions, files = [] } = JSON.parse(body);
+    const refuse = (status, message, type) => response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { code: status, message, type } }));
+    if (files.length && !process.argv.includes('--mmproj')) return refuse(501, 'This server does not support image input for decisions. For a model that supports it, start it with `--mmproj`', 'not_supported_error');
+    if (!questions || !Object.keys(questions).length) return refuse(400, '"questions" must be a non-empty object', 'invalid_request_error');
+    if (JSON.stringify(state).length > Number(option('-ub'))) return refuse(500, `input (9999 tokens) is too large to process. increase the physical batch size (current batch size: ${option('-ub')})`, 'server_error');
+    // The first answer that also stands in the text is the likely one.
+    const answers = Object.fromEntries(Object.entries(questions).map(([id, { type, criteria }]) => {
+      if (type === 'noul') return [id, { type, noul: 0.9 }];
+      const names = Array.isArray(criteria) ? criteria.map((_, i) => String(i)) : Object.keys(criteria);
+      const best = Math.max(0, (Array.isArray(criteria) ? criteria : names).findIndex((name) => JSON.stringify(state).includes(name)));
+      const probabilities = Object.fromEntries(names.map((name, i) => [name, i === best ? 0.8 : 0.2 / (names.length - 1)]));
+      return [id, type === 'choice' ? { type, choice: names[best], probabilities, confidence: 0.7 } : { type, score: best, legend: Object.fromEntries(criteria.map((c, i) => [i, c])), probabilities, confidence: 0.7 }];
+    }));
+    return response.setHeader('Content-Type', 'application/json').end(JSON.stringify({ model: option('--alias'), answers, usage: { input_tokens: 42, output_tokens: 0 } }));
+  }
   const { messages, input, stream, chat_template_kwargs: how = {}, response_format: format, text: shape, thinking_budget_tokens: room } = JSON.parse(body);
   // Like the real one: with a schema the model thinks although it is off, unless there is no room for it.
   const thinksAnyway = Boolean(format ?? shape?.format) && room !== 0;

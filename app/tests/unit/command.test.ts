@@ -6,13 +6,15 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { modelList, pickModel } from '../../bridge/command.ts';
+import { exactModel, modelDetails, modelList, pageOf, pickFile, pickModel, statusText } from '../../bridge/command.ts';
 import { shortName, tidy } from '../../bridge/models/names.ts';
 import { takeSeat } from '../../bridge/single.ts';
 import { Store } from '../../bridge/store.ts';
+import type { Settings, Status } from '../../src/lib/backend/types.ts';
 import { testEmbedder, testModel } from '../fixtures/gguf.ts';
+import { startHub } from '../fixtures/hub.ts';
 
-const model = (id: string, name = id) => ({ id, name, short: tidy(name), transcribes: false, bytes: 2e9, quant: '', contextMax: 0, vision: false, audioIn: false, audioOut: false, thinking: false, embeds: false, licence: '' });
+const model = (id: string, name = id) => ({ id, name, short: tidy(name), chats: true, transcribes: false, decides: false, bytes: 2e9, quant: '', contextMax: 0, vision: false, audioIn: false, audioOut: false, thinking: false, embeds: false, licence: '' });
 
 describe('choosing a model by name', () => {
   const omni = model('LFM3-GGUF/lfm3-omni-Q8_0.gguf', 'LFM3 Omni 2B');
@@ -30,6 +32,35 @@ describe('choosing a model by name', () => {
     expect(() => pickModel([omni, small, other], 'omni')).toThrow(/Several.*Q8_0.*Q4_K_M/s);
     expect(() => pickModel([omni], 'llama')).toThrow('No model matches "llama"');
     expect(modelList([{ ...other, embeds: true }])).toBe('nomic   Nomic/nomic.gguf   2.0 GB, embeddings');
+    // A part of a name is not enough to delete a file.
+    expect(exactModel([omni, other], 'NOMIC')).toBe(other);
+    expect(() => exactModel([omni, other], 'nom')).toThrow(/full name.*lomodo rm/s);
+  });
+  it('shows the details of a model, and what is loaded', () => {
+    expect(modelDetails({ ...omni, quant: 'Q8_0', vision: true, audioOut: true, contextMax: 32768, licence: 'mit' })).toMatch(/Name +lfm3-omni-2b\n.*Size +2\.0 GB, Q8_0\n.*Reads +text, images\nAnswers +text, speech\nLicence +mit/s);
+    expect(modelDetails({ ...other, chats: false, decides: true })).toContain('decisions');
+    const settings = { idleMinutes: 10, autoLoad: true } as Settings;
+    const status = { state: 'running', modelId: omni.id, address: 'http://127.0.0.1:8080', device: 'RTX', memoryUsed: 2 * 1024 ** 3, memoryTotal: 4 * 1024 ** 3, ramUsed: 8 * 1024 ** 3, ramTotal: 16 * 1024 ** 3, engine: 'llama.cpp' } as Status;
+    expect(statusText(status, settings, [omni])).toMatch(/Model +lfm3-omni-2b \(2\.0 GB\)\nAPI +http:\/\/127\.0\.0\.1:8080\/v1\nIdle .*10 minutes.*\nGPU +RTX, 2\.0 of 4\.0 GB in use\nRAM/);
+    expect(statusText({ ...status, state: 'stopped', modelId: null, memoryTotal: 0 }, settings, [omni])).toMatch(/^Model +none, a request can load one\nAPI .*\nRAM/);
+    expect(statusText({ ...status, state: 'failed', modelId: null, error: 'Too big.' }, settings, [omni])).toContain('none. Too big.');
+  });
+});
+
+describe('a page on Hugging Face', () => {
+  it('is found in what people copy', () => {
+    for (const text of ['a/B-GGUF', 'hf.co/a/B-GGUF', 'https://huggingface.co/a/B-GGUF', 'https://huggingface.co/a/B-GGUF/']) expect(pageOf(text)).toEqual({ repo: 'a/B-GGUF', size: '' });
+    expect(pageOf('a/B-GGUF:Q4_K_M')).toEqual({ repo: 'a/B-GGUF', size: 'Q4_K_M' });
+    expect(pageOf('https://huggingface.co/a/B-GGUF/blob/main/b-Q8_0.gguf?download=true')).toEqual({ repo: 'a/B-GGUF', size: 'b-Q8_0.gguf' });
+    for (const text of ['', 'model', 'a/b/c d', 'https://example.com/a/b']) expect(() => pageOf(text), text).toThrow('Name a page');
+  });
+  it('gives the wanted size, or the list', () => {
+    const file = (quant: string) => ({ path: `m-${quant}.gguf`, quant, bytes: 1e9, sha256: '' });
+    expect(pickFile([file('Q4_0'), file('Q8_0')], 'a/b', 'q8_0').quant).toBe('Q8_0');
+    expect(pickFile([file('Q4_0')], 'a/b', '').quant).toBe('Q4_0');
+    expect(() => pickFile([file('Q4_0'), file('Q8_0')], 'a/b', '', 1e9)).toThrow(/several sizes.*lomodo pull a\/b:Q4_0.*Q8_0   2\.0 GB/s);
+    expect(() => pickFile([file('Q4_0')], 'a/b', 'Q9')).toThrow('no size "Q9"');
+    expect(() => pickFile([], 'a/b', '')).toThrow('no file that runs here');
   });
 });
 
@@ -81,9 +112,11 @@ describe('the lomodo program', () => {
     for (const child of running.splice(0)) if (child.exitCode === null && !child.signalCode) { const gone = new Promise((r) => child.once('exit', r)); child.kill(); await gone; }
     rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
+  let more: Record<string, string> = {};
+  afterEach(() => { more = {}; });
   function run(...args: string[]) {
     const child = spawn(process.execPath, [join(program, 'service.mjs'), ...args], {
-      windowsHide: true, env: { ...process.env, APP_HOME: home, APP_PORT: '18472', APP_ENGINES: '', NODE_NO_WARNINGS: '1', GPU_INFO: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU, 4096, 1000, 92', ENGINE_COMMAND: JSON.stringify([process.execPath, join(project, 'tests/fixtures/engine.mjs')]) },
+      windowsHide: true, env: { ...process.env, APP_HOME: home, APP_PORT: '18472', APP_ENGINES: '', NODE_NO_WARNINGS: '1', GPU_INFO: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU, 4096, 1000, 92', ENGINE_COMMAND: JSON.stringify([process.execPath, join(project, 'tests/fixtures/engine.mjs')]), ...more },
     });
     running.push(child);
     let text = '';
@@ -95,14 +128,16 @@ describe('the lomodo program', () => {
   const ask = (path: string) => fetch(`http://127.0.0.1:18471/v1/${path}`, { headers: { Authorization: 'Bearer sk-cli' } }).then((r) => r.status, () => 0);
 
   it('lists, shows the key, and explains itself', async () => {
-    const all = [run('list'), run('key'), run('help'), run('nonsense'), run('serve'), run('serve', 'zeta')];
+    const all = [run('list'), run('key'), run('help'), run('nonsense'), run('status'), run('serve', 'zeta')];
     expect(await Promise.all(all.map((r) => r.ended))).toEqual([0, 0, 0, 1, 1, 1]);
-    const [list, key, help, bad, , unknown] = all.map((r) => r.text());
-    expect(list).toMatch(/^alpha {3}alpha\/alpha\.gguf {3}.*\nmy-words {3}words\/words\.gguf .*embeddings/);
+    const [list, key, help, bad, status, unknown] = all.map((r) => r.text());
+    expect(list).toMatch(/^alpha {6}alpha\/alpha\.gguf {3}.*\nmy-words {3}words\/words\.gguf .*embeddings/);
     expect(key!.trim()).toBe('sk-cli');
     expect(help).toContain('lomodo serve');
     expect(bad).toMatch(/Unknown command: nonsense/);
-    expect(unknown).toMatch(/No model matches "zeta"|already running/);
+    // The other command may hold the seat for a moment.
+    expect(status).toMatch(/not running|Lomodo was closed/);
+    expect(unknown).toMatch(/No model matches "zeta"/);
   }, 20_000);
 
   it('serves without a window, lets a window join, and ends the window when it stops', async () => {
@@ -124,6 +159,60 @@ describe('the lomodo program', () => {
     serve.child.kill();
     expect(await again.ended).toBe(1);
   }, 20_000);
+
+  it('loads, shows, unloads and deletes while it runs', async () => {
+    const serve = run('serve');
+    await serve.says(/The API is ready\. The first request.*\nAddress/);
+    const say = async (...args: string[]) => { const r = run(...args); const code = await r.ended; return `${code} ${r.text()}`; };
+    expect(await say('status')).toMatch(/^0 Model +none, a request can load one/);
+    expect(await say('unload')).toContain('No model was loaded.');
+    expect(await say('load', 'alp')).toMatch(/^0 Loading Alpha\r?\nAlpha is ready\./);
+    expect(await say('ps')).toMatch(/^0 Model +alpha \(/);
+    expect(await say('stop')).toContain('Alpha is unloaded.');
+    expect(await say('show', 'my-words')).toMatch(/^0 Name +my-words\n.*Answers +embeddings/s);
+    expect(await say('load', 'nothing')).toMatch(/^1 No model matches/);
+    expect(await say('rm', 'alph')).toMatch(/^1 Type the full name/);
+    expect(await say('rm', 'alpha')).toMatch(/^0 Alpha is deleted/);
+    expect(await say('list')).not.toContain('alpha');
+  }, 30_000);
+
+  it('answers a question, with or without a running Lomodo', async () => {
+    const alone = run('run', 'alpha', 'Hello', 'there');
+    expect(await alone.ended).toBe(0);
+    expect(alone.text()).toMatch(/Loading Alpha\r?\nTest reply with `code`\./);
+    // It ends with the chat, and leaves no engine behind.
+    expect(await ask('models')).toBe(0);
+    const words = run('run', 'my-words', 'Hi');
+    expect(await words.ended).toBe(1);
+    expect(words.text()).toContain('makes embeddings');
+    const serve = run('serve', 'alpha');
+    await serve.says('is ready');
+    const piped = run('run', 'alpha');
+    piped.child.stdin.end('A question from a file');
+    expect(await piped.ended).toBe(0);
+    expect(piped.text()).toBe('Test reply with `code`.\n');
+    expect(await ask('models')).toBe(200);
+  }, 30_000);
+
+  it('downloads, with and without a running Lomodo', async () => {
+    const hub = await startHub('maker/Beta-GGUF', [{ path: 'Beta-Q4_0.gguf', data: testModel('Beta', 3000) }, { path: 'Beta-Q8_0.gguf', data: testModel('Beta big', 5000) }]);
+    more = { HF_URL: hub.url };
+    try {
+      const vague = run('pull', 'maker/Beta-GGUF');
+      expect(await vague.ended).toBe(1);
+      expect(vague.text()).toMatch(/several sizes.*pull maker\/Beta-GGUF:Q4_0/s);
+      const one = run('pull', 'hf.co/maker/Beta-GGUF:q4_0');
+      expect(await one.ended).toBe(0);
+      expect(one.text()).toMatch(/Beta Q4_0 is on this PC as beta/);
+      const serve = run('serve');
+      await serve.says('The API is ready');
+      const two = run('pull', 'maker/Beta-GGUF:Q8_0');
+      expect(await two.ended).toBe(0);
+      const list = run('list');
+      await list.ended;
+      expect(list.text()).toMatch(/Beta-Q4_0\.gguf.*\n.*Beta-Q8_0\.gguf/);
+    } finally { hub.close(); }
+  }, 30_000);
 
   it('tells the window about the setting for closing it', async () => {
     const window = run();

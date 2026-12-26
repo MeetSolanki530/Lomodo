@@ -1,8 +1,8 @@
 import type { Model } from './backend/types.ts';
 
-export type EndpointId = 'chat' | 'responses' | 'response' | 'removeResponse' | 'messages' | 'countTokens' | 'embeddings' | 'speech' | 'transcription' | 'realtime' | 'models' | 'model';
+export type EndpointId = 'chat' | 'responses' | 'response' | 'removeResponse' | 'messages' | 'countTokens' | 'embeddings' | 'decide' | 'speech' | 'transcription' | 'realtime' | 'models' | 'model';
 /** What the loaded model must be able to do. */
-export type Need = 'chats' | 'embeds' | 'speaks' | 'hears';
+export type Need = 'chats' | 'embeds' | 'decides' | 'speaks' | 'hears';
 export interface Endpoint {
   id: EndpointId;
   method: 'GET' | 'POST' | 'DELETE';
@@ -16,10 +16,13 @@ export interface Endpoint {
 
 /** Worth a thought, and long enough to see the answer grow. */
 export const question = 'Why is the sky blue? Answer in two sentences.';
+/** A text to decide about, and a question that can be answered with yes or no. */
+export const complaint = 'I was charged twice for my order last week, and nobody has replied.';
+export const angry = { type: 'noul', instructions: 'Is the customer angry?' };
 const messages = [{ role: 'user', content: question }];
 
 /** The whole public API, in the order of the page. */
-export const groups: { id: 'text' | 'anthropic' | 'numbers' | 'sound' | 'list'; endpoints: Endpoint[] }[] = [
+export const groups: { id: 'text' | 'anthropic' | 'numbers' | 'decisions' | 'sound' | 'list'; endpoints: Endpoint[] }[] = [
   { id: 'text', endpoints: [
     { id: 'chat', method: 'POST', path: '/chat/completions', need: 'chats', body: (model) => ({ model, messages }),
       fields: { 'messages*': 'list', model: 'string', stream: 'boolean', max_tokens: 'number', temperature: 'number', tools: 'list', tool_choice: 'string or object', parallel_tool_calls: 'boolean', response_format: 'object', chat_template_kwargs: 'object' } },
@@ -38,6 +41,10 @@ export const groups: { id: 'text' | 'anthropic' | 'numbers' | 'sound' | 'list'; 
     { id: 'embeddings', method: 'POST', path: '/embeddings', need: 'embeds', body: (model) => ({ model, input: ['How do I reset my password?', 'Opening hours'] }),
       fields: { 'input*': 'string or list', model: 'string', dimensions: 'number', encoding_format: 'string' } },
   ] },
+  { id: 'decisions', endpoints: [
+    { id: 'decide', method: 'POST', path: '/systemone', need: 'decides', body: (model) => ({ model, state: complaint, questions: { angry } }),
+      fields: { 'state*': 'string, object or list', 'questions*': 'object', model: 'string', files: 'list' } },
+  ] },
   { id: 'sound', endpoints: [
     { id: 'speech', method: 'POST', path: '/audio/speech', need: 'speaks', body: (model) => ({ model, voice: 'alloy', input: 'Hello from my own PC.', response_format: 'wav' }),
       fields: { 'input*': 'string', model: 'string', voice: 'string', response_format: 'string' } },
@@ -54,5 +61,5 @@ export const groups: { id: 'text' | 'anthropic' | 'numbers' | 'sound' | 'list'; 
 export function can(need: Need | undefined, model: Model | null | undefined): boolean {
   if (!need) return true;
   if (!model) return false;
-  return { chats: !model.embeds && !model.transcribes, embeds: model.embeds, speaks: model.audioOut, hears: model.audioIn }[need];
+  return { chats: model.chats, embeds: model.embeds, decides: model.decides, speaks: model.audioOut, hears: model.audioIn }[need];
 }

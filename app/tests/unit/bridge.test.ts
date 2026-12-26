@@ -16,7 +16,7 @@ import { Store, createKey } from '../../bridge/store.ts';
 import { wavBytes } from '../../src/lib/wav.ts';
 import { listedFor } from '../../bridge/models/supported.ts';
 import { RELEASE } from '../../bridge/engine/builds.ts';
-import { makeGguf, testEars, testEmbedder, testHelper, testModel } from '../fixtures/gguf.ts';
+import { makeGguf, testDecider, testEars, testEmbedder, testHelper, testModel } from '../fixtures/gguf.ts';
 import { startHub } from '../fixtures/hub.ts';
 
 let home: string;
@@ -113,6 +113,17 @@ describe('Library', () => {
     });
   });
 
+  it('knows decision models, also those built like a reranker, a speech or a chat model', () => {
+    const l = library();
+    add('laya/m.gguf', testDecider('laya', 'laya', { 'llama.attention.causal': false }));
+    add('d1/m.gguf', testDecider('d1', 'lfm2-d1-omni'));
+    add('d1/mmproj.gguf', testHelper(['vision', 'audio']));
+    add('both/m.gguf', testDecider('both', 'granite-switch'));
+    expect(Object.fromEntries(l.models().map((m) => [m.name, [m.decides, m.chats, m.embeds, m.transcribes, m.vision, m.thinking]]))).toEqual({
+      laya: [true, false, false, false, false, false], d1: [true, false, false, false, true, false], both: [true, true, false, false, false, true],
+    });
+  });
+
   it('gives short names that stay, and takes others', () => {
     const l = library();
     add('one/Tiny-2B-Q8_0.gguf');
@@ -183,17 +194,20 @@ describe('Library', () => {
       { id: 'b/New-helper', kind: 'qwen3vl', task: speech, files: files(testEars('x'), testHelper(['audio'], { 'clip.projector_type': 'future' })) },
       { id: 'b/Unknown', files: files(makeGguf({ 'general.architecture': 'audiocpp' })) },
       { id: 'b/Voice', kind: 'qwen3', task: 'text-to-speech', files: files(testModel('x')) },
+      { id: 'a/Decider', kind: 'llama', task: 'text-classification', tags: ['decision-model'], files: files(testDecider('D', 'laya')) },
+      { id: 'b/Unknown-decider', kind: 'llama', task: 'text-generation', tags: ['decision-model'], files: files(testDecider('U', 'decision2')) },
       { id: 'b/Gone', files: [{ path: 'm.gguf', size: 9 }] },
       { id: 'b/Mixed', kind: 'llama', files: [...files(testModel('x')), { path: 'mtp-m-Q8_0.gguf', data: makeGguf({ 'general.architecture': 'gemma4-assistant' }) }, { path: 'rank.gguf', data: testEmbedder('r', 4) }] },
     ]);
     closers.push(hub.close);
     const l = library(hub.url);
     const names = async (...args: Parameters<typeof l.search>) => (await l.search(...args)).map((r) => r.name);
-    expect(await names('')).toEqual(['Chat', 'Ears', 'Listed-as-helper', 'Bert', 'Mixed']);
+    expect(await names('')).toEqual(['Chat', 'Ears', 'Listed-as-helper', 'Bert', 'Decider', 'Mixed']);
     expect(await l.search('', 'speech')).toMatchObject([{ name: 'Ears', kind: 'speech' }]);
     expect(await names('', 'embeddings')).toEqual(['Bert']);
+    expect(await l.search('', 'decisions')).toMatchObject([{ name: 'Decider', kind: 'decisions' }]);
     expect((await l.repoFiles('b/Mixed')).files.map((f) => f.path)).toEqual(['m-Q8_0.gguf']);
-    for (const id of ['b/Whisper', 'b/Deaf', 'b/Foreign-helper', 'b/New-helper', 'b/Unknown']) {
+    for (const id of ['b/Whisper', 'b/Deaf', 'b/Foreign-helper', 'b/New-helper', 'b/Unknown', 'b/Unknown-decider']) {
       expect((await l.repoFiles(id)).files, id).toEqual([]);
       await expect(l.download(id, 'm-Q8_0.gguf', true)).rejects.toThrow('cannot run here');
     }
@@ -213,12 +227,12 @@ describe('Library', () => {
 const setup = (port: number) => {
   vi.stubEnv('ENGINE_COMMAND', JSON.stringify([process.execPath, join(import.meta.dirname, '../fixtures/engine.mjs')]));
   vi.stubEnv('GPU_INFO', 'NVIDIA GeForce RTX 3050 Ti Laptop GPU, 4096, 1000, 92');
-  let settings = { port, network: false, key: 'sk-test', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 1024, voice: 'male', readAloud: false, theme: 'system' as const, tray: false };
+  let settings = { port, network: false, key: 'sk-test', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 1024, voice: 'male', readAloud: false, theme: 'system' as const, autoLoad: false, tray: false };
   const store = new Store(join(home, 'api.db'), { folder: home });
   closers.push(() => store.close());
   const engine = new Engine(() => home, home, join(home, 'engine.log'), () => settings, new Gateway(store, () => settings.key, () => [model('good'), model('spare')]), () => {});
   closers.push(() => engine.stop().then(() => engine.gateway.close()));
-  const model = (name: string) => ({ id: name, name, short: name, transcribes: false, file: `${name}.gguf`, visionFile: null, kind: '', pooling: 0, embeds: false, bytes: 1, quant: '', contextMax: 0, vision: false, audioIn: true, audioOut: true, thinking: false, licence: '' });
+  const model = (name: string) => ({ id: name, name, short: name, chats: true, transcribes: false, decides: false, decision: '', added: 0, file: `${name}.gguf`, visionFile: null, kind: '', pooling: 0, embeds: false, bytes: 1, quant: '', contextMax: 0, vision: false, audioIn: true, audioOut: true, thinking: false, licence: '' });
   return { engine, model, store, change: (more: Partial<typeof settings>) => { settings = { ...settings, ...more }; } };
 };
 

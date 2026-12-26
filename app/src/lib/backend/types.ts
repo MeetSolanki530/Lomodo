@@ -14,10 +14,14 @@ export interface Model {
   audioIn: boolean;
   audioOut: boolean;
   thinking: boolean;
+  /** Writes answers. Some models only do one of the jobs below. */
+  chats: boolean;
   /** Turns text into numbers for search, and cannot chat. */
   embeds: boolean;
   /** Made to write down speech, and cannot chat. */
   transcribes: boolean;
+  /** Answers typed questions about a text with probabilities. */
+  decides: boolean;
   licence: string;
 }
 
@@ -28,7 +32,7 @@ export interface Repo {
   publisher: string;
   downloads: number;
   /** What it is made for, when its page says so. */
-  kind?: 'chat' | 'images' | 'speech' | 'omni' | 'embeddings';
+  kind?: 'chat' | 'images' | 'speech' | 'omni' | 'embeddings' | 'decisions';
 }
 
 export interface RepoFile {
@@ -138,6 +142,8 @@ export interface Settings {
   voice: string;
   readAloud: boolean;
   theme: 'system' | 'light' | 'dark';
+  /** A request of another app loads the model it names. */
+  autoLoad: boolean;
   /** Closing the window leaves the API running, with an icon next to the clock. */
   tray: boolean;
 }
@@ -160,6 +166,28 @@ export interface ApiAnswer {
 /** One list of numbers for each text, all of length 1. */
 export interface Embeddings {
   vectors: number[][];
+  tokens: number;
+  ms: number;
+}
+
+/** One typed question about a text, in the form of TypeSafe's System One API. */
+export type Question =
+  | { type: 'noul'; instructions: string }
+  | { type: 'choice'; instructions: string; criteria: Record<string, string | null> }
+  | { type: 'score'; instructions: string; criteria: string[] };
+export interface Decision {
+  type: Question['type'];
+  /** noul: how likely it is true, from 0 to 1. */
+  noul?: number;
+  choice?: string;
+  /** The place on the scale, counted from 0. Can be between two levels. */
+  score?: number;
+  legend?: Record<string, string>;
+  probabilities?: Record<string, number>;
+  confidence?: number;
+}
+export interface Decisions {
+  answers: Record<string, Decision>;
   tokens: number;
   ms: number;
 }
@@ -208,6 +236,9 @@ export interface Calls {
   saveSettings(settings: Settings): Promise<void>;
   newKey(): Promise<string>;
   embed(texts: string[]): Promise<Embeddings>;
+  decide(state: string, questions: Record<string, Question>): Promise<Decisions>;
+  /** What runs now, for the commands in a terminal. */
+  overview(): Promise<{ status: Status; downloads: Download[] }>;
   /** Shows the model folder in Explorer. */
   openFolder(): Promise<void>;
 }

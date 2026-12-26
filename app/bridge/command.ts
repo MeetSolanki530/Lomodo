@@ -1,34 +1,101 @@
-import type { Model, Settings } from '../src/lib/backend/types.ts';
-import { gigabytes } from '../src/lib/format.ts';
+import type { Download, Model, RepoFile, Settings, Status } from '../src/lib/backend/types.ts';
+import { gigabytes, memoryGb, thousands } from '../src/lib/format.ts';
 import { version } from '../src/lib/releases.ts';
 
-// What a person sees after typing "lomodo" in a terminal.
+// What a person reads in a terminal. The commands themselves are in actions.ts.
 export const usage = `Lomodo ${version}
 
-  lomodo serve [model]   Run the API without the window. Stop it with Ctrl+C.
-  lomodo list            Show the models on this PC.
-  lomodo key             Show the API key.
-  lomodo version         Show the version.
+  lomodo run <model> [question]   Chat in this window, or get one answer.
+  lomodo serve [model]            Run the API without the app window. Stop it with Ctrl+C.
 
-A part of the model name is enough, for example: lomodo serve omni`;
+  lomodo status                   Show what is loaded and how much memory is used.
+  lomodo load <model>             Load a model. The one before is unloaded.
+  lomodo unload                   Unload the model and free its memory.
 
-export const modelList = (models: Model[]) => models.map((m) => `${m.short}   ${m.id}   ${gigabytes(m.bytes)} GB${m.embeds ? ', embeddings' : m.transcribes ? ', speech to text' : ''}`).join('\n');
+  lomodo list                     Show the models on this PC.
+  lomodo show <model>             Show the details of one model.
+  lomodo pull <page>[:size]       Download a model from Hugging Face.
+  lomodo rm <model>               Delete a model from this PC.
 
-/** Finds the model that was meant, or says what to type instead. */
-export function pickModel<T extends Model>(models: T[], wanted?: string): T {
-  if (!models.length) throw new Error('There is no model on this PC yet. Open Lomodo to download one.');
+  lomodo key                      Show the API key.
+  lomodo version                  Show the version.
+
+A part of the model name is enough, except for rm. ls, ps and stop work too, for list, status and unload.
+status, load and unload need a running Lomodo: the app, or "lomodo serve".`;
+
+const job = (m: Model) => (m.embeds ? ', embeddings' : m.transcribes ? ', speech to text' : m.decides ? ', decisions' : '');
+export const modelList = (models: Model[]) => {
+  const wide = (pick: (m: Model) => string) => Math.max(...models.map((m) => pick(m).length));
+  return models.map((m) => `${m.short.padEnd(wide((x) => x.short))}   ${m.id.padEnd(wide((x) => x.id))}   ${gigabytes(m.bytes)} GB${job(m)}`).join('\n');
+};
+
+const NO_MODELS = 'There is no model on this PC yet. Open Lomodo to find one, or use "lomodo pull".';
+/** Finds the model that was meant, or says what to type instead. 'verb' is the command that was typed. */
+export function pickModel<T extends Model>(models: T[], wanted?: string, verb = 'serve'): T {
+  if (!models.length) throw new Error(NO_MODELS);
   const choices = (list: T[]) => `\n\n${modelList(list)}`;
   if (!wanted) {
     if (models.length === 1) return models[0]!;
-    throw new Error(`Say which model to run, for example: lomodo serve ${models[0]!.short}${choices(models)}`);
+    throw new Error(`Say which model, for example: lomodo ${verb} ${models[0]!.short}${choices(models)}`);
   }
   const text = wanted.toLowerCase().replaceAll('\\', '/');
   const same = models.filter((m) => [m.short, m.id, m.name].some((n) => n.toLowerCase() === text));
-  const found = same.length ? same : models.filter((m) => m.id.toLowerCase().includes(text) || m.name.toLowerCase().includes(text));
+  const found = same.length ? same : models.filter((m) => m.id.toLowerCase().includes(text) || m.name.toLowerCase().includes(text) || m.short.toLowerCase().includes(text));
   if (found.length === 1) return found[0]!;
   throw new Error(found.length ? `Several models match "${wanted}". Type more of the name.${choices(found)}` : `No model matches "${wanted}".${choices(models)}`);
 }
 
-export const served = (model: Model, { port, network }: Settings) => `${model.name} is ready.
-Address: http://127.0.0.1:${port}/v1${network ? ' (also open to other devices on this network)' : ''}
+/** Only a full name, because the file is gone afterwards. */
+export function exactModel<T extends Model>(models: T[], wanted?: string): T {
+  const found = wanted && models.find((m) => [m.short, m.id].some((n) => n.toLowerCase() === wanted.toLowerCase().replaceAll('\\', '/')));
+  if (found) return found;
+  throw new Error(models.length ? `Type the full name of the model to delete, for example: lomodo rm ${models[0]!.short}\n\n${modelList(models)}` : NO_MODELS);
+}
+
+const rows = (all: [string, string | false][]) => all.filter(([, value]) => value).map(([name, value]) => `${name.padEnd(12)}${value}`).join('\n');
+
+export function modelDetails(m: Model): string {
+  const reads = [...(m.transcribes ? [] : ['text']), ...(m.vision ? ['images'] : []), ...(m.audioIn ? ['sound'] : [])].join(', ');
+  const gives = [...(m.chats || m.transcribes ? ['text'] : []), ...(m.audioOut ? ['speech'] : []), ...(m.embeds ? ['embeddings'] : []), ...(m.decides ? ['decisions'] : [])].join(', ');
+  return rows([
+    ['Name', m.short], ['Model', m.name], ['File', m.id], ['Size', `${gigabytes(m.bytes)} GB${m.quant ? `, ${m.quant}` : ''}`], ['Context', m.contextMax > 0 && `${thousands(m.contextMax)} tokens at most`],
+    ['Reads', reads], ['Answers', gives], ['Thinking', m.thinking && 'yes'], ['Licence', m.licence],
+  ]);
+}
+
+export function statusText(status: Status, settings: Settings, models: Model[], downloads: Download[] = []): string {
+  const model = models.find((m) => m.id === status.modelId);
+  const named = model ? `${model.short} (${gigabytes(model.bytes)} GB)` : '';
+  const state = { running: named, loading: `${named}, still loading`, failed: `none. ${status.error ?? ''}`, stopped: settings.autoLoad ? 'none, a request can load one' : 'none' }[status.state];
+  const memory = (used: number, all: number) => `${memoryGb(used)} of ${memoryGb(all)} GB in use`;
+  return rows([
+    ['Model', state], ['API', `${status.address}/v1`],
+    ['Idle', status.state === 'running' && (settings.idleMinutes ? `frees the memory after ${settings.idleMinutes} minutes without a request` : 'stays in memory')],
+    ['GPU', status.memoryTotal > 0 && `${status.device}, ${memory(status.memoryUsed, status.memoryTotal)}`], ['RAM', memory(status.ramUsed, status.ramTotal)],
+    ['Engine', status.setup ? 'not installed yet' : status.engine],
+    ...downloads.filter((d) => d.state === 'downloading' || d.state === 'checking').map((d): [string, string] => ['Download', `${d.name}, ${Math.floor((100 * d.done) / d.total)}%`]),
+  ]);
+}
+
+/** Takes what people copy: maker/model, a link, and a size after a colon. */
+export function pageOf(wanted = ''): { repo: string; size: string } {
+  const [, repo, file = '', size = file] = /^(?:https?:\/\/)?(?:(?:www\.)?(?:huggingface\.co|hf\.co)\/)?(\w[\w.-]*\/\w[\w.-]*)(?:\/(?:blob|resolve)\/main\/([^?:]+))?(?:\?[^:]*)?(?::([\w.-]+))?\/?$/.exec(wanted) ?? [];
+  if (!repo) throw new Error('Name a page on Hugging Face, for example: lomodo pull unsloth/gemma-4-E2B-it-GGUF:Q4_K_M');
+  return { repo, size };
+}
+
+/** The file with this size, or the list to choose from. */
+export function pickFile(files: RepoFile[], repo: string, size: string, extra = 0): RepoFile {
+  if (!files.length) throw new Error(`${repo} has no file that runs here.`);
+  const text = size.toLowerCase();
+  const found = size ? files.filter((f) => f.quant.toLowerCase() === text || f.path.toLowerCase() === text) : files.length === 1 ? files : [];
+  if (found.length === 1) return found[0]!;
+  const list = files.map((f) => `${f.quant.padEnd(Math.max(...files.map((x) => x.quant.length)))}   ${gigabytes(f.bytes + extra)} GB`).join('\n');
+  throw new Error(`${size ? `There is no size "${size}" on this page.` : 'This page has several sizes.'} Add one, for example: lomodo pull ${repo}:${files[0]!.quant}\n\n${list}`);
+}
+
+const address = ({ port, network }: Settings) => `Address: http://127.0.0.1:${port}/v1${network ? ' (also open to other devices on this network)' : ''}
 API key: type "lomodo key" in another window. Stop with Ctrl+C.`;
+export const served = (model: Model, settings: Settings) => `${model.name} is ready.\n${address(settings)}`;
+export const waiting = (settings: Settings) => `The API is ready. The first request that names a model loads it.\n${address(settings)}`;
+export const NOT_RUNNING = 'Lomodo is not running. Open the app, or type: lomodo serve';
