@@ -258,6 +258,8 @@ export class Gateway {
   async transcribe(form: FormData, signal: AbortSignal): Promise<Response> {
     if (!this.target) throw this.#absent();
     const { url, key } = this.target;
+    // The engine varies its words by itself, which is wrong for a transcript.
+    if (!form.has('temperature')) form.set('temperature', '0');
     const answer = await fetch(`${url}/v1/audio/transcriptions`, { method: 'POST', signal, headers: { Authorization: `Bearer ${key}` }, body: form });
     if (!answer.ok) throw await refusal(answer, '/v1/audio/transcriptions');
     return answer;

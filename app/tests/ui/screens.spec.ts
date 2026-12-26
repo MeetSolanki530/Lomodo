@@ -308,7 +308,8 @@ test.describe('with a speech model', () => {
     await expect(page.getByRole('alert')).toContainText('could not be read as sound');
     await button(page, 'Dismiss').click();
     await button(page, 'Record').click();
-    await page.waitForTimeout(1500);
+    // The test tone can start late on a busy PC.
+    await page.waitForTimeout(3000);
     await button(page, 'Stop recording').click();
     await expect(page.getByRole('heading', { name: 'My recording' })).toBeVisible();
     await expect(page.getByRole('log')).toContainText('Hello from my own PC.');
@@ -389,6 +390,8 @@ test('settings stay after a restart of the page', async ({ page }) => {
   await page.getByRole('radio', { name: 'Dark' }).check();
   await page.getByLabel('Context length').selectOption('16384');
   await expect(page.getByText('llama.cpp 9.9.9 (b999)')).toBeVisible();
+  await expect(page.getByText(/^Transcribe page:/)).toBeVisible();
+  await page.getByText(/^1\.0\.0,/).click();
   await expect(page.getByText('Record your voice, and hear answers read aloud, for models that can.')).toBeVisible();
   await expect(button(page, 'Reload model')).toHaveCount(0);
   await page.reload();

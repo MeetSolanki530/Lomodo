@@ -1,12 +1,13 @@
 // One long chat, as a user would have it, in the running app with the real model:
-// node tests/real/user.mjs [app address]. It uses the first model in the app, and deletes its chat at the end.
+// node tests/real/user.mjs [app address] [model id] [voice file]. Without an id it uses the first chat model. It deletes its chat at the end.
+// A model that cannot speak needs a WAV file that says the words below.
 // Later questions ask for details that no text has mentioned, so only the kept picture or sound can answer them.
 import { chromium } from '@playwright/test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const url = process.argv[2] ?? 'http://127.0.0.1:5173';
+const [url = 'http://127.0.0.1:5173', wanted, ownVoice] = process.argv.slice(2);
 const call = async (name, ...args) => (await (await fetch(`${url}/app/call/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: url }, body: JSON.stringify(args) })).json()).result;
 const before = (await call('chats')).map((c) => c.id);
 const folder = mkdtempSync(join(tmpdir(), 'user-test-'));
@@ -41,13 +42,14 @@ async function step(name, text, expected, { think } = {}) {
 const result = {};
 try {
   await open();
-  await page.getByRole('button', { name: /^Load / }).first().click();
+  if (wanted) await call('load', wanted);
+  else await page.getByRole('button', { name: /^Load / }).first().click();
   await page.getByRole('heading', { name: /is ready$/ }).waitFor({ timeout: 120_000 });
   result.model = (await page.getByRole('heading', { name: /is ready$/ }).innerText()).replace(' is ready', '');
   result.canThink = await page.getByLabel('Think first').isVisible();
   // The words the user will say into the microphone.
   const { port, key } = await call('settings');
-  const spoken = await fetch(`http://127.0.0.1:${port}/v1/audio/speech`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ response_format: 'wav', input: 'Hello. My dog is called Bramble. She is seven years old, and we live in Oslo. How old is my dog?' }) });
+  const spoken = ownVoice ? new Response(readFileSync(ownVoice)) : await fetch(`http://127.0.0.1:${port}/v1/audio/speech`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ response_format: 'wav', input: 'Hello. My dog is called Bramble. She is seven years old, and we live in Oslo. How old is my dog?' }) });
   if (!spoken.ok) throw new Error(`No speech for the microphone: ${await spoken.text()}`);
   const wav = Buffer.from(await spoken.arrayBuffer());
   writeFileSync(voice, wav);
@@ -83,9 +85,11 @@ try {
   result.afterRestart = { answers: await page.locator('.answer').count(), pictures: await page.locator('.question img').count(), sounds: await page.locator('.question audio').count(), pictureShows: await page.locator('.question img').first().evaluate((i) => i.naturalWidth > 0) };
   await step('after a restart: picture', 'In the picture from before, what colour is the square? One word.', /blue/i);
   await step('after a restart: recording', 'And in my voice message, how old did I say the dog is? One word.', /seven|\b7\b/i);
-  await button('Read aloud').last().click();
-  await button('Stop reading').waitFor();
-  result.readAloud = true;
+  if (!ownVoice) {
+    await button('Read aloud').last().click();
+    await button('Stop reading').waitFor();
+    result.readAloud = true;
+  }
 } catch (error) {
   result.failed = String(error).split('\n')[0];
   await page.screenshot({ path: 'shots/user-failed.png' }).catch(() => {});

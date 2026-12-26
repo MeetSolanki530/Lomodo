@@ -3,6 +3,16 @@ export interface Release { version: string; date: string; changes: string[] }
 /** Newest first. The first entry is the version of the app; a test compares it with package.json. */
 export const releases: Release[] = [
   {
+    version: '1.1.0', date: '2026-12-26', changes: [
+      'Transcribe page: write down recordings of any length, from a file or the microphone, with speech models such as Qwen3-ASR and Cohere Transcribe.',
+      'The search only shows models that run in this app, and can be limited to one kind.',
+      'Short model names for other apps, such as "lfm3-omni". You can change them on the Models page.',
+      'Other apps get a clear reason when something fails: wrong key, unknown model, no model loaded, text too long or not enough memory.',
+      'Speech to text through the API also takes long WAV files, and can answer with plain text.',
+      'The API answers from the start, also before a model is loaded.',
+    ],
+  },
+  {
     version: '1.0.0', date: '2026-12-25', changes: [
       'Chat with models on this PC, with images, sound, formulas and visible thinking.',
       'Find, download, load and unload models from Hugging Face.',

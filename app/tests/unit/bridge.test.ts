@@ -498,6 +498,7 @@ describe('Gateway', () => {
     const line = 'Hello from my own PC.';
     expect((await client.audio.transcriptions.create({ model: 'good', file: file(20) })).text).toBe(line);
     expect(sent).toHaveBeenCalledTimes(1);
+    expect(sent.mock.calls[0]![0].get('temperature')).toBe('0');
     expect((await client.audio.transcriptions.create({ model: 'good', file: file(65) })).text).toBe([line, line, line].join(' '));
     expect(await client.audio.transcriptions.create({ model: 'good', file: file(35), response_format: 'text' })).toBe(`${line} ${line}`);
     const events = [];

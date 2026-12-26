@@ -81,6 +81,7 @@ async function addLicences() {
   const text = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return (await r.text()).trim(); };
   const byText = new Map();
   const add = (name, licence) => byText.set(licence, [...(byText.get(licence) ?? []), name]);
+  add('Lomodo', readFileSync(join(app, '../LICENSE'), 'utf8').trim());
   add(`Node.js ${process.version}`, await text(`https://raw.githubusercontent.com/nodejs/node/${process.version}/LICENSE`));
   add('llama.cpp', await text('https://raw.githubusercontent.com/ggml-org/llama.cpp/b13368/LICENSE'));
   add('NVIDIA CUDA runtime', 'From the llama.cpp release. See https://docs.nvidia.com/cuda/eula/');
