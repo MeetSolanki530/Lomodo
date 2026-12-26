@@ -1,0 +1,131 @@
+// @vitest-environment node
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { progressLine, servePage } from '../../bridge/main.ts';
+import { type Build, buildFor, builds } from '../../bridge/builds.ts';
+import { Setup } from '../../bridge/setup.ts';
+import type { EngineSetup } from '../../src/lib/backend/types.ts';
+import { startHub } from '../fixtures/hub.ts';
+
+let home: string;
+const closers: (() => unknown)[] = [];
+beforeEach(() => { home = mkdtempSync(join(tmpdir(), 'app-setup-')); });
+afterEach(() => { closers.splice(0).forEach((close) => close()); rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
+
+/** A real zip file with one text file in it. */
+function zip(name: string) {
+  writeFileSync(join(home, name), `I am ${name}`);
+  execFileSync(join(process.env.SystemRoot!, 'System32', 'tar.exe'), ['-a', '-cf', `${name}.zip`, name], { cwd: home });
+  return readFileSync(join(home, `${name}.zip`));
+}
+const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+
+describe('engine setup', () => {
+  it.each([['621.47, 8.6', 'new'], ['580.10, 7.5\n600, 9.0', 'new'], ['621.47, 6.1', 'old'], ['560.94, 8.9', 'old'], ['472.12, 7.5', 'cpu'], ['', 'cpu'], ['[N/A], x', 'cpu']] as const)(
+    'for card %j takes the %s build', (card, name) => { expect(buildFor(card)).toBe(builds[name]); });
+
+  it('downloads, checks, unpacks, adds the runtime files, and does it only once', async () => {
+    const [a, b] = [zip('llama-server.exe'), zip('cuda.dll')];
+    const hub = await startHub('x/y', [{ path: 'a.zip', data: a }, { path: 'b.zip', data: b }]);
+    closers.push(hub.close);
+    const build: Build = { name: 'b1-test', files: [{ folder: 'llama', name: 'a.zip', bytes: a.length, sha256: sha256(a) }, { folder: 'cudart', name: 'b.zip', bytes: b.length, sha256: sha256(b) }] };
+    mkdirSync(join(home, 'runtime'));
+    writeFileSync(join(home, 'runtime', 'vcruntime140.dll'), 'runtime');
+    const seen: (EngineSetup | undefined)[] = [];
+    const engine = join(home, 'engine');
+    mkdirSync(engine);
+    const setup = new Setup(engine, (p) => seen.push(p), `${hub.url}/release/`, async () => build, join(home, 'runtime'));
+    await Promise.all([setup.start(), setup.start()]);
+    expect(seen.at(0)).toMatchObject({ state: 'downloading', done: 0, total: a.length + b.length });
+    expect(seen.at(-2)).toMatchObject({ state: 'unpacking' });
+    expect(seen.at(-1)).toBeUndefined();
+    expect(readdirSync(engine)).toEqual(['b1-test']);
+    expect(readdirSync(join(setup.root, 'llama')).sort()).toEqual(['llama-server.exe', 'vcruntime140.dll']);
+    expect(readFileSync(join(setup.root, 'cudart', 'cuda.dll'), 'utf8')).toBe('I am cuda.dll');
+    const before = hub.requests.length;
+    await setup.start();
+    expect(hub.requests.length).toBe(before);
+  });
+
+  it('uses the engine that came with the installer, without the internet', async () => {
+    const data = zip('llama-server.exe');
+    mkdirSync(join(home, 'packed'));
+    writeFileSync(join(home, 'packed', 'a.zip'), data);
+    const seen: (EngineSetup | undefined)[] = [];
+    const engine = join(home, 'engine');
+    const build = { name: 'b1', files: [{ folder: 'llama', name: 'a.zip', bytes: data.length, sha256: sha256(data) }] };
+    const setup = new Setup(engine, (p) => seen.push(p), 'http://127.0.0.1:9/', async () => build, '', join(home, 'packed'));
+    expect(await setup.missing()).toBe('b1');
+    await setup.start();
+    expect(await setup.missing()).toBe('');
+    expect(seen.map((p) => p?.state)).toEqual(['unpacking', 'unpacking', 'unpacking', undefined]);
+    expect(readdirSync(engine)).toEqual(['b1']);
+    expect(readFileSync(join(engine, 'b1', 'llama', 'llama-server.exe'), 'utf8')).toBe('I am llama-server.exe');
+    expect(existsSync(join(home, 'packed', 'a.zip'))).toBe(true);
+  });
+
+  it('refuses a packed or downloaded engine that someone changed', async () => {
+    const good = zip('llama-server.exe');
+    const bad = Buffer.from(good);
+    bad[40]! ^= 1;
+    for (const place of ['packed', 'engine/downloads']) {
+      mkdirSync(join(home, place), { recursive: true });
+      writeFileSync(join(home, place, 'a.zip'), bad);
+      const seen: (EngineSetup | undefined)[] = [];
+      const setup = new Setup(join(home, 'engine'), (p) => seen.push(p), 'http://127.0.0.1:9/',
+        async () => ({ name: 'b1', files: [{ folder: 'llama', name: 'a.zip', bytes: good.length, sha256: sha256(good) }] }), '', place === 'packed' ? join(home, 'packed') : '');
+      await setup.start();
+      expect(seen.at(-1), place).toMatchObject({ state: 'failed', error: expect.stringContaining('changed or damaged') });
+      expect(existsSync(setup.root), place).toBe(false);
+    }
+  });
+
+  it('refuses a changed file, says so, and works on the next try', async () => {
+    const good = zip('llama-server.exe');
+    const files = [{ path: 'a.zip', data: Buffer.from(good) }];
+    files[0]!.data[5]! ^= 1;
+    const hub = await startHub('x/y', files);
+    closers.push(hub.close);
+    const seen: (EngineSetup | undefined)[] = [];
+    const setup = new Setup(home, (p) => seen.push(p), `${hub.url}/release/`, async () => ({ name: 'b1', files: [{ folder: 'llama', name: 'a.zip', bytes: good.length, sha256: sha256(good) }] }), '');
+    await setup.start();
+    expect(seen.at(-1)).toMatchObject({ state: 'failed', error: expect.stringContaining('damaged') });
+    expect(existsSync(setup.root)).toBe(false);
+    files[0]!.data = good;
+    await setup.start();
+    expect(seen.at(-1)).toBeUndefined();
+    expect(existsSync(join(setup.root, 'llama', 'llama-server.exe'))).toBe(true);
+  });
+
+  it('tells the installer how far it is', () => {
+    expect(progressLine({ state: 'downloading', done: 164e6, total: 656e6 })).toBe('125 Downloading the engine: 164 of 656 MB');
+    expect(progressLine({ state: 'unpacking', done: 1, total: 2 })).toBe('150 Installing the engine for this PC');
+    expect(progressLine({ state: 'failed', done: 0, total: 1, error: 'No internet.' })).toBe('fail No internet.');
+    expect(progressLine(undefined)).toBe('done');
+  });
+});
+
+it('serves the page and nothing outside it', async () => {
+  const page = join(home, 'page');
+  mkdirSync(join(page, 'assets'), { recursive: true });
+  writeFileSync(join(page, 'index.html'), 'the page');
+  writeFileSync(join(page, 'assets', 'a.js'), 'code');
+  writeFileSync(join(home, 'secret.txt'), 'secret');
+  const calls: string[] = [];
+  const server = servePage(page, { async handle(request, response) { calls.push(request.url!); response.end('service'); } });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  closers.push(() => { server.closeAllConnections(); server.close(); });
+  const get = async (path: string) => { const r = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`); return [r.status, await r.text(), r.headers.get('content-type')]; };
+  expect(await get('/')).toEqual([200, 'the page', 'text/html; charset=utf-8']);
+  expect((await get('/settings'))[1]).toBe('the page');
+  expect(await get('/assets/a.js')).toEqual([200, 'code', 'text/javascript']);
+  expect((await get('/assets/none.js'))[0]).toBe(404);
+  expect((await get('/..%2fsecret.txt'))[1]).not.toBe('secret');
+  expect((await get('/app/events'))[1]).toBe('service');
+  expect(calls).toEqual(['/events']);
+});

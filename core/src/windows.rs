@@ -1,0 +1,111 @@
+//! The few things that need Windows itself.
+
+use std::{ptr, sync::OnceLock};
+use tauri::Url;
+use windows_sys::{
+    Win32::{
+        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        System::Threading::GetCurrentThreadId,
+        UI::{
+            Shell::{DefSubclassProc, SetWindowSubclass, ShellExecuteW},
+            WindowsAndMessaging::{
+                EnumThreadWindows, GetClassNameW, IDRETRY, IDYES, MB_ICONERROR, MB_ICONWARNING, MB_RETRYCANCEL, MB_YESNO, MessageBoxW,
+                SW_SHOWNORMAL, WM_CLOSE,
+            },
+        },
+    },
+    core::BOOL,
+};
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+static QUIT: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// "taskkill" and other programs may ask a hidden window to close. Windows would then destroy it, and the app needs each one:
+/// for its events, to be found by a second start, and for the tray. So the request means "quit". Call this on the main thread.
+pub fn on_quit_request(quit: impl Fn() + Send + Sync + 'static) {
+    let _ = QUIT.set(Box::new(quit));
+    watch_hidden_windows();
+}
+
+/// Again after the tray icon is made, because it brings its own window. A window is never watched twice.
+pub fn watch_hidden_windows() {
+    // SAFETY: only windows of this thread are visited, during the call.
+    unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(watch), 0) };
+}
+
+/// Not the real window: there a close request is the X button.
+fn is_hidden_helper(class: &str) -> bool {
+    class == "Tao Thread Event Target" || class == "tray_icon_app" || class.ends_with("-sic")
+}
+
+unsafe extern "system" fn watch(window: HWND, _: LPARAM) -> BOOL {
+    let mut name = [0u16; 64];
+    // SAFETY: the buffer is as long as said, and the window belongs to this thread.
+    unsafe {
+        let length = GetClassNameW(window, name.as_mut_ptr(), name.len() as i32);
+        if is_hidden_helper(&String::from_utf16_lossy(&name[..length.max(0) as usize])) {
+            SetWindowSubclass(window, Some(hear), 1, 0);
+        }
+    }
+    1
+}
+
+unsafe extern "system" fn hear(window: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
+    if message == WM_CLOSE
+        && let Some(quit) = QUIT.get()
+    {
+        quit();
+        return 0;
+    }
+    // SAFETY: everything else goes on as it came.
+    unsafe { DefSubclassProc(window, message, w, l) }
+}
+
+pub fn tell(title: &str, text: &str) {
+    // SAFETY: both texts end with a zero and live until the message is closed.
+    unsafe { MessageBoxW(ptr::null_mut(), wide(text).as_ptr(), wide(title).as_ptr(), MB_ICONERROR) };
+}
+
+/// True for Yes, or for Retry when `again` is set.
+pub fn ask(title: &str, text: &str, again: bool) -> bool {
+    let buttons = if again { MB_RETRYCANCEL } else { MB_YESNO };
+    // SAFETY: both texts end with a zero and live until the message is closed.
+    let answer = unsafe { MessageBoxW(ptr::null_mut(), wide(text).as_ptr(), wide(title).as_ptr(), MB_ICONWARNING | buttons) };
+    answer == IDRETRY || answer == IDYES
+}
+
+/// Only web and mail addresses, because Windows would run a program just as gladly.
+pub fn open_link(url: &Url) {
+    if !matches!(url.scheme(), "http" | "https" | "mailto") {
+        return;
+    }
+    // SAFETY: both texts end with a zero and live during the call.
+    unsafe {
+        ShellExecuteW(
+            ptr::null_mut(),
+            wide("open").as_ptr(),
+            wide(url.as_str()).as_ptr(),
+            ptr::null(),
+            ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_hidden_helper;
+
+    #[test]
+    fn leaves_the_real_window_and_those_of_windows_alone() {
+        for class in ["Tao Thread Event Target", "tray_icon_app", "app.lomodo.desktop-sic"] {
+            assert!(is_hidden_helper(class), "{class}");
+        }
+        for class in ["Tauri Window", "IME", "MSCTFIME UI", ""] {
+            assert!(!is_hidden_helper(class), "{class}");
+        }
+    }
+}

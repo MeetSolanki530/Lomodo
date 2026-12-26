@@ -1,0 +1,67 @@
+import { expect, test as base } from '@playwright/test';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { Store } from '../../bridge/store.ts';
+import { testEmbedder, testHelper, testModel } from '../fixtures/gguf.ts';
+import { startHub } from '../fixtures/hub.ts';
+
+export { expect };
+const project = resolve(import.meta.dirname, '../..');
+
+/** Each test gets the real service, with its own folder, a small engine and a small model site. */
+export const test = base.extend<{ models: string[]; refusals: boolean; engine: 'ready' | 'missing'; app: string }>({
+  models: [['Alpha 1B'], { option: true }],
+  /** The browser logs each refused request as an error. Set this where a refusal is part of the test. */
+  refusals: [false, { option: true }],
+  /** 'missing' has no engine, and no site that offers one. */
+  engine: ['ready', { option: true }],
+  app: [async ({ page, models, refusals, engine }, use, info) => {
+    const home = mkdtempSync(join(tmpdir(), 'app-ui-'));
+    const port = 5200 + info.parallelIndex;
+    for (const name of models) {
+      const folder = join(home, 'models', name);
+      mkdirSync(folder, { recursive: true });
+      const embeds = name.startsWith('Embed');
+      writeFileSync(join(folder, 'model-Q4_K_M.gguf'), embeds ? testEmbedder(name) : testModel(name));
+      if (embeds) continue;
+      writeFileSync(join(folder, 'mmproj.gguf'), testHelper(name.startsWith('Omni') ? ['vision', 'audio', 'gen_audio'] : ['vision']));
+    }
+    mkdirSync(join(home, 'data'), { recursive: true });
+    const store = new Store(join(home, 'data', 'app.db'), { folder: join(home, 'models') });
+    store.saveSettings({ ...store.settings(), port: 5300 + info.parallelIndex });
+    store.close();
+    const hub = await startHub('maker/Beta-2B-GGUF', [
+      { path: 'Beta-2B-Q4_K_M.gguf', data: testModel('Beta 2B', 14_000_000) },
+      { path: 'Beta-2B-Q8_0.gguf', size: 5_200_000_000 },
+      { path: 'Beta-2B-BF16.gguf', size: 900_000_000_000 },
+      { path: 'mmproj-Beta-2B.gguf', data: testHelper(['vision']) },
+    ], 60);
+    // APP_BUILT=1 tests the service and page of the installer instead of the dev server.
+    const command = process.env.APP_BUILT ? [join(project, 'build/service/service.mjs')] : [join(project, 'node_modules/vite/bin/vite.js'), '--port', String(port), '--strictPort'];
+    const server = spawn(process.execPath, command, {
+      cwd: project, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true,
+      env: {
+        ...process.env, APP_PORT: String(port), APP_ENGINES: '', ENGINE_URL: `${hub.url}/release/`, APP_HOME: home, HF_URL: hub.url, VITE_CACHE: `node_modules/.vite-ui-${info.parallelIndex}`,
+        GPU_INFO: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU, 4096, 1000, 92',
+        ...(engine === 'ready' ? { ENGINE_COMMAND: JSON.stringify([process.execPath, join(project, 'tests/fixtures/engine.mjs')]) } : {}),
+      },
+    });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error' && !(refusals && /status of [45]00/.test(m.text()))) errors.push(m.text()); });
+    const url = `http://127.0.0.1:${port}`;
+    try {
+      await expect.poll(() => fetch(url).then((r) => r.status, () => 0), { timeout: 20_000 }).toBe(200);
+      await page.goto(url);
+      await expect(page.getByLabel('Message')).toBeVisible();
+      await use(home);
+      expect(errors).toEqual([]);
+    } finally {
+      try { execFileSync('taskkill', ['/PID', String(server.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { /* already gone */ }
+      hub.close();
+      rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+  }, { auto: true }],
+});

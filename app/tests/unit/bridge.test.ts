@@ -1,0 +1,538 @@
+// @vitest-environment node
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import OpenAI from 'openai';
+import { Engine, explain } from '../../bridge/engine.ts';
+import { Gateway } from '../../bridge/gateway.ts';
+import { parseGguf } from '../../bridge/gguf.ts';
+import { Library, quantOf } from '../../bridge/library.ts';
+import { folders, isOwnPage } from '../../bridge/service.ts';
+import { Store, createKey } from '../../bridge/store.ts';
+import { listedFor } from '../../bridge/supported.ts';
+import { RELEASE } from '../../bridge/builds.ts';
+import { makeGguf, testEars, testEmbedder, testHelper, testModel } from '../fixtures/gguf.ts';
+import { startHub } from '../fixtures/hub.ts';
+
+let home: string;
+const closers: (() => unknown)[] = [];
+beforeEach(() => { home = mkdtempSync(join(tmpdir(), 'app-test-')); });
+afterEach(async () => {
+  for (const close of closers.splice(0).reverse()) await close();
+  vi.unstubAllEnvs();
+  rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
+
+describe('home folder', () => {
+  it('has one subfolder per job', () => {
+    folders(home);
+    expect(readdirSync(home).sort()).toEqual(['data', 'engine', 'logs', 'models']);
+  });
+});
+
+describe('Store', () => {
+  const open = () => { const store = new Store(join(home, 'app.db'), { folder: home }); closers.push(() => store.close()); return store; };
+
+  it('keeps chats, settings and the API key after a restart', () => {
+    const first = open();
+    const { key } = first.settings();
+    expect(key).toMatch(/^sk-[0-9a-f]{48}$/);
+    first.saveSettings({ ...first.settings(), context: 4096 });
+    const chat = { id: 'a', title: 'One', updated: 5, messages: [{ id: '1', role: 'user' as const, text: 'hé 🙂' }, { id: '2', role: 'assistant' as const, text: 'b' }] };
+    first.saveChat(chat);
+    first.saveChat({ ...chat, updated: 6, messages: chat.messages.slice(0, 1) });
+    const second = open();
+    expect(second.settings()).toMatchObject({ key, context: 4096 });
+    expect(second.chat('a')).toEqual({ ...chat, updated: 6, messages: chat.messages.slice(0, 1) });
+    second.renameChat('a', ' New name ');
+    expect(second.chats().find((c) => c.id === 'a')).toMatchObject({ title: 'New name', updated: 6 });
+    second.removeChat('a');
+    expect(second.chats()).toEqual([]);
+    expect(second.chat('a')).toBeNull();
+  });
+  it('starts empty, and refuses a bad port', () => {
+    const store = open();
+    expect(store.chats()).toEqual([]);
+    expect(() => store.saveSettings({ ...store.settings(), port: 80 })).toThrow('port');
+    expect(createKey()).not.toBe(createKey());
+  });
+});
+
+describe('GGUF', () => {
+  it('reads facts past a word list, and survives a cut file', () => {
+    const data = testModel('Tiny');
+    expect(parseGguf(data)).toMatchObject({ 'general.name': 'Tiny', 'llama.context_length': 32768, 'general.license': 'mit' });
+    for (let end = 24; end < data.length; end += 7) expect(() => parseGguf(data.subarray(0, end))).not.toThrow();
+    expect(() => parseGguf(Buffer.from('nope, not a model file'))).toThrow('not a GGUF');
+  });
+  it.each([['Qwen3.5-4B-Q4_K_M.gguf', 'Q4_K_M'], ['a-UD-IQ2_XXS.gguf', 'UD-IQ2_XXS'], ['a.f16.gguf', 'F16'], ['plain.gguf', '']])(
+    'finds the compression in %s', (name, quant) => expect(quantOf(name)).toBe(quant));
+});
+
+describe('Library', () => {
+  const library = (hub = 'http://127.0.0.1:9') => { const l = new Library(() => join(home, 'models'), () => {}, hub); closers.push(() => l.close()); return l; };
+  const add = (path: string, data = testModel(path)) => { const file = join(home, 'models', path); mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, data); return file; };
+
+  it('lists real models only, and pairs the image file', () => {
+    const l = library();
+    expect(l.models()).toEqual([]);
+    add('good/m-Q4_K_M.gguf');
+    add('good/mmproj-m.gguf');
+    add('bad/broken.gguf', Buffer.from('not a model'));
+    writeFileSync(`${add('part/p.gguf')}.base`, '1');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(l.models()).toMatchObject([{ id: 'good/m-Q4_K_M.gguf', vision: true, thinking: true, contextMax: 32768, quant: 'Q4_K_M', licence: 'mit' }]);
+    l.remove('good/m-Q4_K_M.gguf');
+    expect(existsSync(join(home, 'models', 'good'))).toBe(false);
+    expect(() => l.remove('../outside.gguf')).toThrow('no longer');
+  });
+
+  it('knows what a model can see, hear and say', () => {
+    const l = library();
+    for (const [name, abilities] of [['eyes', ['vision']], ['ears', ['audio']], ['omni', ['vision', 'audio', 'gen_audio']], ['old', []]] as const) {
+      add(`${name}/m.gguf`, testModel(name));
+      add(`${name}/mmproj.gguf`, testHelper([...abilities]));
+    }
+    expect(Object.fromEntries(l.models().map((m) => [m.name, [m.vision, m.audioIn, m.audioOut]]))).toEqual({
+      eyes: [true, false, false], ears: [false, true, false], omni: [true, true, true], old: [true, false, false],
+    });
+  });
+
+  it('tells embedding models and rerankers from chat models', () => {
+    const l = library();
+    add('chat/m.gguf', testModel('chat'));
+    for (const pooling of [1, 2, 3, 4]) add(`p${pooling}/m.gguf`, testEmbedder(`p${pooling}`, pooling));
+    add('old/m.gguf', testEmbedder('old reranker', 0, { 'bert.attention.causal': false }));
+    expect(Object.fromEntries(l.models().map((m) => [m.name, [m.embeds, m.pooling, m.thinking]]))).toEqual({
+      chat: [false, 0, true], p1: [true, 1, false], p2: [true, 2, false], p3: [true, 3, false], p4: [false, 4, true], 'old reranker': [false, 4, true],
+    });
+  });
+
+  it('gives short names that stay, and takes others', () => {
+    const l = library();
+    add('one/Tiny-2B-Q8_0.gguf');
+    const shorts = () => Object.fromEntries(l.models().map((m) => [m.id.split('/')[0], m.short]));
+    expect(shorts()).toEqual({ one: 'tiny' });
+    add('a/Tiny-9B-Q8_0.gguf');
+    expect(shorts()).toEqual({ one: 'tiny', a: 'tiny-9b' });
+    l.rename('a/Tiny-9B-Q8_0.gguf', ' My Big One! ');
+    expect(shorts()).toEqual({ one: 'tiny', a: 'my-big-one' });
+    expect(() => l.rename('one/Tiny-2B-Q8_0.gguf', 'my big one')).toThrow('already has the name');
+    l.rename('a/Tiny-9B-Q8_0.gguf', '');
+    expect(shorts()).toEqual({ one: 'tiny', a: 'tiny-9b' });
+  });
+
+  it('downloads in pieces, resumes, and checks the result', async () => {
+    const data = Buffer.concat([testModel('Large'), randomBytes(33_000_000)]);
+    const hub = await startHub('maker/Large-GGUF', [{ path: 'Large-Q8_0.gguf', data }]);
+    closers.push(hub.close);
+    const l = library(hub.url);
+    expect(await l.search('large')).toEqual([{ id: 'maker/Large-GGUF', name: 'Large', publisher: 'maker', downloads: 12345 }]);
+    const file = join(home, 'models', 'Large-GGUF', 'Large-Q8_0.gguf');
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(`${file}.part0`, data.subarray(0, 1000));
+    await l.download('maker/Large-GGUF', 'Large-Q8_0.gguf', true);
+    await vi.waitFor(() => expect(l.downloads()[0]?.state).toBe('done'), 15_000);
+    expect(l.downloads()[0]).toMatchObject({ done: data.length, total: data.length, modelId: 'Large-GGUF/Large-Q8_0.gguf' });
+    expect(l.models()[0]!.id).toBe(l.downloads()[0]!.modelId);
+    l.cancel(l.downloads()[0]!.id);
+    expect(l.downloads()).toEqual([]);
+    expect(readFileSync(file).equals(data)).toBe(true);
+    expect(readdirSync(join(file, '..'))).toEqual(['Large-Q8_0.gguf']);
+    expect(hub.requests.filter((r) => r.includes('bytes=') && !r.endsWith('bytes=0-262143'))).toHaveLength(6);
+    expect(hub.requests.some((r) => r.includes('bytes=1000-'))).toBe(true);
+  }, 20_000);
+
+  it('deletes a damaged download and says so', async () => {
+    const hub = await startHub('maker/Bad', [{ path: 'b-Q4_0.gguf', data: testModel('Bad'), sha: '00' }]);
+    closers.push(hub.close);
+    const l = library(hub.url);
+    await l.download('maker/Bad', 'b-Q4_0.gguf', false);
+    await vi.waitFor(() => expect(l.downloads()[0]).toMatchObject({ state: 'failed', error: expect.stringContaining('damaged') }));
+    expect(l.models()).toEqual([]);
+    l.cancel(l.downloads()[0]!.id);
+    expect(l.downloads()).toEqual([]);
+  });
+
+  it('prefers the 8-bit image file, else the smallest', async () => {
+    const eyes = ['F16', 'Q4_0', 'Q8_0'].map((q, i) => ({ path: `mmproj-m-${q}.gguf`, data: testHelper(['vision']), size: [900, 200, 500][i]!, sha: '00' }));
+    for (const [files, best] of [[eyes, 'Q8_0'], [eyes.slice(0, 2), 'Q4_0']] as const) {
+      const hub = await startHub('maker/Eyes', [{ path: 'm-Q4_K_M.gguf', data: testModel('Eyes'), size: 9, sha: '00' }, ...files]);
+      closers.push(hub.close);
+      expect((await library(hub.url).repoFiles('maker/Eyes')).helper?.quant).toBe(best);
+    }
+  });
+
+  it('only offers what the engine can run', async () => {
+    const ears = testHelper(['audio']);
+    const speech = 'automatic-speech-recognition';
+    const files = (main: Buffer, helper?: Buffer) => [{ path: 'm-Q8_0.gguf', data: main }, ...(helper ? [{ path: 'mmproj-m-Q8_0.gguf', data: helper }] : [])];
+    const hub = await startHub('a/Chat-GGUF', files(testModel('Chat')), 0, [
+      { id: 'a/Ears-GGUF', kind: 'qwen3vl', task: speech, files: files(testEars('Ears'), ears) },
+      { id: 'a/Listed-as-helper', kind: 'clip', files: files(testModel('x'), ears) },
+      { id: 'a/Bert', kind: 'bert', task: 'feature-extraction', files: files(testEmbedder('Bert')) },
+      // Made for other programs, or not a model that this app has a page for.
+      { id: 'b/Whisper', kind: 'whisper', task: speech, files: files(makeGguf({ 'general.architecture': 'whisper' })) },
+      { id: 'b/Deaf', kind: 'qwen3vl', task: speech, files: files(testEars('Deaf')) },
+      { id: 'b/Foreign-helper', kind: 'qwen3vl', task: speech, files: files(testEars('x'), makeGguf({ 'general.architecture': 'pee' })) },
+      { id: 'b/New-helper', kind: 'qwen3vl', task: speech, files: files(testEars('x'), testHelper(['audio'], { 'clip.projector_type': 'future' })) },
+      { id: 'b/Unknown', files: files(makeGguf({ 'general.architecture': 'audiocpp' })) },
+      { id: 'b/Voice', kind: 'qwen3', task: 'text-to-speech', files: files(testModel('x')) },
+      { id: 'b/Gone', files: [{ path: 'm.gguf', size: 9 }] },
+      { id: 'b/Mixed', kind: 'llama', files: [...files(testModel('x')), { path: 'mtp-m-Q8_0.gguf', data: makeGguf({ 'general.architecture': 'gemma4-assistant' }) }, { path: 'rank.gguf', data: testEmbedder('r', 4) }] },
+    ]);
+    closers.push(hub.close);
+    const l = library(hub.url);
+    const names = async (...args: Parameters<typeof l.search>) => (await l.search(...args)).map((r) => r.name);
+    expect(await names('')).toEqual(['Chat', 'Ears', 'Listed-as-helper', 'Bert', 'Mixed']);
+    expect(await l.search('', 'speech')).toMatchObject([{ name: 'Ears', kind: 'speech' }]);
+    expect(await names('', 'embeddings')).toEqual(['Bert']);
+    expect((await l.repoFiles('b/Mixed')).files.map((f) => f.path)).toEqual(['m-Q8_0.gguf']);
+    for (const id of ['b/Whisper', 'b/Deaf', 'b/Foreign-helper', 'b/New-helper', 'b/Unknown']) {
+      expect((await l.repoFiles(id)).files, id).toEqual([]);
+      await expect(l.download(id, 'm-Q8_0.gguf', true)).rejects.toThrow('cannot run here');
+    }
+    // The sound file comes along, also when nobody asks for it.
+    expect(await l.repoFiles('a/Ears-GGUF')).toMatchObject({ transcribes: true, helper: { audioIn: true, vision: false } });
+    await l.download('a/Ears-GGUF', 'm-Q8_0.gguf', false);
+    await vi.waitFor(() => expect(l.models()).toMatchObject([{ name: 'Ears', transcribes: true, audioIn: true, vision: false, thinking: false }]));
+  });
+  it('knows the model types of the engine in the installer', () => expect(listedFor, 'run node scripts/supported.mjs').toBe(RELEASE));
+
+  it('refuses names that leave the model folder', async () => {
+    await expect(library().repoFiles('maker/..')).rejects.toThrow('not a Hugging Face');
+    await expect(library().search('x')).rejects.toThrow('Cannot reach');
+  });
+});
+
+const setup = (port: number) => {
+  vi.stubEnv('ENGINE_COMMAND', JSON.stringify([process.execPath, join(import.meta.dirname, '../fixtures/engine.mjs')]));
+  vi.stubEnv('GPU_INFO', 'NVIDIA GeForce RTX 3050 Ti Laptop GPU, 4096, 1000, 92');
+  let settings = { port, network: false, key: 'sk-test', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 1024, voice: 'male', readAloud: false, theme: 'system' as const, tray: false };
+  const store = new Store(join(home, 'api.db'), { folder: home });
+  closers.push(() => store.close());
+  const engine = new Engine(() => home, home, join(home, 'engine.log'), () => settings, new Gateway(store, () => settings.key, () => [model('good'), model('spare')]), () => {});
+  closers.push(() => engine.stop().then(() => engine.gateway.close()));
+  const model = (name: string) => ({ id: name, name, short: name, transcribes: false, file: `${name}.gguf`, visionFile: null, kind: '', pooling: 0, embeds: false, bytes: 1, quant: '', contextMax: 0, vision: false, audioIn: true, audioOut: true, thinking: false, licence: '' });
+  return { engine, model, store, change: (more: Partial<typeof settings>) => { settings = { ...settings, ...more }; } };
+};
+
+describe('Engine', () => {
+
+  it('loads, reports stale settings, and unloads', async () => {
+    const { engine, model, change } = setup(18431);
+    await engine.start();
+    expect(engine.status).toMatchObject({ engine: 'llama.cpp 9.9.9 (b999)', device: 'RTX 3050 Ti', gpuLoad: 92, memoryTotal: 4096 * 1024 ** 2 });
+    await engine.load(model('good'));
+    expect(engine.status).toMatchObject({ state: 'running', modelId: 'good' });
+    expect(engine.status.ramUsed).toBeGreaterThan(0);
+    expect(await engine.tryApi('responses')).toContain('Responses:');
+    change({ key: 'sk-new' });
+    engine.settingsChanged();
+    expect(engine.status).toMatchObject({ state: 'running', stale: false });
+    expect(await engine.tryApi('models')).toBe('good');
+    change({ context: 8192 });
+    engine.settingsChanged();
+    expect(engine.status.stale).toBe(true);
+    await engine.stop();
+    expect(engine.status).toMatchObject({ state: 'stopped', modelId: null });
+    expect(existsSync(join(home, 'engine.pid'))).toBe(false);
+    // The address keeps answering, so other apps learn why.
+    expect(await (await fetch('http://127.0.0.1:18431/v1/models', { headers: { Authorization: 'Bearer sk-new' } })).json()).toEqual({ object: 'list', data: [] });
+    await engine.close();
+    await vi.waitFor(() => expect(fetch('http://127.0.0.1:18431/health')).rejects.toThrow());
+  });
+  it('gives the reason when a model does not fit', async () => {
+    const { engine, model } = setup(18432);
+    await expect(engine.load(model('broken'))).rejects.toThrow('not enough memory');
+    expect(engine.status).toMatchObject({ state: 'failed', modelId: null });
+  });
+  it('treats unloading during a load as normal', async () => {
+    const { engine, model } = setup(18433);
+    const loading = engine.load(model('slow'));
+    await vi.waitFor(() => expect(existsSync(join(home, 'engine.pid'))).toBe(true));
+    await engine.stop();
+    await expect(loading).resolves.toBeUndefined();
+    expect(engine.status.state).toBe('stopped');
+  });
+  it('runs one engine at a time, and the last choice wins', async () => {
+    const { engine, model } = setup(18437);
+    const seen = new Set<string>();
+    const pid = () => { try { seen.add(readFileSync(join(home, 'engine.pid'), 'utf8')); } catch { /* None now. */ } };
+    const watch = setInterval(pid, 2);
+    await Promise.all(['one', 'slow', 'two', 'three'].map((name) => engine.load(model(name))));
+    clearInterval(watch);
+    pid();
+    expect(engine.status).toMatchObject({ state: 'running', modelId: 'three' });
+    expect(await engine.tryApi('models')).toBe('three');
+    const alive = [...seen].filter((id) => { try { process.kill(Number(id), 0); return true; } catch { return false; } });
+    expect(alive).toEqual([readFileSync(join(home, 'engine.pid'), 'utf8')]);
+  });
+  it('starts an embedding model with room for whole texts, and refuses a reranker', async () => {
+    const { engine, model } = setup(18461);
+    const started = async (more: object) => { await engine.load({ ...model('e'), embeds: true, ...more }); return (await engine.embed(['args'])).vectors.length; };
+    expect(await started({ pooling: 1, contextMax: 2048 })).toBe(1);
+    expect(await engine.tryApi('embeddings')).toMatch(/^26 numbers: 0\.\d{4}, /);
+    await expect(engine.embed(['x'.repeat(2049)])).rejects.toThrow('One text has 2049 tokens, and this model reads at most 2048.');
+    // Never longer than the context length in the settings, which is 4096 here.
+    expect(await started({ pooling: 3, contextMax: 32768 })).toBe(1);
+    await expect(engine.embed(['x'.repeat(4097)])).rejects.toThrow('at most 4096');
+    await expect(engine.load({ ...model('sorter'), pooling: 4 })).rejects.toThrow('only sorts search results');
+    expect(engine.status).toMatchObject({ state: 'running', modelId: 'e' });
+    await engine.load(model('chat'));
+    await expect(engine.embed(['x'])).rejects.toThrow('cannot make embeddings');
+  });
+  it('refuses a model without enough memory', async () => {
+    const { engine, model } = setup(18438);
+    await engine.start();
+    await engine.load(model('good'));
+    // Never possible on this PC: the model in use stays.
+    await expect(engine.load({ ...model('giant'), bytes: 1e13 })).rejects.toThrow('more memory than this PC has');
+    expect(engine.status).toMatchObject({ state: 'running', modelId: 'good' });
+    // Possible, but not with what is free now. 3 GB of GPU memory is free.
+    engine.freeMemory = () => 2 * 1024 ** 3;
+    await expect(engine.load({ ...model('large'), bytes: 4 * 1024 ** 3 })).rejects.toThrow('It needs about 2.6 GB of free RAM, and 2.0 GB is free.');
+    expect(engine.status).toMatchObject({ state: 'failed', modelId: null });
+    await engine.load({ ...model('fits'), bytes: 2 * 1024 ** 3 });
+    expect(engine.status.state).toBe('running');
+  });
+  it('unloads when the PC is almost out of memory, but not for a short dip', async () => {
+    const { engine, model } = setup(18439);
+    await engine.load(model('good'));
+    const low = () => 100 * 1024 ** 2;
+    engine.freeMemory = low;
+    await engine.guard(); await engine.guard();
+    engine.freeMemory = () => 4 * 1024 ** 3;
+    await engine.guard();
+    engine.freeMemory = low;
+    await engine.guard(); await engine.guard();
+    expect(engine.status.state).toBe('running');
+    await engine.guard();
+    expect(engine.status).toMatchObject({ state: 'failed', modelId: null });
+    expect(engine.status.error).toContain('almost out of memory');
+    expect(existsSync(join(home, 'engine.pid'))).toBe(false);
+  });
+  it('explains a stop without a known reason', () => { expect(explain(['x', 'error: odd'])).toBe('The engine stopped. error: odd'); });
+  it('says when the port is busy, and keeps the API where it was', async () => {
+    const { engine, model, change } = setup(18434);
+    const other = createServer().listen(18435, '127.0.0.1');
+    closers.push(() => other.close());
+    await engine.load(model('good'));
+    await expect(engine.moveApi({ ...engine.settings(), port: 18435 })).rejects.toThrow('Another program');
+    expect(await engine.tryApi('models')).toBe('good');
+    await engine.moveApi({ ...engine.settings(), port: 18436 });
+    change({ port: 18436 });
+    expect(await engine.tryApi('models')).toBe('good');
+    await engine.stop();
+    change({ port: 18435 });
+    await expect(engine.load(model('good'))).rejects.toThrow('Another program');
+    expect(engine.status.state).toBe('failed');
+  });
+});
+
+describe('Gateway', () => {
+  const start = async (port: number) => {
+    const kit = setup(port);
+    await kit.engine.load(kit.model('good'));
+    const call = (path: string, body?: unknown, init: RequestInit = {}) => fetch(`http://127.0.0.1:${port}${path}`, {
+      method: body ? 'POST' : 'GET', ...(body ? { body: JSON.stringify(body) } : {}), ...init, headers: { Authorization: 'Bearer sk-test', ...init.headers },
+    });
+    const respond = async (body: object) => { const r = await call('/v1/responses', body); return { status: r.status, body: await r.json() }; };
+    return { ...kit, call, respond };
+  };
+  const textOf = (body: any) => body.output.at(-1).content[0].text as string;
+
+  it('continues a response over several turns, without old thinking', async () => {
+    const { respond, store } = await start(18441);
+    const one = (await respond({ input: 'My cat is Pixel 🐈' })).body;
+    expect(one.previous_response_id).toBeNull();
+    const two = (await respond({ input: 'Second', previous_response_id: one.id })).body;
+    expect(two.previous_response_id).toBe(one.id);
+    const three = textOf((await respond({ input: [{ role: 'user', content: 'Third' }], previous_response_id: two.id })).body);
+    const sent = JSON.parse(three.replace('Responses: ', ''));
+    expect(sent.map((i: any) => i.role)).toEqual(['user', 'assistant', 'user', 'assistant', 'user']);
+    expect(sent[0].content).toBe('My cat is Pixel 🐈');
+    expect(three).not.toContain('hidden');
+    // An older answer can be continued in a second direction.
+    expect(textOf((await respond({ input: 'Other', previous_response_id: one.id })).body)).not.toContain('Second');
+    expect(store.history(two.id)).toHaveLength(4);
+  });
+
+  it('continues a streamed response, and keeps the stream intact', async () => {
+    const { call, respond } = await start(18442);
+    const events = (await (await call('/v1/responses', { input: 'Streamed é🙂', stream: true })).text()).split('\n\n').filter(Boolean)
+      .map((e) => JSON.parse(e.split('\ndata: ')[1]!));
+    expect(events.map((e) => e.type)).toEqual(['response.created', 'response.completed']);
+    expect(textOf((await respond({ input: 'next', previous_response_id: events[1].response.id })).body)).toContain('Streamed é🙂');
+  });
+
+  it('takes sound in the Responses API, and keeps it for the next turn', async () => {
+    const { respond, store, engine } = await start(18448);
+    engine.gateway.target!.hears = true;
+    const sound = (input_audio: object) => ({ input: [{ role: 'user', content: [{ type: 'input_audio', input_audio }, { type: 'input_text', text: 'What is said?' }] }] });
+    const one = (await respond(sound({ data: 'UklGRg==', format: 'wav' }))).body;
+    expect(textOf(one)).toContain('"image_url":"data:audio/wav;base64,UklGRg=="},{"type":"input_text"');
+    expect(JSON.stringify(store.history(one.id))).toContain('"input_audio"');
+    expect(textOf((await respond({ input: 'Again', previous_response_id: one.id })).body)).toContain('data:audio/wav;base64,UklGRg==');
+    expect(await respond(sound({ data: 'x', format: 'ogg' }))).toMatchObject({ status: 400, body: { error: { code: 'invalid_audio' } } });
+    engine.gateway.target!.hears = false;
+    expect(await respond(sound({ data: 'x', format: 'wav' }))).toMatchObject({ status: 400, body: { error: { code: 'audio_not_supported' } } });
+  });
+
+  it('reads, deletes and refuses responses like OpenAI does', async () => {
+    const { call, respond } = await start(18443);
+    const { body } = await respond({ input: 'a' });
+    expect(await (await call(`/v1/responses/${body.id}`)).json()).toEqual(body);
+    expect(await (await call(`/v1/responses/${body.id}`, undefined, { method: 'DELETE' })).json()).toEqual({ id: body.id, object: 'response', deleted: true });
+    expect((await call(`/v1/responses/${body.id}`)).status).toBe(404);
+    expect(await respond({ input: 'b', previous_response_id: body.id })).toMatchObject({ status: 400, body: { error: { code: 'previous_response_not_found', param: 'previous_response_id' } } });
+    const unsaved = (await respond({ input: 'c', store: false })).body;
+    expect((await respond({ input: 'd', previous_response_id: unsaved.id })).status).toBe(400);
+    expect((await respond({ input: 5 })).status).toBe(400);
+    expect((await call('/v1/responses', undefined, { method: 'POST', body: '{nope' })).status).toBe(400);
+  });
+
+  it('works with the official OpenAI client', async () => {
+    await start(18445);
+    const client = new OpenAI({ baseURL: 'http://127.0.0.1:18445/v1', apiKey: 'sk-test', maxRetries: 0 });
+    const one = await client.responses.create({ model: 'good', input: 'First', reasoning: { effort: 'none' } });
+    expect(one.output.map((o) => o.type)).toEqual(['message']);
+    let id = '';
+    for await (const event of await client.responses.create({ model: 'good', input: 'Second', previous_response_id: one.id, stream: true })) {
+      if (event.type === 'response.completed') id = event.response.id;
+    }
+    expect((await client.responses.create({ model: 'good', input: 'Third', previous_response_id: id })).output_text).toMatch(/First.*Second.*Third/);
+    expect((await client.responses.retrieve(id)).previous_response_id).toBe(one.id);
+    await client.responses.delete(id);
+    await expect(client.responses.create({ model: 'good', input: 'x', previous_response_id: id })).rejects.toMatchObject({ status: 400, code: 'previous_response_not_found' });
+    expect((await client.models.list()).data.map((m) => m.id)).toEqual(['good']);
+    await expect(new OpenAI({ baseURL: client.baseURL, apiKey: 'no', maxRetries: 0 }).models.list()).rejects.toBeInstanceOf(OpenAI.AuthenticationError);
+  });
+
+  it('speaks and listens, and accepts the voice names of OpenAI', async () => {
+    const { call, engine } = await start(18446);
+    expect(engine.status.voices).toEqual(['female', 'male']);
+    const said = async (body: object) => { const r = await call('/v1/audio/speech', { model: 'good', input: 'Hi', ...body }); return [r.status, (await r.arrayBuffer()).byteLength > 1000]; };
+    expect(await said({ voice: 'alloy' })).toEqual([200, true]);
+    expect(await said({ voice: 'male' })).toEqual([200, true]);
+    expect((await said({ voice: 'nobody' }))[0]).toBe(400);
+    const own = await engine.speak('Hi', AbortSignal.timeout(5000));
+    expect(decodeURIComponent(own.headers.get('x-test')!)).toBe('male:Hi');
+    const numbers = await engine.speak('It costs 23 dollars.', AbortSignal.timeout(5000));
+    expect(decodeURIComponent(numbers.headers.get('x-test')!)).toBe('male:It costs twenty-three dollars.');
+    expect(await engine.tryApi('speech')).toBe('WAV file, 0.3 seconds');
+    expect(await engine.tryApi('transcription')).toBe('Hello from my own PC.');
+    Object.assign(engine.gateway.target!, { speaks: false, hears: false });
+    for (const [path, code] of [['speech', 'speech_not_supported'], ['transcriptions', 'audio_not_supported']]) {
+      const refused = await call(`/v1/audio/${path}`, { model: 'good', input: 'Hi' });
+      expect([refused.status, (await refused.json()).error.code]).toEqual([400, code]);
+    }
+  });
+
+  it('makes embeddings for the official OpenAI client', async () => {
+    const { engine, model, call } = await start(18462);
+    const client = new OpenAI({ baseURL: 'http://127.0.0.1:18462/v1', apiKey: 'sk-test', maxRetries: 0 });
+    const input = ['red cat', 'blue dog'];
+    await expect(client.embeddings.create({ model: 'good', input })).rejects.toMatchObject({ status: 400, code: 'embeddings_not_supported' });
+    await engine.load({ ...model('e'), embeds: true, pooling: 1, contextMax: 512 });
+    // The client asks for base64 by itself.
+    const { data, usage } = await client.embeddings.create({ model: 'e', input });
+    expect(data.map((d) => [d.index, d.embedding.length])).toEqual([[0, 26], [1, 26]]);
+    expect(usage.prompt_tokens).toBe(2);
+    const plain = await client.embeddings.create({ model: 'e', input, encoding_format: 'float' });
+    plain.data[0]!.embedding.forEach((n, i) => expect(n).toBeCloseTo(data[0]!.embedding[i]!, 6));
+    for (const more of [{}, { encoding_format: 'float' as const }]) {
+      const [short] = (await client.embeddings.create({ model: 'e', input: 'red cat', dimensions: 5, ...more })).data;
+      expect(short!.embedding).toHaveLength(5);
+      expect(Math.hypot(...short!.embedding)).toBeCloseTo(1, 5);
+      expect(short!.embedding[0]! / short!.embedding[2]!).toBeCloseTo(plain.data[0]!.embedding[0]! / plain.data[0]!.embedding[2]!, 4);
+    }
+    for (const dimensions of [0, 1.5, 27]) await expect(client.embeddings.create({ model: 'e', input, dimensions })).rejects.toMatchObject({ status: 400, code: 'invalid_dimensions' });
+    await expect(client.embeddings.create({ model: 'e', input: 'x'.repeat(600) })).rejects.toMatchObject({ status: 400, code: 'context_length_exceeded' });
+    await expect(client.embeddings.create({ model: 'e', input: [] })).rejects.toMatchObject({ status: 400 });
+    await expect(client.chat.completions.create({ model: 'e', messages: [{ role: 'user', content: 'x' }] })).rejects.toMatchObject({ status: 400, code: 'chat_not_supported' });
+    await expect(client.responses.create({ model: 'e', input: 'x' })).rejects.toMatchObject({ status: 400, code: 'chat_not_supported' });
+    expect((await client.models.list()).data.map((m) => m.id)).toEqual(['e']);
+    expect((await call('/v1/embeddings', { input }, { headers: { Authorization: 'Bearer no' } })).status).toBe(401);
+  });
+
+  it('gives every failure a code and a reason that other apps can show', async () => {
+    const { engine, model } = setup(18463);
+    await engine.start();
+    const client = new OpenAI({ baseURL: 'http://127.0.0.1:18463/v1', apiKey: 'sk-test', maxRetries: 0 });
+    const chat = (name: string, content = 'Hi') => client.chat.completions.create({ model: name, messages: [{ role: 'user', content }] });
+    expect((await client.models.list()).data).toEqual([]);
+    await expect(chat('good')).rejects.toMatchObject({ status: 503, code: 'model_not_loaded' });
+    await expect(engine.load(model('broken'))).rejects.toThrow('memory');
+    await expect(chat('good')).rejects.toMatchObject({ status: 503, code: 'out_of_memory', message: expect.stringContaining('smaller model') });
+    const loading = engine.load(model('slow'));
+    await vi.waitFor(() => expect(chat('slow')).rejects.toMatchObject({ status: 503, code: 'model_loading' }));
+    await engine.load(model('good'));
+    await loading;
+    expect((await client.models.retrieve('good')).id).toBe('good');
+    await chat('GOOD');
+    const unknown = { status: 404, code: 'model_not_found', message: expect.stringContaining("The loaded model is 'good'") };
+    const file = new File(['x'], 'a.wav');
+    await Promise.all([chat('gpt-4o'), client.models.retrieve('gpt-4o'), client.responses.create({ model: 'gpt-4o', input: 'x' }), client.embeddings.create({ model: 'gpt-4o', input: 'x' }),
+      client.audio.speech.create({ model: 'gpt-4o', voice: 'alloy', input: 'x' }), client.audio.transcriptions.create({ model: 'gpt-4o', file })].map((work) => expect(work).rejects.toMatchObject(unknown)));
+    await expect(chat('spare')).rejects.toMatchObject({ status: 400, code: 'model_not_loaded', message: expect.stringContaining("'spare' is on this PC") });
+    await expect(chat('good', 'x'.repeat(20_001))).rejects.toMatchObject({ status: 400, code: 'context_length_exceeded', param: 'messages' });
+    expect(await client.audio.transcriptions.create({ model: 'good', file, response_format: 'text' })).toBe('Hello from my own PC.');
+    await expect(client.audio.transcriptions.create({ model: 'good', file, response_format: 'srt' })).rejects.toMatchObject({ status: 400, code: 'unsupported_format' });
+    // The PC runs out of memory while an answer is written.
+    engine.freeMemory = () => 1;
+    for (let i = 0; i < 3; i++) await engine.guard();
+    await expect(chat('good')).rejects.toMatchObject({ status: 503, code: 'out_of_memory' });
+  });
+
+  it('joins a live voice connection only with the right key', async () => {
+    const { engine } = await start(18447);
+    const open = (path: string, headers: string) => new Promise<string>((resolve) => {
+      let seen = '';
+      const socket = connect(18447, '127.0.0.1', () => socket.write(`GET ${path} HTTP/1.1\r\nHost: x\r\nUpgrade: test\r\nConnection: Upgrade\r\n${headers}\r\n\r\n`));
+      socket.on('data', (data) => {
+        seen += data;
+        if (seen.includes('101') && !seen.includes('echo')) socket.write('hello');
+        if (seen.includes('echo hello')) socket.end();
+      });
+      socket.on('close', () => resolve(seen));
+      socket.on('error', () => {});
+    });
+    expect(await open('/v1/realtime', 'Authorization: Bearer sk-test')).toContain('echo hello');
+    expect(await open('/v1/realtime', 'Authorization: Bearer no')).toContain('401');
+    expect(await open('/v1/realtime', 'Authorization: Bearer sk-test\r\nOrigin: https://evil.test')).toContain('403');
+    expect(await open('/other', 'Authorization: Bearer sk-test')).toContain('404');
+    // One that is still open must not keep the gateway from closing.
+    const left = connect(18447, '127.0.0.1', () => left.write('GET /v1/realtime HTTP/1.1\r\nHost: x\r\nUpgrade: test\r\nConnection: Upgrade\r\nAuthorization: Bearer sk-test\r\n\r\n'));
+    left.on('error', () => {});
+    const ended = new Promise((resolve) => left.on('close', resolve));
+    await new Promise((resolve) => left.once('data', resolve));
+    await engine.gateway.close();
+    await ended;
+  });
+
+  it('checks the key and the website, and hides the rest of the engine', async () => {
+    const { call, engine } = await start(18444);
+    const status = async (path: string, headers: Record<string, string>) => (await call(path, undefined, { headers })).status;
+    expect(await status('/v1/models', { Authorization: 'Bearer sk-wrong' })).toBe(401);
+    expect(await status('/v1/models', { Authorization: '' })).toBe(401);
+    expect(await status('/v1/models', { Authorization: '', 'x-api-key': 'sk-test' })).toBe(200);
+    expect(await status('/v1/models', { Origin: 'https://evil.test' })).toBe(403);
+    expect(await status('/v1/models', { Origin: 'http://localhost.evil.test' })).toBe(403);
+    expect(await status('/health', {})).toBe(404);
+    const page = await call('/v1/models', undefined, { method: 'OPTIONS', headers: { Origin: 'http://localhost:3000', Authorization: '', 'Access-Control-Request-Headers': 'authorization' } });
+    expect([page.status, page.headers.get('access-control-allow-origin')]).toEqual([204, 'http://localhost:3000']);
+    // The engine itself refuses the public key.
+    expect((await fetch(`${engine.gateway.target!.url}/v1/models`, { headers: { Authorization: 'Bearer sk-test' } })).status).toBe(401);
+  });
+});
+
+describe('isOwnPage', () => {
+  const host = '127.0.0.1:5173';
+  it('lets this page in', () => { expect(isOwnPage({ host, origin: `http://${host}`, 'sec-fetch-site': 'same-origin' })).toBe(true); });
+  it.each([[{ host: 'evil.test' }], [{ host, origin: 'https://evil.test' }], [{ host, 'sec-fetch-site': 'cross-site' }], [{}]])(
+    'keeps %o out', (headers) => expect(isOwnPage(headers)).toBe(false));
+});

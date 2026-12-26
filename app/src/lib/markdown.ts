@@ -1,0 +1,69 @@
+import DOMPurify from 'dompurify';
+import { Marked } from 'marked';
+import { draw, formulas, holdBack, say } from './formula.ts';
+
+// Model output is untrusted. Media and forms are dropped, because loading a
+// remote file would tell its server what the chat is about.
+const purifier = DOMPurify(window);
+purifier.addHook('afterSanitizeAttributes', (node) => {
+  if (node.tagName === 'A') {
+    node.setAttribute('target', '_blank');
+    node.setAttribute('rel', 'noopener noreferrer');
+  }
+});
+
+// Formulas are drawn by us, so they join the page after cleaning. Nobody can guess the mark that holds their place.
+const mark = crypto.randomUUID();
+const place = new RegExp(`${mark}-(\\d+)-`, 'g');
+let drawn: string[] = [];
+const hold = (html: string) => `${mark}-${drawn.push(html) - 1}-`;
+const settings = { gfm: true, breaks: true, async: false } as const;
+const reader = new Marked(settings, formulas((text, whole) => hold(draw(text, whole))));
+const speaker = new Marked(settings, formulas((text, whole) => hold(` ${say(text).replace(/[<>&]/g, ' ')}${whole ? '.' : ''} `)));
+
+function convert(marked: Marked, markdown: string): string {
+  drawn = [];
+  const html = purifier.sanitize(marked.parse(markdown) as string, {
+    ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'del', 'code', 'pre', 'ul', 'ol', 'li', 'blockquote', 'a', 'hr',
+      'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
+    ALLOWED_ATTR: ['href', 'start', 'align'],
+    ALLOWED_URI_REGEXP: /^(?:https?:|mailto:)/i,
+  });
+  return drawn.length ? html.replace(place, (_, n) => drawn[Number(n)] ?? '') : html;
+}
+
+export const toHtml = (markdown: string) => convert(reader, markdown);
+/** The same page, with formulas in words. */
+export const toSpokenHtml = (markdown: string) => convert(speaker, markdown);
+
+/** Closes or holds back marks that are only half written, so they do not flash while an answer arrives. */
+export function settle(source: string): string {
+  const markdown = holdBack(source);
+  const at = markdown.lastIndexOf('\n') + 1;
+  const before = markdown.slice(0, at);
+  let line = markdown.slice(at);
+  const inCode = (before.match(/^\s*```/gm)?.length ?? 0) % 2 === 1;
+  if (/^\s*`{1,2}$/.test(line)) return before;
+  if (inCode) return markdown;
+  if (/^\s*```/.test(line)) return before;
+  // A lone "-" would turn the line above into a heading.
+  if (/^\s*([-*+=]+|#{1,6}|\d+\.)\s*$/.test(line)) return before;
+  // A table is only a table after its second row.
+  if (/^\s*\|/.test(line)) {
+    const [above = '', top = ''] = before.split('\n').slice(-3, -1).reverse();
+    const ruler = (row: string) => /^[ \t|:-]*$/.test(row) && row.includes('-');
+    if (!/^\s*\|/.test(above)) return before;
+    if (!/^\s*\|/.test(top) && !ruler(above)) return before.slice(0, -above.length - 1);
+  } else if (!line && /(^|\n)[ \t]*\|[^\n]*\n$/.test(before)) {
+    // The first row is complete, and the second has not begun.
+    const [above = '', top = ''] = before.split('\n').slice(-3, -1).reverse();
+    if (!/^\s*\|/.test(top)) return before.slice(0, -above.length - 1);
+  }
+  if ((line.match(/`/g)?.length ?? 0) % 2) return before + (line.endsWith('`') ? line.slice(0, -1) : `${line}\``);
+  line = line.replace(/!?\[([^\]]*)(\]\([^)]*)?$/, '$1');
+  if ((line.replace(/`[^`]*`/g, '').match(/\*\*/g)?.length ?? 0) % 2) {
+    const open = line.replace(/\*+$/, '').trimEnd();
+    line = line.endsWith('**') && (open.match(/\*\*/g)?.length ?? 0) % 2 === 0 ? open : `${open}**`;
+  }
+  return before + line;
+}

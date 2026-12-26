@@ -1,0 +1,137 @@
+// @vitest-environment node
+import { randomUUID } from 'node:crypto';
+import { type ChildProcess, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { build } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { modelList, pickModel } from '../../bridge/command.ts';
+import { shortName, tidy } from '../../bridge/names.ts';
+import { takeSeat } from '../../bridge/single.ts';
+import { Store } from '../../bridge/store.ts';
+import { testEmbedder, testModel } from '../fixtures/gguf.ts';
+
+const model = (id: string, name = id) => ({ id, name, short: tidy(name), transcribes: false, bytes: 2e9, quant: '', contextMax: 0, vision: false, audioIn: false, audioOut: false, thinking: false, embeds: false, licence: '' });
+
+describe('choosing a model by name', () => {
+  const omni = model('LFM3-GGUF/lfm3-omni-Q8_0.gguf', 'LFM3 Omni 2B');
+  const small = model('LFM3-GGUF/lfm3-omni-Q4_K_M.gguf', 'LFM3 Omni 2B small');
+  const other = model('Nomic/nomic.gguf', 'nomic');
+  it('takes the only one, a full name, or a part that fits one', () => {
+    expect(pickModel([omni])).toBe(omni);
+    expect(pickModel([omni, small, other], 'lfm3 omni 2b')).toBe(omni);
+    expect(pickModel([omni, small, other], 'q4_k')).toBe(small);
+    expect(pickModel([omni, small, other], 'nomic\\NOMIC.gguf')).toBe(other);
+  });
+  it('says what to type otherwise', () => {
+    expect(() => pickModel([])).toThrow('no model on this PC');
+    expect(() => pickModel([omni, other])).toThrow(/Say which.*serve lfm3-omni-2b.*nomic\.gguf/s);
+    expect(() => pickModel([omni, small, other], 'omni')).toThrow(/Several.*Q8_0.*Q4_K_M/s);
+    expect(() => pickModel([omni], 'llama')).toThrow('No model matches "llama"');
+    expect(modelList([{ ...other, embeds: true }])).toBe('nomic   Nomic/nomic.gguf   2.0 GB, embeddings');
+  });
+});
+
+describe('short names', () => {
+  it.each([
+    ['LFM3-Omni-2B-GGUF/LFM3-Omni-2B-Q8_0.gguf', 'Q8_0', 'lfm3-omni'], ['a/Qwen3-ASR-0.6B-Q8_0.gguf', 'Q8_0', 'qwen3-asr'], ['a/gemma-4-E2B-it-Q4_K_M.gguf', 'Q4_K_M', 'gemma-4'],
+    ['a/Voxtral-Mini-3B-2507-Q4_K_M.gguf', 'Q4_K_M', 'voxtral-mini'], ['a/nomic-embed-text-v1.5.f16.gguf', 'F16', 'nomic-embed-text-v1.5'], ['a/Llama-3_2-1B-Instruct.gguf', '', 'llama-3.2'], ['a/7B.gguf', '', '7b'],
+  ])('%s', (id, quant, name) => expect(shortName(id, quant, [])).toBe(name));
+  it('adds the size, the compression, then a number when the name is taken', () => {
+    const taken: string[] = [];
+    for (let i = 0; i < 4; i++) taken.push(shortName('a/Tiny-2B-Q8_0.gguf', 'Q8_0', taken));
+    expect(taken).toEqual(['tiny', 'tiny-2b', 'tiny-2b-q8-0', 'tiny-2']);
+  });
+});
+
+it('gives the seat to one, tells the others its address, and frees it', async () => {
+  const home = join(tmpdir(), randomUUID());
+  const one = await takeSeat(home);
+  if (!one.first) throw new Error('not first');
+  const second = takeSeat(home);
+  one.tell('http://127.0.0.1:1');
+  const two = await second;
+  expect(two).toMatchObject({ first: false, address: 'http://127.0.0.1:1' });
+  expect((await takeSeat(`${home}-other`)).first).toBe(true);
+  if (!two.first) two.other.destroy();
+});
+
+describe('the lomodo program', () => {
+  let home: string;
+  const running: ChildProcess[] = [];
+  const project = resolve(import.meta.dirname, '../..');
+  const program = join(project, 'node_modules/.cli-test');
+  // The same bundle as in the installed app.
+  beforeAll(() => build({ root: project, configFile: join(project, 'vite.service.config.ts'), logLevel: 'error', build: { outDir: program, emptyOutDir: true } }), 30_000);
+  afterAll(() => rmSync(program, { recursive: true, force: true }));
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), 'app-cli-'));
+    for (const [name, data] of [['alpha', testModel('Alpha')], ['words', testEmbedder('Words')]] as const) {
+      mkdirSync(join(home, 'models', name), { recursive: true });
+      writeFileSync(join(home, 'models', name, `${name}.gguf`), data);
+    }
+    mkdirSync(join(home, 'data'));
+    const store = new Store(join(home, 'data', 'app.db'), { folder: join(home, 'models') });
+    store.saveSettings({ ...store.settings(), port: 18471, key: 'sk-cli' });
+    store.close();
+  });
+  afterEach(async () => {
+    for (const child of running.splice(0)) if (child.exitCode === null && !child.signalCode) { const gone = new Promise((r) => child.once('exit', r)); child.kill(); await gone; }
+    rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  function run(...args: string[]) {
+    const child = spawn(process.execPath, [join(program, 'service.mjs'), ...args], {
+      windowsHide: true, env: { ...process.env, APP_HOME: home, APP_PORT: '18472', APP_ENGINES: '', NODE_NO_WARNINGS: '1', GPU_INFO: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU, 4096, 1000, 92', ENGINE_COMMAND: JSON.stringify([process.execPath, join(project, 'tests/fixtures/engine.mjs')]) },
+    });
+    running.push(child);
+    let text = '';
+    child.stdout.on('data', (d) => (text += d));
+    child.stderr.on('data', (d) => (text += d));
+    const ended = new Promise<number | null>((done) => child.once('close', done));
+    return { child, ended, text: () => text, says: (what: string | RegExp) => expect.poll(() => text, { timeout: 10_000 }).toMatch(what) };
+  }
+  const ask = (path: string) => fetch(`http://127.0.0.1:18471/v1/${path}`, { headers: { Authorization: 'Bearer sk-cli' } }).then((r) => r.status, () => 0);
+
+  it('lists, shows the key, and explains itself', async () => {
+    const all = [run('list'), run('key'), run('help'), run('nonsense'), run('serve'), run('serve', 'zeta')];
+    expect(await Promise.all(all.map((r) => r.ended))).toEqual([0, 0, 0, 1, 1, 1]);
+    const [list, key, help, bad, , unknown] = all.map((r) => r.text());
+    expect(list).toMatch(/alpha\/alpha\.gguf {3}.*\n.*words\/words\.gguf .*embeddings/);
+    expect(key!.trim()).toBe('sk-cli');
+    expect(help).toContain('lomodo serve');
+    expect(bad).toMatch(/Unknown command: nonsense/);
+    expect(unknown).toMatch(/No model matches "zeta"|already running/);
+  }, 20_000);
+
+  it('serves without a window, lets a window join, and ends the window when it stops', async () => {
+    const serve = run('serve', 'alpha');
+    await serve.says(/Alpha is ready\.\nAddress: http:\/\/127\.0\.0\.1:18471\/v1/);
+    expect(serve.text()).not.toContain('sk-cli');
+    expect(await ask('models')).toBe(200);
+    const twice = run('serve', 'words');
+    expect(await twice.ended).toBe(1);
+    expect(twice.text()).toContain('already running');
+    // The window gets the address of the one that runs, and leaves it running when it closes.
+    const window = run();
+    await window.says(/^ready http:\/\/127\.0\.0\.1:18472\r?\n$/);
+    window.child.stdin.end();
+    expect(await window.ended).toBe(0);
+    expect(await ask('models')).toBe(200);
+    const again = run();
+    await again.says('ready');
+    serve.child.kill();
+    expect(await again.ended).toBe(1);
+  }, 20_000);
+
+  it('tells the window about the setting for closing it', async () => {
+    const window = run();
+    await window.says(/ready .*\ntray off/);
+    const call = (name: string, ...args: unknown[]) => fetch(`http://127.0.0.1:18472/app/call/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args) }).then((r) => r.json());
+    const { result } = await call('settings');
+    await call('saveSettings', { ...result, tray: true });
+    await window.says(/tray off\r?\ntray on/);
+    window.child.stdin.end();
+    expect(await window.ended).toBe(0);
+  }, 20_000);
+});

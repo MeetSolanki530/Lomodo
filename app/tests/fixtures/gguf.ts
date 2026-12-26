@@ -1,0 +1,33 @@
+/** Builds a small GGUF file with facts and no weights. */
+export function makeGguf(facts: Record<string, string | number | boolean | string[]>, padding = 0): Buffer {
+  const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
+  const u64 = (n: number) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
+  const text = (s: string) => Buffer.concat([u64(Buffer.byteLength(s)), Buffer.from(s)]);
+  const parts = [Buffer.from('GGUF'), u32(3), u64(0), u64(Object.keys(facts).length)];
+  for (const [name, value] of Object.entries(facts)) {
+    parts.push(text(name));
+    if (Array.isArray(value)) parts.push(u32(9), u32(8), u64(value.length), ...value.map(text));
+    else if (typeof value === 'boolean') parts.push(u32(7), Buffer.from([Number(value)]));
+    else if (typeof value === 'string') parts.push(u32(8), text(value));
+    else parts.push(u32(4), u32(value));
+  }
+  return Buffer.concat([...parts, Buffer.alloc(padding, 7)]);
+}
+
+export const testModel = (name: string, padding = 0) => makeGguf({
+  'general.architecture': 'llama', 'general.name': name, 'tokenizer.ggml.tokens': ['a', 'bc', 'def'],
+  'llama.context_length': 32768, 'general.license': 'mit', 'tokenizer.chat_template': '{% if enable_thinking %}',
+}, padding);
+
+/** Pooling 1 to 3 makes embeddings, 4 is a reranker. */
+export const testEmbedder = (name: string, pooling = 1, more: Record<string, string | number | boolean> = {}) => makeGguf({
+  'general.architecture': 'bert', 'general.name': name, 'bert.context_length': 2048, 'general.license': 'apache-2.0', 'tokenizer.chat_template': '{% if enable_thinking %}',
+  ...(pooling ? { 'bert.pooling_type': pooling } : {}), ...more,
+});
+
+/** The second file of a model: what it can see, hear and say. */
+export const testHelper = (abilities: ('vision' | 'audio' | 'gen_audio')[], more: Record<string, string | string[]> = {}) =>
+  makeGguf({ 'general.architecture': 'clip', 'clip.projector_type': 'lfm2', ...Object.fromEntries(abilities.map((a) => [`clip.has_${a}_encoder`, true])), ...more });
+
+/** A model that only writes down speech. */
+export const testEars = (name: string) => makeGguf({ 'general.architecture': 'qwen3vl', 'general.name': name, 'general.tags': ['automatic-speech-recognition'], 'qwen3vl.context_length': 65536 });

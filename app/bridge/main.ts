@@ -1,0 +1,155 @@
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { type Server, createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { extname, join, resolve, sep } from 'node:path';
+import type { EngineSetup } from '../src/lib/backend/types.ts';
+import { version } from '../src/lib/releases.ts';
+import { modelList, pickModel, served, usage } from './command.ts';
+import { Library } from './library.ts';
+import { type Listeners, type Service, createService, folders, homeFolder } from './service.ts';
+import { Setup } from './setup.ts';
+import { takeSeat } from './single.ts';
+import { Store } from './store.ts';
+
+// The service of the installed app. The window starts it and reads the address from its output.
+// In a terminal, "lomodo" starts it with a command (core/cli).
+const here = import.meta.dirname;
+process.env.APP_RUNTIME ??= existsSync(join(here, 'runtime')) ? join(here, 'runtime') : '';
+
+process.env.APP_ENGINES ??= join(here, 'engine');
+
+/** Always the same when free, because Windows remembers the microphone permission for each address. */
+const PORT = 41_734;
+const types: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
+};
+const rules = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+
+/** One line for the installer: 100 to 200 for the progress and a text, "done", or "fail" and the reason. */
+export function progressLine(setup: EngineSetup | undefined): string {
+  if (!setup) return 'done';
+  if (setup.state === 'failed') return `fail ${setup.error}`;
+  const mb = (bytes: number) => Math.round(bytes / 1_000_000);
+  const percent = 100 + Math.floor((100 * setup.done) / setup.total);
+  return setup.state === 'unpacking' ? `${percent} Installing the engine for this PC`
+    : `${percent} Downloading the engine: ${mb(setup.done)} of ${mb(setup.total)} MB`;
+}
+
+/** The installer may be reading the file at this moment, and Windows then refuses to write. */
+function writeLine(file: string, line: string) {
+  for (let left = 50; left; left--) {
+    try { return writeFileSync(file, `${line}\r\n`); } catch { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); }
+  }
+}
+
+export function servePage(page: string, service: Pick<Service, 'handle'>): Server {
+  const root = resolve(page) + sep;
+  return createServer((request, response) => {
+    const { pathname } = new URL(request.url ?? '/', 'http://app');
+    if (pathname.startsWith('/app/')) {
+      request.url = request.url!.slice('/app'.length);
+      return void service.handle(request, response);
+    }
+    const wanted = resolve(root, `.${pathname}`);
+    const isFile = wanted.startsWith(root) && existsSync(wanted) && statSync(wanted).isFile();
+    // Each screen has its own address, and all of them are the same page.
+    if (!isFile && extname(pathname)) return void response.writeHead(404).end();
+    const file = isFile ? wanted : join(root, 'index.html');
+    response.writeHead(200, {
+      'Content-Type': types[extname(file)] ?? 'application/octet-stream', 'Cache-Control': pathname.startsWith('/assets/') ? 'max-age=31536000, immutable' : 'no-cache',
+      'Content-Security-Policy': rules, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+    }).end(readFileSync(file));
+  });
+}
+
+async function listen(server: Server, port: number) {
+  await new Promise<void>((done, fail) => {
+    server.once('error', fail);
+    server.listen(port, '127.0.0.1', () => { server.off('error', fail); done(); });
+  });
+}
+
+/** The service and its page, on the usual port or any free one. */
+async function open(listeners: Listeners) {
+  const service = createService(listeners);
+  const server = servePage(join(here, 'page'), service);
+  await listen(server, Number(process.env.APP_PORT ?? PORT)).catch(() => listen(server, 0));
+  return { service, address: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+}
+
+/** "lomodo serve": the API without the window, until Ctrl+C. */
+async function serve(wanted?: string) {
+  const seat = await takeSeat(homeFolder());
+  if (!seat.first) throw new Error('Lomodo is already running. Use its API, or quit it first.');
+  let running = '';
+  const { service, address } = await open({
+    onStatus({ state, error, modelId }) {
+      if (running && state === 'failed') console.error(`${error}\nStart again with: lomodo serve`);
+      if (running && state === 'running' && modelId !== running) console.log(`Now running: ${modelId}`);
+      if (running && state !== 'loading') running = modelId ?? '-';
+    },
+  });
+  seat.tell(address);
+  const stop = () => { service.close(); process.exit(0); };
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP'] as const) process.once(signal, stop);
+  const model = pickModel(service.models(), wanted);
+  await service.ready;
+  const failed = service.status().setup?.error;
+  if (failed) throw new Error(`The engine is not installed. ${failed}`);
+  console.log(`Loading ${model.name}`);
+  await service.load(model.id);
+  running = model.id;
+  console.log(served(model, service.settings()));
+}
+
+/** Commands typed by a person. False when there is none. */
+async function command([name, ...rest]: string[]): Promise<boolean> {
+  const store = () => { const { data, models } = folders(); return new Store(join(data, 'app.db'), { folder: models }); };
+  switch (name) {
+    case 'serve': await serve(rest.join(' ') || undefined); return true;
+    case 'list': console.log(modelList(new Library(() => store().settings().folder, () => {}).models()) || 'There is no model on this PC yet.'); break;
+    case 'key': console.log(store().settings().key); break;
+    case 'version': case '--version': case '-v': console.log(version); break;
+    case 'help': case '--help': case '-h': console.log(usage); break;
+    default: return false;
+  }
+  process.exit(0);
+}
+
+async function main() {
+  const [mode, file] = process.argv.slice(2);
+  if (mode === '--setup' && file) {
+    let last: EngineSetup | undefined;
+    const tell = (setup: EngineSetup | undefined) => { last = setup; writeLine(file, progressLine(setup)); };
+    await new Setup(folders().engine, tell).start();
+    process.exit(last ? 1 : 0);
+  }
+  // The installer asks this first, and then unpacks only that engine.
+  if (mode === '--which') {
+    process.stdout.write((await new Setup(folders().engine, () => {}).missing()) || 'none');
+    process.exit(0);
+  }
+  if (mode) {
+    const done = await command(process.argv.slice(2)).catch((error) => { console.error(error instanceof Error ? error.message : error); process.exit(1); });
+    if (!done) { console.error(`Unknown command: ${mode}\n\n${usage}`); process.exit(1); }
+    return;
+  }
+  // The window holds the other end of the input, so this also ends when the window crashes.
+  const untilClosed = (stop: () => void) => process.stdin.on('end', stop).on('error', stop).resume();
+  const seat = await takeSeat(homeFolder());
+  if (!seat.first) {
+    // "lomodo serve" is running. The window shows that one, and closing the window leaves it running.
+    seat.other.once('close', () => process.exit(1));
+    untilClosed(() => process.exit(0));
+    console.log(`ready ${seat.address}`);
+    return;
+  }
+  const tray = ({ tray }: { tray: boolean }) => console.log(`tray ${tray ? 'on' : 'off'}`);
+  const { service, address } = await open({ onSettings: tray });
+  seat.tell(address);
+  untilClosed(() => { service.close(); process.exit(0); });
+  console.log(`ready ${address}`);
+  tray(service.settings());
+}
+
+if (process.argv[1] === import.meta.filename) await main();

@@ -1,0 +1,12 @@
+app/node_modules/
+app/dist/
+app/test-results/
+app/shots/
+data/
+step0/downloads/
+step0/engine/
+step0/models/
+core/target/
+core/gen/
+step0/results/
+__pycache__/

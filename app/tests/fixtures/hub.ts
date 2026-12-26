@@ -1,0 +1,41 @@
+import { createHash } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+/** More pages in the list of models, as the site describes them. */
+export interface HubPage { id: string; kind?: string; task?: string; files: HubFile[] }
+export interface HubFile { path: string; data?: Buffer; size?: number; sha?: string }
+
+/** Answers like the Hugging Face API for one model. `delay` slows each block of a file. */
+export async function startHub(repo: string, files: HubFile[], delay = 0, more: HubPage[] = []) {
+  const pages: HubPage[] = [{ id: repo, kind: 'llama', files }, ...more];
+  const requests: string[] = [];
+  const server: Server = createServer(async (request, response) => {
+    const url = new URL(request.url!, 'http://hub');
+    requests.push(`${url.pathname}${url.search} ${request.headers.range ?? ''}`.trim());
+    const json = (body: unknown) => response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+    if (url.pathname === '/api/models') {
+      const task = url.searchParams.get('pipeline_tag');
+      return json(pages.filter((p) => p.id.toLowerCase().includes(url.searchParams.get('search')!.toLowerCase()) && (!task || p.task === task))
+        .map((p) => ({ id: p.id, downloads: 12345, pipeline_tag: p.task, gguf: { architecture: p.kind }, siblings: p.files.map((f) => ({ rfilename: f.path })) })));
+    }
+    const page = pages.find((p) => url.pathname === `/api/models/${p.id}/tree/main`);
+    if (page) {
+      return json(page.files.map((f) => ({ path: f.path, size: f.size ?? f.data!.length, lfs: { oid: f.sha ?? createHash('sha256').update(f.data ?? '').digest('hex') } })));
+    }
+    const data = pages.flatMap((p) => p.files.map((f) => ({ ...f, at: `/${p.id}/resolve/main/${f.path}` }))).find((f) => url.pathname === f.at || url.pathname === `/release/${f.path}`)?.data;
+    const [, from, to] = /bytes=(\d+)-(\d+)/.exec(request.headers.range ?? '') ?? [];
+    if (!data || !from) return response.writeHead(404).end();
+    response.writeHead(206);
+    for (let at = Number(from); at <= Number(to) && !response.destroyed; at += 262_144) {
+      response.write(data.subarray(at, Math.min(at + 262_144, Number(to) + 1)));
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+    response.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, requests,
+    close: () => { server.closeAllConnections(); server.close(); },
+  };
+}

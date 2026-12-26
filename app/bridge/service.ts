@@ -1,0 +1,171 @@
+import { spawn } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { AppEvent, Calls, Settings, Status } from '../src/lib/backend/types.ts';
+import { identity } from '../src/lib/identity.ts';
+import { Engine } from './engine.ts';
+import { Gateway } from './gateway.ts';
+import { Library, type LocalModel } from './library.ts';
+import { Setup } from './setup.ts';
+import { Store, checkSettings, createKey } from './store.ts';
+
+export const homeFolder = () => process.env.APP_HOME ?? join(homedir(), identity.folder);
+
+/** Everything the app keeps is in one folder of the user, one subfolder per job. */
+export function folders(home = homeFolder()) {
+  const all = { data: join(home, 'data'), models: join(home, 'models'), engine: join(home, 'engine'), logs: join(home, 'logs') };
+  Object.values(all).forEach((folder) => mkdirSync(folder, { recursive: true }));
+  return all;
+}
+
+/** Only this page may call the service: not other websites, not other hosts. */
+export function isOwnPage(headers: IncomingMessage['headers']): boolean {
+  const host = headers.host ?? '';
+  if (!/^(127\.0\.0\.1|localhost):\d+$/.test(host)) return false;
+  if (headers.origin && headers.origin !== `http://${host}`) return false;
+  return !headers['sec-fetch-site'] || ['same-origin', 'none'].includes(String(headers['sec-fetch-site']));
+}
+
+async function readBody(request: IncomingMessage, limit = 64 * 1024 * 1024): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > limit) throw new Error('This request is too large.');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+export interface Service {
+  /** Answers the requests under /app, given without that part of the address. */
+  handle(request: IncomingMessage, response: ServerResponse): Promise<void>;
+  close(): void;
+  /** Resolves when the engine is installed, or could not be. */
+  ready: Promise<void>;
+  status(): Status;
+  settings(): Settings;
+  models(): LocalModel[];
+  load(id: string): Promise<void>;
+}
+export interface Listeners {
+  onStatus?(status: Status): void;
+  onSettings?(settings: Settings): void;
+}
+
+/** Everything behind the page: models, engine, API, chats and settings. */
+export function createService({ onStatus, onSettings }: Listeners = {}): Service {
+  const home = folders();
+  const store = new Store(join(home.data, 'app.db'), { folder: home.models });
+  const listeners = new Set<ServerResponse>();
+  const visible = ({ file: _, visionFile: __, kind: ___, pooling: ____, ...model }: LocalModel) => model;
+  const make = {
+    status: (): AppEvent => ({ type: 'status', status: engine.status }),
+    downloads: (): AppEvent => ({ type: 'downloads', downloads: library.downloads() }),
+    models: (): AppEvent => ({ type: 'models', models: library.models().map(visible) }),
+  };
+  const send = (what: keyof typeof make) => {
+    if (!listeners.size) return;
+    const line = `data: ${JSON.stringify(make[what]())}\n\n`;
+    listeners.forEach((listener) => listener.write(line));
+  };
+  let built = false;
+  const engine: Engine = new Engine(() => setup.root, home.data, join(home.logs, 'engine.log'), () => store.settings(), new Gateway(store, () => store.settings().key, () => library.models()), () => { send('status'); if (built) onStatus?.(engine.status); });
+  built = true;
+  const setup: Setup = new Setup(home.engine, (progress) => engine.report(progress));
+  const library: Library = new Library(() => store.settings().folder, send, undefined, undefined, store);
+
+  const calls: { [K in keyof Calls]: (...args: Parameters<Calls[K]>) => unknown } = {
+    search: (query, kind) => library.search(query, kind),
+    repoFiles: (repo) => library.repoFiles(repo),
+    download: (repo, file, helper) => library.download(repo, file, helper),
+    cancelDownload: (id) => library.cancel(id),
+    async removeModel(id) {
+      if (engine.status.modelId === id) await engine.stop();
+      library.remove(id);
+    },
+    nameModel: (id, name) => library.rename(id, name),
+    load: (id) => engine.load(library.find(id)),
+    unload: () => engine.stop(),
+    setUpEngine() { void setup.start().then(() => engine.start()); },
+    chats: () => store.chats(),
+    chat: (id) => store.chat(id),
+    saveChat: (chat) => store.saveChat(chat),
+    renameChat: (id, title) => store.renameChat(id, title),
+    removeChat: (id) => store.removeChat(id),
+    settings: () => store.settings(),
+    async saveSettings(settings) {
+      checkSettings(settings);
+      await engine.moveApi(settings);
+      store.saveSettings(settings);
+      engine.settingsChanged();
+      onSettings?.(settings);
+      send('models');
+    },
+    newKey: () => createKey(),
+    tryApi: (endpoint) => engine.tryApi(endpoint),
+    embed: (texts) => engine.embed(texts),
+    openFolder() { spawn('explorer.exe', [store.settings().folder], { detached: true, stdio: 'ignore' }).unref(); },
+  };
+
+  // Every second while an answer is written, otherwise every four.
+  let tick = 0;
+  const timer = setInterval(() => {
+    const slow = ++tick % 4 === 0;
+    // Also when the page is closed, because other apps can still use the API.
+    void engine.guard();
+    if (!listeners.size) return;
+    if (slow || engine.active) void engine.measure();
+    if (slow) send('models');
+  }, 1000);
+  const stop = () => {
+    clearInterval(timer);
+    library.close();
+    setup.close();
+    engine.close();
+  };
+  process.once('exit', stop);
+  const ready = setup.start().then(() => engine.start());
+
+  const handle = async (request: IncomingMessage, response: ServerResponse) => {
+    const reply = (status: number, body: unknown) => {
+      if (response.headersSent) return void response.end();
+      response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+    };
+    try {
+      if (!isOwnPage(request.headers)) return reply(403, { error: { message: 'Not allowed.' } });
+      if (request.url === '/events') {
+        response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+        for (const event of Object.values(make)) response.write(`data: ${JSON.stringify(event())}\n\n`);
+        listeners.add(response);
+        request.once('close', () => listeners.delete(response));
+        return;
+      }
+      if (request.method !== 'POST' || !request.headers['content-type']?.startsWith('application/json')) return reply(405, { error: { message: 'Not allowed.' } });
+      const body = await readBody(request);
+      if (request.url === '/chat' || request.url === '/speech') {
+        const control = new AbortController();
+        engine.active++;
+        response.once('close', () => { engine.active--; control.abort(); });
+        const answer = request.url === '/chat' ? await engine.chat(body, control.signal) : await engine.speak(String(JSON.parse(body).input ?? ''), control.signal);
+        response.writeHead(answer.status, { 'Content-Type': answer.headers.get('content-type') ?? 'application/json' });
+        await pipeline(Readable.fromWeb(answer.body as never), response).catch((error) => { if (!control.signal.aborted) throw error; });
+        return;
+      }
+      const name = request.url?.replace('/call/', '') ?? '';
+      if (!Object.hasOwn(calls, name)) return reply(404, { error: { message: 'Unknown call.' } });
+      const result = await (calls[name as keyof Calls] as (...args: unknown[]) => unknown)(...JSON.parse(body));
+      reply(200, { result: result ?? null });
+    } catch (error) {
+      reply(500, { error: { message: error instanceof Error ? error.message : String(error) } });
+    }
+  };
+  return {
+    handle, ready, close() { stop(); store.close(); },
+    status: () => engine.status, settings: () => store.settings(), models: () => library.models(), load: (id) => engine.load(library.find(id)),
+  };
+}

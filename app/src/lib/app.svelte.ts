@@ -1,0 +1,241 @@
+import type { Backend, Chat, ChatSummary, Download, Message, Model, Repo, Settings, Status } from './backend/types.ts';
+import { playParts, spokenParts } from './audio.ts';
+import { titleFrom } from './format.ts';
+import { type Comparison, compare, linesOf } from './similarity.ts';
+
+export type Screen = 'chat' | 'embeddings' | 'models' | 'downloads' | 'api' | 'settings';
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** State shared by the screens. It only talks to the Backend interface. */
+export class App {
+  screen = $state<Screen>('chat');
+  status = $state<Status | null>(null);
+  models = $state<Model[]>([]);
+  downloads = $state<Download[]>([]);
+  chats = $state<ChatSummary[]>([]);
+  chat = $state<Chat | null>(null);
+  settings = $state<Settings | null>(null);
+  thinking = $state(true);
+  replying = $state(false);
+  problem = $state('');
+  /** The answer being read aloud. */
+  speaking = $state<string | null>(null);
+  /** What is typed in the search for models. */
+  query = $state('');
+  kind = $state<Repo['kind'] | ''>('');
+  /** The Embeddings page: kept while other pages are open. */
+  texts = $state('');
+  question = $state('');
+  comparison = $state.raw<Comparison | null>(null);
+  comparing = $state(false);
+
+  model = $derived(this.models.find((m) => m.id === this.status?.modelId) ?? null);
+  ready = $derived(this.status?.state === 'running' && this.model !== null);
+  canChat = $derived(this.ready && !this.model!.embeds);
+
+  running = $derived(this.downloads.filter((d) => d.state === 'downloading' || d.state === 'checking').length);
+
+  #reply: AbortController | null = null;
+  #voice: AbortController | null = null;
+  #opening = 0;
+  #off: () => void;
+
+  constructor(readonly backend: Backend) {
+    this.#off = backend.onEvent((event) => {
+      if (event.type === 'status') this.status = event.status;
+      else if (event.type === 'downloads') this.downloads = event.downloads;
+      else this.models = event.models;
+    });
+  }
+
+  async start() {
+    await this.attempt(async () => {
+      [this.chats, this.settings] = await Promise.all([this.backend.chats(), this.backend.settings()]);
+    });
+  }
+
+  close() {
+    this.#off();
+    this.silence();
+    this.stop();
+  }
+
+  async openChat(id: string | null) {
+    this.stop();
+    this.silence();
+    this.screen = 'chat';
+    const turn = ++this.#opening;
+    await this.attempt(async () => {
+      const chat = id ? await this.backend.chat(id) : null;
+      if (turn === this.#opening) this.chat = chat;
+    });
+  }
+
+  async renameChat(id: string, name: string) {
+    const title = name.trim().slice(0, 100);
+    const known = this.chats.find((c) => c.id === id);
+    if (!title || !known || title === known.title) return;
+    const saved = await this.attempt(() => this.backend.renameChat(id, title));
+    if (!saved) return;
+    this.chats = this.chats.map((c) => (c.id === id ? { ...c, title } : c));
+    // An answer that is being written saves the open chat again.
+    if (this.chat?.id === id) this.chat.title = title;
+  }
+
+  async removeChat(id: string) {
+    if (this.chat?.id === id) await this.openChat(null);
+    this.chats = this.chats.filter((c) => c.id !== id);
+    await this.attempt(() => this.backend.removeChat(id));
+  }
+
+  async send(text: string, { images = [], audio = [] }: Pick<Message, 'images' | 'audio'> = {}) {
+    if (!this.canChat || this.replying || (!text.trim() && !images.length && !audio.length)) return;
+    this.chat ??= { id: crypto.randomUUID(), title: titleFrom(text), updated: Date.now(), messages: [] };
+    const chat = this.chat;
+    chat.messages.push({ id: crypto.randomUUID(), role: 'user', text: text.trim(), ...(images.length ? { images } : {}), ...(audio.length ? { audio } : {}) });
+    await this.#answer(chat);
+  }
+
+  async retry() {
+    const chat = this.chat;
+    if (!chat || !this.canChat || this.replying) return;
+    if (chat.messages.at(-1)?.role === 'assistant') chat.messages.pop();
+    await this.#answer(chat);
+  }
+
+  /** Reads an answer aloud with the voice of the model in use. */
+  async speak(message: Message) {
+    this.silence();
+    const control = new AbortController();
+    this.#voice = control;
+    this.speaking = message.id;
+    try {
+      await playParts(spokenParts(message.text), (part) => this.backend.speak(part), control.signal);
+    } catch (error) {
+      if (!control.signal.aborted) this.problem = reason(error);
+    } finally {
+      if (this.#voice === control) this.speaking = null;
+    }
+  }
+
+  silence() {
+    this.#voice?.abort();
+    this.#voice = null;
+    this.speaking = null;
+  }
+
+  stop() {
+    this.#reply?.abort();
+  }
+
+  async #save(chat: Chat) {
+    chat.updated = Date.now();
+    const saved = $state.snapshot(chat) as Chat;
+    await this.backend.saveChat(saved);
+    this.chats = [{ id: saved.id, title: saved.title, updated: saved.updated }, ...this.chats.filter((c) => c.id !== saved.id)];
+  }
+
+  async #answer(chat: Chat) {
+    this.silence();
+    const control = new AbortController();
+    this.#reply = control;
+    this.replying = true;
+    const history = $state.snapshot(chat.messages) as Message[];
+    const request = { modelId: this.model!.id, messages: history, thinking: this.thinking && this.model!.thinking };
+    // Saved before the answer starts, so a crash does not lose the question.
+    await this.attempt(() => this.#save(chat));
+    chat.messages.push({ id: crypto.randomUUID(), role: 'assistant', text: '' });
+    const reply = chat.messages.at(-1)!;
+    const began = performance.now();
+    try {
+      for await (const delta of this.backend.streamChat(request, control.signal)) {
+        if (delta.type === 'thinking') reply.thinking = (reply.thinking ?? '') + delta.text;
+        else if (delta.type === 'stats') reply.stats = delta.stats;
+        else if (delta.type === 'shortened') reply.shortened = true;
+        else if (delta.type === 'full') reply.end = 'full';
+        else {
+          if (reply.thinking && reply.thinkingMs === undefined) reply.thinkingMs = performance.now() - began;
+          reply.text += delta.text;
+        }
+      }
+    } catch (error) {
+      reply.end = control.signal.aborted ? 'stopped' : 'failed';
+      if (reply.end === 'failed') reply.error = reason(error);
+    } finally {
+      if (reply.thinking) reply.thinkingMs ??= performance.now() - began;
+      // A chat that began with only a sound or picture gets its name from the answer.
+      chat.title ||= titleFrom(reply.text.replace(/[*#`_]/g, ''));
+      if (this.#reply === control) {
+        this.#reply = null;
+        this.replying = false;
+      }
+      if (this.chats.some((c) => c.id === chat.id)) await this.attempt(() => this.#save(chat));
+    }
+    if (!reply.end && reply.text && this.settings?.readAloud && this.model?.audioOut && this.chat === chat) void this.speak(reply);
+  }
+
+  /** Finds the texts that are closest in meaning to the question. */
+  async compare() {
+    const question = this.question.trim();
+    if (!question || !this.ready || !this.model!.embeds || this.comparing) return;
+    const model = this.model!.id;
+    const texts = linesOf(this.texts);
+    this.comparing = true;
+    await this.attempt(async () => {
+      const found = compare(question, texts, await this.backend.embed([question, ...texts]));
+      if (this.model?.id === model) this.comparison = found;
+    });
+    this.comparing = false;
+  }
+
+  /** Loads a model and opens the page where it is used. */
+  async use(id: string) {
+    if (this.models.find((m) => m.id === id)?.embeds) this.screen = 'embeddings';
+    else void this.openChat(null);
+    await this.load(id);
+  }
+
+  async nameModel(id: string, name: string) {
+    if (name.trim() === this.models.find((m) => m.id === id)?.short) return;
+    await this.attempt(() => this.backend.nameModel(id, name));
+  }
+
+  async load(id: string) {
+    this.stop();
+    this.silence();
+    this.comparison = null;
+    // A failed load is shown through the status, with the reason from the engine.
+    await this.backend.load(id).catch((error) => { if (this.status?.state !== 'failed') this.problem = reason(error); });
+  }
+
+  /** Opens the page that shows the progress. */
+  async download(repo: string, file: string, withHelper: boolean) {
+    if (await this.attempt(() => this.backend.download(repo, file, withHelper))) this.screen = 'downloads';
+  }
+
+  async unload() {
+    this.stop();
+    this.silence();
+    await this.attempt(() => this.backend.unload());
+  }
+
+  async change(update: Partial<Settings>) {
+    if (!this.settings) return;
+    const before = $state.snapshot(this.settings);
+    this.settings = { ...before, ...update };
+    const saved = await this.attempt(() => this.backend.saveSettings($state.snapshot(this.settings!)));
+    if (!saved) this.settings = before;
+  }
+
+  /** Runs work and shows its error at the top of the screen. */
+  async attempt(work: () => Promise<unknown>): Promise<boolean> {
+    try {
+      await work();
+      this.problem = '';
+      return true;
+    } catch (error) {
+      this.problem = reason(error);
+      return false;
+    }
+  }
+}

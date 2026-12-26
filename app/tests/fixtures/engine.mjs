@@ -1,0 +1,90 @@
+// Answers like llama-server, without a model. Used by the tests only.
+import { createServer } from 'node:http';
+
+const option = (name) => process.argv[process.argv.indexOf(name) + 1];
+if (process.argv.includes('--version')) {
+  console.error('version: 9.9.9 (build 999, commit test)');
+  process.exit(0);
+}
+if (option('-m').includes('broken')) {
+  console.error('error: failed to allocate buffer of size 9000');
+  process.exit(1);
+}
+/** A quiet 440 Hz WAV file. */
+function tone(seconds, rate = 24000) {
+  const count = Math.round(seconds * rate);
+  const wav = Buffer.alloc(44 + count * 2);
+  wav.write('RIFF'); wav.writeUInt32LE(36 + count * 2, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate * 2, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(count * 2, 40);
+  for (let i = 0; i < count; i++) wav.writeInt16LE(Math.round(900 * Math.sin((2 * Math.PI * 440 * i) / rate)), 44 + i * 2);
+  return wav;
+}
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let count = 0;
+let ready = false;
+setTimeout(() => (ready = true), option('-m').includes('slow') ? 60_000 : 100);
+
+createServer(async (request, response) => {
+  if (request.url === '/health') return response.writeHead(ready ? 200 : 503).end();
+  if (request.headers.authorization !== `Bearer ${process.env.LLAMA_API_KEY}`) return response.writeHead(401).end('{"error":{"message":"Invalid API Key"}}');
+  if (request.url === '/v1/models') return response.setHeader('Content-Type', 'application/json').end(JSON.stringify({ data: [{ id: option('--alias') }] }));
+  if (request.url === '/props') return response.end(JSON.stringify({ voices: ['female', 'male'] }));
+  if (request.url === '/v1/audio/transcriptions') { request.resume(); return response.setHeader('Content-Type', 'application/json').end('{"text":"Hello from my own PC."}'); }
+  let body = '';
+  for await (const chunk of request) body += chunk;
+  if (request.url === '/v1/audio/speech') {
+    const { voice = 'female', input: said } = JSON.parse(body);
+    if (!['female', 'male'].includes(voice)) return response.writeHead(400, { 'Content-Type': 'application/json' }).end(`{"error":{"message":"unknown voice ${voice}"}}`);
+    response.setHeader('X-Test', encodeURIComponent(`${voice}:${said}`));
+    return response.setHeader('Content-Type', 'audio/wav').end(tone(said.includes('long') ? 5 : 0.3));
+  }
+  if (request.url === '/v1/embeddings') {
+    const { input: given, encoding_format: format } = JSON.parse(body);
+    const texts = [given].flat();
+    const refuse = (status, message) => response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { code: status, message, type: 'server_error' } }));
+    if (!process.argv.includes('--embeddings')) return refuse(501, 'This server does not support embeddings. Start it with `--embeddings`');
+    if (!texts.length) return refuse(400, '"input" must not be empty');
+    // Models that read left to right have no -ub, and say it in other words.
+    const steps = !process.argv.includes('-ub');
+    if (steps && texts.some((t) => t.length >= Number(option('-c')))) return refuse(400, `request (${texts.find((t) => t.length >= Number(option('-c'))).length} tokens) exceeds the available context size (${option('-c')} tokens), try increasing it`);
+    const long = !steps && texts.find((t) => t.length > Number(option('-ub')));
+    if (long) return refuse(500, `input (${long.length} tokens) is too large to process. increase the physical batch size (current batch size: ${option('-ub')})`);
+    // Counts letters, so texts with the same words come out close to each other.
+    const data = texts.map((text, index) => {
+      const counts = Array.from({ length: 26 }, (_, i) => [...String(text).toLowerCase()].filter((c) => c.charCodeAt(0) === 97 + i).length);
+      const numbers = counts.map((n) => n / (Math.hypot(...counts) || 1));
+      return { object: 'embedding', index, embedding: format === 'base64' ? Buffer.from(new Float32Array(numbers).buffer).toString('base64') : numbers };
+    });
+    return response.setHeader('Content-Type', 'application/json').end(JSON.stringify({ object: 'list', model: option('--alias'), usage: { prompt_tokens: texts.length, total_tokens: texts.length }, data }));
+  }
+  const { messages, input, stream, chat_template_kwargs: how = {} } = JSON.parse(body);
+  if (request.url === '/v1/responses') {
+    if (JSON.stringify(input).includes('"input_audio"')) return response.writeHead(400, { 'Content-Type': 'application/json' }).end(`{"error":{"message":"'type' must be one of 'input_text', 'input_image', or 'input_file'"}}`);
+    const id = `resp_${++count}`;
+    const text = `Responses: ${typeof input === 'string' ? input : JSON.stringify(input)}`;
+    const result = { id, object: 'response', output: [...(how.enable_thinking === false ? [] : [{ type: 'reasoning', content: [{ text: 'hidden' }] }]), { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }] };
+    if (!stream) return response.setHeader('Content-Type', 'application/json').end(JSON.stringify(result));
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const bytes = Buffer.from(['response.created', 'response.completed'].map((type) => `event: ${type}\ndata: ${JSON.stringify({ type, response: result })}\n\n`).join(''));
+    // Cut anywhere, as a network does.
+    for (let at = 0; at < bytes.length; at += 50) { response.write(bytes.subarray(at, at + 50)); await wait(1); }
+    return response.end();
+  }
+  const size = messages.reduce((n, m) => n + (typeof m.content === 'string' ? m.content : m.content.map((c) => c.text ?? '').join('')).length, 0);
+  if (size > 20_000) return response.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { code: 400, type: 'exceed_context_size_error', message: 'too many tokens', n_prompt_tokens: size / 4, n_ctx: 5000 } }));
+  if (!stream) return response.end(JSON.stringify({ choices: [{ message: { content: 'Chat completions reply' } }] }));
+  const asked = JSON.stringify(messages.at(-1).content);
+  response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+  const say = (delta, more = {}) => response.write(`data: ${JSON.stringify({ choices: [{ delta }], ...more })}\n\n`);
+  if (how.enable_thinking) say({ reasoning_content: 'Checking the **question**.' });
+  for (let i = 0; asked.includes('long') && i < 500 && !response.destroyed; i++) { say({ content: 'word ' }, { timings: { predicted_n: i + 1, predicted_per_second: 41.5 } }); await wait(20); }
+  if (asked.includes('formula')) for (const part of ['So \\( \\fr', 'ac{2}{3} \\times 12 = 8 \\) holds.\n\n\\[\nx', '^2 = 4\n\\]\n\nIt costs $5.\n\n']) { say({ content: part }); await wait(20); }
+  say({ content: asked.includes('input_audio') ? 'I hear a sound. It is short.' : asked.includes('image_url') ? 'I see an image.' : 'Test reply with `code`.' });
+  say({}, { timings: { predicted_n: 6, predicted_per_second: 41.5 } });
+  response.end('data: [DONE]\n\n');
+}).on('upgrade', (request, socket) => {
+  if (request.headers.authorization !== `Bearer ${process.env.LLAMA_API_KEY}`) return socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
+  socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: test\r\nConnection: Upgrade\r\n\r\n');
+  socket.on('data', (data) => socket.write(`echo ${data}`));
+  socket.on('error', () => {});
+}).listen(Number(option('--port')), option('--host'));

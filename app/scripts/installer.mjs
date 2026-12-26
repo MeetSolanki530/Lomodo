@@ -1,0 +1,123 @@
+// Builds the installer: node scripts/installer.mjs
+// Needs Rust, the Visual C++ Build Tools and the official Node for Windows.
+import { execFile, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { builds, RELEASE } from '../bridge/builds.ts';
+import { copyFileSync, createReadStream, createWriteStream, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
+
+const app = resolve(import.meta.dirname, '..');
+const core = join(app, '../core');
+const out = join(app, 'build/service');
+const run = promisify(execFile);
+const vite = (...args) => run(process.execPath, [join(app, 'node_modules/vite/bin/vite.js'), 'build', ...args], { cwd: app });
+const env = { ...process.env, PATH: `${join(homedir(), '.cargo/bin')};${process.env.PATH}` };
+
+/** Windows checks the digital signature, and it must be from the company we expect. */
+function checkSignature(file, signer) {
+  const found = execFileSync('powershell', ['-NoProfile', '-Command', '$s = Get-AuthenticodeSignature -LiteralPath $env:FILE; "$($s.Status) $($s.SignerCertificate.Subject)"'], { encoding: 'utf8', env: { ...process.env, FILE: file, PSModulePath: '' } }).trim();
+  if (!found.startsWith('Valid ') || !found.includes(signer)) throw new Error(`${file} has no valid signature of ${signer}: ${found}`);
+  console.log(`signed: ${file.split(/[\\/]/).at(-1)} (${signer})`);
+}
+
+/** Only the program that nodejs.org published goes into the installer. */
+async function addNode() {
+  const list = await (await fetch(`https://nodejs.org/dist/${process.version}/SHASUMS256.txt`)).text();
+  const official = /^(\w+) +win-x64\/node\.exe$/m.exec(list)?.[1];
+  if (createHash('sha256').update(readFileSync(process.execPath)).digest('hex') !== official) throw new Error('This Node is not the official build for Windows x64.');
+  copyFileSync(process.execPath, join(out, 'node.exe'));
+  checkSignature(join(out, 'node.exe'), 'OpenJS Foundation');
+  console.log(`checked with nodejs.org: node.exe ${official}`);
+}
+
+/** The Visual C++ runtime files the engine asks for. Microsoft allows shipping them next to a program. */
+function addRuntime() {
+  const where = join(process.env['ProgramFiles(x86)'], 'Microsoft Visual Studio/Installer/vswhere.exe');
+  const studio = execFileSync(where, ['-latest', '-products', '*', '-property', 'installationPath'], { encoding: 'utf8' }).trim();
+  const root = join(studio, 'VC/Redist/MSVC');
+  const folder = readdirSync(root).filter((n) => /^\d/.test(n)).sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))
+    .flatMap((n) => { const x64 = join(root, n, 'x64'); return existsSync(x64) ? readdirSync(x64).filter((f) => f.endsWith('.CRT')).map((f) => join(x64, f)) : []; })[0];
+  if (!folder) throw new Error('The Visual C++ runtime files were not found.');
+  mkdirSync(join(out, 'runtime'));
+  for (const name of ['msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll']) {
+    copyFileSync(join(folder, name), join(out, 'runtime', name));
+    checkSignature(join(out, 'runtime', name), 'Microsoft Corporation');
+  }
+}
+
+/** Every engine goes in, still packed, so installing needs no internet. The installer unpacks only the one it needs. Downloads are kept for the next build. */
+async function addEngines() {
+  const kept = join(app, '../step0/downloads');
+  mkdirSync(kept, { recursive: true });
+  const release = await (await fetch(`https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/${RELEASE}`)).json();
+  const official = new Map(release.assets?.map((a) => [a.name, a.digest]));
+  await Promise.all(Object.values(builds).flatMap((b) => b.files).map(async ({ name, sha256 }) => {
+    if (official.get(name) !== `sha256:${sha256}`) throw new Error(`${name}: GitHub gives another checksum than ours.`);
+    const file = join(kept, name);
+    if (!existsSync(file)) {
+      const response = await fetch(`https://github.com/ggml-org/llama.cpp/releases/download/${RELEASE}/${name}`);
+      if (!response.ok) throw new Error(`${name}: ${response.status}`);
+      await pipeline(Readable.fromWeb(response.body), createWriteStream(`${file}.part`));
+      renameSync(`${file}.part`, file);
+    }
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(file)) hash.update(chunk);
+    if (hash.digest('hex') !== sha256) throw new Error(`${file} is damaged. Delete it and build again.`);
+    console.log(`checked with GitHub: ${name} ${sha256}`);
+  }));
+  const cases = Object.values(builds).map((b) => [`  \${If} \${NAME} == "${b.name}"`,
+    ...b.files.map(({ name }) => `    File "/oname=service\\engine\\${name}" "${join(kept, name)}"`), '  ${EndIf}'].join('\n'));
+  writeFileSync(join(app, 'build/engines.nsh'), `!macro UNPACK_ENGINE NAME\n${cases.join('\n')}\n!macroend\n`);
+}
+
+const licencesIn = (folder) => readdirSync(folder).filter((n) => /^(licen[cs]e|copying|notice)/i.test(n) && statSync(join(folder, n)).isFile()).map((n) => readFileSync(join(folder, n), 'utf8').trim());
+
+/** The licence of everything inside the installer, and of the engine it downloads. */
+async function addLicences() {
+  const text = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return (await r.text()).trim(); };
+  const byText = new Map();
+  const add = (name, licence) => byText.set(licence, [...(byText.get(licence) ?? []), name]);
+  add(`Node.js ${process.version}`, await text(`https://raw.githubusercontent.com/nodejs/node/${process.version}/LICENSE`));
+  add('llama.cpp', await text('https://raw.githubusercontent.com/ggml-org/llama.cpp/b13368/LICENSE'));
+  add('NVIDIA CUDA runtime', 'From the llama.cpp release. See https://docs.nvidia.com/cuda/eula/');
+  add('Microsoft Visual C++ runtime', 'Redistributed under the Microsoft Visual Studio licence terms.');
+  const { dependencies } = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'));
+  for (const name of Object.keys(dependencies)) {
+    const folder = join(app, 'node_modules', name);
+    const { version, license } = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
+    add(`${name} ${version}`, licencesIn(folder).join('\n\n') || license);
+  }
+  const { stdout } = await run('cargo', ['metadata', '--format-version', '1', '--filter-platform', 'x86_64-pc-windows-msvc'], { cwd: core, env, maxBuffer: 1e8 });
+  for (const { name, version, license, manifest_path, source } of JSON.parse(stdout).packages) {
+    if (source) add(`${name} ${version}`, licencesIn(dirname(manifest_path)).join('\n\n') || `${license}`);
+  }
+  writeFileSync(join(out, 'licences.txt'), [...byText].map(([licence, names]) => `${names.join(', ')}\n\n${licence}\n`).join(`\n${'-'.repeat(80)}\n\n`));
+}
+
+rmSync(join(app, 'build'), { recursive: true, force: true });
+await Promise.all([vite(), vite('-c', 'vite.service.config.ts')]);
+cpSync(join(app, 'dist'), join(out, 'page'), { recursive: true });
+addRuntime();
+/** The "lomodo" command for a terminal. */
+async function addCommand() {
+  await run('cargo', ['build', '--release', '-p', 'cli', '-j', '6'], { cwd: core, env, maxBuffer: 1e8 });
+  mkdirSync(join(out, 'cli'));
+  copyFileSync(join(core, 'target/release/cli.exe'), join(out, 'cli/lomodo.exe'));
+}
+await Promise.all([addNode(), addLicences(), addEngines(), addCommand()]);
+if (process.argv.includes('--parts')) process.exit(0);
+execFileSync(process.execPath, [join(app, 'node_modules/@tauri-apps/cli/tauri.js'), 'build'], { cwd: core, env, stdio: 'inherit' });
+const bundle = join(core, 'target/release/bundle/nsis');
+for (const name of readdirSync(bundle).filter((n) => n.endsWith('.exe'))) {
+  const file = join(bundle, name);
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  const sum = hash.digest('hex');
+  // Published next to the installer, so anyone can check their copy.
+  writeFileSync(`${file}.sha256`, `${sum}  ${name}\n`);
+  console.log(`${file}\n${(statSync(file).size / 1e6).toFixed(1)} MB, SHA-256 ${sum}`);
+}

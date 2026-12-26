@@ -1,0 +1,373 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './app.ts';
+
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
+const open = (page: Page, screen: string) => page.getByRole('navigation').getByRole('button', { name: screen, exact: true }).click();
+async function load(page: Page) {
+  await button(page, 'Load Alpha 1B').click();
+  await expect(page.getByRole('heading', { name: 'Alpha 1B is ready' })).toBeVisible();
+}
+async function ask(page: Page, text: string) {
+  await page.getByLabel('Message').fill(text);
+  await page.keyboard.press('Enter');
+}
+/** Labels written by us. User content and list rows are marked data-content. */
+const labels = (page: Page) => page.evaluate(() =>
+  [...document.querySelectorAll<HTMLElement>('button, label, legend, h1, h2, dt, summary, p, span')]
+    .filter((e) => !e.closest('[data-content]') && !e.querySelector('button, label, span') && e.checkVisibility())
+    .map((e) => e.innerText.trim().toLowerCase()).filter(Boolean));
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`screens in ${theme} do not repeat a label`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await load(page);
+    await ask(page, 'What does this test show?');
+    await expect(button(page, 'Try again')).toBeVisible();
+    for (const screen of ['Chat', 'Embeddings', 'Models', 'Downloads', 'API', 'Settings']) {
+      await open(page, screen);
+      if (screen === 'Models') {
+        await button(page, /Beta-2B/).click();
+        await expect(page.getByText('Choose a size')).toBeVisible();
+      }
+      const seen = await labels(page);
+      expect(seen.length).toBeGreaterThan(4);
+      expect(seen.filter((l, i) => seen.indexOf(l) !== i), `${screen} repeats`).toEqual([]);
+      await page.screenshot({ path: `shots/${screen.toLowerCase()}-${theme}.png` });
+    }
+  });
+}
+
+test('chat: send, stop, and find it again after a restart of the page', async ({ page }) => {
+  await load(page);
+  await ask(page, 'Hello');
+  await expect(page.getByText('Thought for')).toBeVisible();
+  await expect(page.getByText('41.5 tokens/s')).toBeVisible();
+  await ask(page, 'a long one');
+  await button(page, 'Stop').click();
+  await expect(page.getByText('You stopped this answer.')).toBeVisible();
+  await page.reload();
+  await button(page, 'Hello').click();
+  await expect(page.getByRole('log')).toContainText('Test reply with code.');
+  await page.keyboard.press('Control+n');
+  await expect(page.getByRole('log')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Delete: Hello' }).click();
+  await button(page, 'Delete').click();
+  await page.reload();
+  await expect(button(page, 'New chat')).toBeVisible();
+  await expect(button(page, 'Hello')).toHaveCount(0);
+});
+
+test.describe('with a refused request', () => {
+  test.use({ refusals: true });
+  test('a message that is too long is explained, and the chat still works', async ({ page }) => {
+    await load(page);
+    await ask(page, 'x'.repeat(30_000));
+    await expect(page.getByRole('alert')).toHaveText(/too long for the model/);
+    await ask(page, 'Hello again');
+    await expect(page.getByRole('log')).toContainText('Test reply with code.');
+    await expect(page.getByText(/no longer sees its oldest messages/)).toBeVisible();
+    await page.screenshot({ path: 'shots/shortened.png' });
+  });
+});
+
+test('shows thinking as formatted text, sides, live speed and PC usage', async ({ page }) => {
+  await load(page);
+  await ask(page, 'a long one');
+  await expect(button(page, 'Stop')).toBeVisible();
+  await expect(page.locator('details strong')).toHaveText('question');
+  // While the answer is still being written:
+  await expect(page.getByText(/^\d+\.\d tokens\/s$/)).toBeVisible();
+  await expect(button(page, 'Stop')).toBeVisible();
+  const usage = page.getByLabel('PC usage');
+  for (const text of ['GPU load', '92%', '1.0 / 4.0 GB', 'CPU load', 'RAM']) await expect(usage).toContainText(text);
+  const [question, answer] = [(await page.locator('.question').boundingBox())!, (await page.locator('.answer').boundingBox())!];
+  expect(question.x).toBeGreaterThan(answer.x + 100);
+  expect(question.x + question.width).toBeGreaterThan(answer.x + answer.width);
+  await page.screenshot({ path: 'shots/live.png' });
+  await button(page, 'Stop').click();
+});
+
+test.describe('with a model that hears and speaks', () => {
+  test.use({ models: ['Omni 2B'] });
+  test('record, attach a sound, and read the answer aloud', async ({ page }) => {
+    await button(page, 'Load Omni 2B').click();
+    await button(page, 'Record').click();
+    await page.waitForTimeout(1800);
+    await button(page, 'Stop recording').click();
+    await expect(page.getByLabel('Attached sound')).toBeVisible();
+    await button(page, 'Send').click();
+    await expect(page.getByRole('log')).toContainText('I hear a sound.');
+    const player = page.locator('.question').getByRole('group', { name: 'Attached sound' });
+    await expect(player).toContainText(/0:00 \/ 0:0[1-9]/);
+    await player.getByRole('button', { name: 'Play' }).click();
+    await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
+    // It plays to the end, and can be heard again from any place.
+    await expect(player.getByRole('button', { name: 'Play' })).toBeVisible();
+    await player.getByLabel('Position').fill('0.2');
+    expect(await player.locator('audio').evaluate((a: HTMLAudioElement) => a.currentTime)).toBeCloseTo(0.2, 1);
+    await expect(page.locator('audio[controls]')).toHaveCount(0);
+    for (const theme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.screenshot({ path: `shots/player-${theme}.png` });
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    await button(page, 'Read aloud').click();
+    await expect(button(page, 'Stop reading')).toBeVisible();
+    await expect(button(page, 'Read aloud')).toBeVisible();
+    await page.screenshot({ path: 'shots/voice.png' });
+    await open(page, 'API');
+    await page.getByRole('radio', { name: 'Speech to text' }).check();
+    await button(page, 'Send test').click();
+    await expect(page.getByRole('status').last()).toContainText('Hello from my own PC.');
+    await open(page, 'Settings');
+    await page.getByLabel('Voice', { exact: true }).selectOption('male');
+    await page.getByLabel('Read every answer aloud').check();
+    await open(page, 'Chat');
+    await ask(page, 'Say something long');
+    await button(page, 'Stop').click();
+    await ask(page, 'Say something');
+    await expect(button(page, 'Stop reading')).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+});
+
+test('load, switch off and delete a model', async ({ page }) => {
+  await open(page, 'Models');
+  await button(page, 'Load').click();
+  await expect(page.getByText('In use', { exact: true })).toBeVisible();
+  await page.locator('[popovertarget]').click();
+  const menu = page.getByLabel('Your models');
+  await expect(menu).toContainText('1.0 of 4.0 GB');
+  await menu.getByRole('button', { name: 'Unload' }).click();
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Load')).toBeEnabled();
+  await button(page, 'Delete from PC').click();
+  await button(page, 'Delete').click();
+  await expect(page.getByText('Nothing here yet.')).toBeVisible();
+});
+
+test.describe('on a new PC', () => {
+  test.use({ models: [] });
+  test('starts empty, then finds, downloads and runs a model', async ({ page }) => {
+    await expect(page.getByRole('heading', { name: 'There is no model on this PC yet' })).toBeVisible();
+    await page.screenshot({ path: 'shots/first-start.png' });
+    await button(page, 'Find one').click();
+    await page.getByLabel('Search Hugging Face').fill('beta');
+    await button(page, /Beta-2B/).click();
+    await expect(page.getByRole('radio', { name: /Q4_K_M/ })).toBeChecked();
+    await expect(page.getByRole('radio', { name: /BF16/ })).toBeDisabled();
+    await page.getByRole('radio', { name: /Q8_0/ }).check();
+    await expect(page.getByText('Part of it will run on the CPU')).toBeVisible();
+    await page.getByRole('radio', { name: /Q4_K_M/ }).check();
+    await button(page, 'Download').click();
+    // The progress has its own page.
+    await expect(button(page, 'Downloads (1)')).toHaveAttribute('aria-current', 'page');
+    await button(page, 'Cancel').click();
+    await expect(page.getByText('No downloads yet.')).toBeVisible();
+    await button(page, 'Find a model').click();
+    await page.getByLabel('Search Hugging Face').fill('beta');
+    await button(page, /Beta-2B/).click();
+    await button(page, 'Download').click();
+    await expect(page.getByRole('progressbar')).toBeVisible();
+    await expect(page.getByText(/MB\/s, .+ left/)).toBeVisible();
+    // The name stays on one line, next to the amount.
+    expect((await page.getByRole('heading', { name: 'Beta-2B Q4_K_M' }).boundingBox())!.height).toBeLessThan(30);
+    await page.screenshot({ path: 'shots/downloads.png' });
+    await expect(page.getByText('Ready to use')).toBeVisible({ timeout: 20_000 });
+    await page.screenshot({ path: 'shots/downloads-done.png' });
+    await button(page, 'Load').click();
+    await expect(page.getByRole('heading', { name: 'Beta 2B is ready' })).toBeVisible();
+    await open(page, 'Downloads');
+    await button(page, 'Remove from list').click();
+    await expect(page.getByText('No downloads yet.')).toBeVisible();
+    await open(page, 'Models');
+    await expect(page.getByText('In use', { exact: true })).toBeVisible();
+  });
+});
+
+test('API: real address, new key, and a test request', async ({ page }) => {
+  await load(page);
+  await open(page, 'API');
+  const key = page.getByRole('textbox', { name: 'API key' });
+  await expect(key).toHaveAttribute('type', 'password');
+  const old = await key.inputValue();
+  for (const [name, answer] of [['Chat completions', 'Chat completions reply'], ['Responses', 'Responses: Say hello'], ['Model list', 'Alpha 1B/model-Q4_K_M.gguf']] as const) {
+    await page.getByRole('radio', { name }).check();
+    await button(page, 'Send test').click();
+    await expect(page.getByRole('status').last()).toContainText(answer);
+  }
+  const address = await page.getByLabel('Address', { exact: true }).inputValue();
+  const post = (token: string) => fetch(`${address}/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: '{"stream":true,"messages":[{"content":"x"}],"chat_template_kwargs":{}}' }).then((r) => r.status);
+  await button(page, 'Generate new').click();
+  await button(page, 'Replace key').click();
+  await expect(key).not.toHaveValue(old);
+  expect([await post(old), await post(await key.inputValue())]).toEqual([401, 200]);
+  await page.getByLabel('Port').fill('99');
+  await page.keyboard.press('Tab');
+  await expect(page.getByText('Use a number from 1024 to 65535.')).toBeVisible();
+});
+
+test.describe('with an embedding model', () => {
+  test.use({ models: ['Alpha 1B', 'Embed Small'], refusals: true });
+  test('finds the closest text, and explains why it cannot chat', async ({ page }) => {
+    await expect(button(page, 'Load Embed Small')).toHaveCount(0);
+    await load(page);
+    await open(page, 'Embeddings');
+    await expect(page.getByRole('heading', { name: 'No embedding model is loaded' })).toBeVisible();
+    await expect(button(page, 'Load Alpha 1B')).toHaveCount(0);
+    await button(page, 'Load Embed Small').click();
+    await expect(page.getByRole('heading', { name: 'Embed Small is ready' })).toBeVisible();
+    // Without texts it still shows the numbers.
+    const search = page.getByLabel('What are you looking for?');
+    await search.fill('a warm coat');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: '26 numbers for your search' })).toBeVisible();
+    await expect(page.getByRole('list')).toHaveCount(0);
+    await page.getByLabel('Texts to search').fill('kiwi juice\n\nwarm coats\n');
+    await button(page, 'Compare').click();
+    const rows = page.locator('main ol li');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText('warm coats');
+    await expect(rows.first()).toContainText(/0\.\d\d/);
+    for (const theme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      const seen = await labels(page);
+      expect(seen.filter((l, i) => seen.indexOf(l) !== i)).toEqual([]);
+      await page.screenshot({ path: `shots/embeddings-${theme}-found.png` });
+    }
+    await page.setViewportSize({ width: 680, height: 480 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: 'shots/small-embeddings-found.png' });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    // Too long for the model: the reason is shown, and the earlier answer stays.
+    await search.fill('x'.repeat(3000));
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('alert')).toContainText('at most 2048');
+    await expect(rows).toHaveCount(2);
+    await open(page, 'API');
+    await expect(page.getByRole('radio', { name: 'Chat completions' })).toHaveCount(0);
+    await button(page, 'Send test').click();
+    await expect(page.getByRole('status').last()).toContainText('26 numbers: ');
+    await page.screenshot({ path: 'shots/embeddings-api.png' });
+    await open(page, 'Models');
+    await expect(page.getByRole('definition').filter({ hasText: 'Embeddings' })).toBeVisible();
+    await open(page, 'Chat');
+    await expect(page.getByLabel('Message')).toBeDisabled();
+    await expect(page.getByPlaceholder('Load a chat model to go on')).toBeVisible();
+    await page.screenshot({ path: 'shots/embeddings-chat.png' });
+    await button(page, 'Try it with your texts').click();
+    await expect(rows).toHaveCount(2);
+  });
+});
+
+test('Embeddings without such a model leads to the search', async ({ page }) => {
+  await open(page, 'Embeddings');
+  await page.screenshot({ path: 'shots/embeddings-none.png' });
+  await button(page, 'Find one').click();
+  await expect(page.getByLabel('Search Hugging Face')).toHaveValue('embed');
+});
+
+test('rename a chat', async ({ page }) => {
+  await load(page);
+  await ask(page, 'Hello');
+  await expect(button(page, 'Try again')).toBeVisible();
+  const rename = page.getByRole('button', { name: /^Rename: / });
+  await rename.focus();
+  await page.keyboard.press('Enter');
+  await page.getByLabel('Chat name').fill('Not this');
+  await page.keyboard.press('Escape');
+  await page.locator('aside li').hover();
+  await rename.click();
+  await page.screenshot({ path: 'shots/rename.png' });
+  await page.getByLabel('Chat name').fill('Holiday plans');
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Holiday plans')).toBeVisible();
+  await page.reload();
+  await button(page, 'Holiday plans').click();
+  await expect(page.getByRole('log')).toContainText('Test reply');
+});
+
+test('settings stay after a restart of the page', async ({ page }) => {
+  await open(page, 'Settings');
+  await page.getByRole('radio', { name: 'Dark' }).check();
+  await page.getByLabel('Context length').selectOption('16384');
+  await expect(page.getByText('llama.cpp 9.9.9 (b999)')).toBeVisible();
+  await expect(page.getByText('Record your voice, and hear answers read aloud, for models that can.')).toBeVisible();
+  await expect(button(page, 'Reload model')).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await open(page, 'Settings');
+  await expect(page.getByLabel('Context length')).toHaveValue('16384');
+  await expect(page.getByText('The model is unloaded and other apps lose the API.')).toBeVisible();
+  await page.getByLabel('Closing the window').selectOption('tray');
+  await expect(page.getByText('Open or quit Lomodo with its icon next to the clock.')).toBeVisible();
+  await page.screenshot({ path: 'shots/settings-tray.png' });
+  await page.reload();
+  await expect(page.getByLabel('Closing the window')).toHaveValue('tray');
+  await open(page, 'API');
+  await expect(page.getByLabel('Run without this window', { exact: true })).toHaveValue('lomodo serve');
+  await page.screenshot({ path: 'shots/api-serve.png' });
+});
+
+test('each screen has a plain address, and Back works', async ({ page }) => {
+  await open(page, 'Models');
+  await open(page, 'Settings');
+  expect(new URL(page.url()).pathname + new URL(page.url()).hash).toBe('/settings');
+  await page.reload();
+  await expect(page.getByLabel('Context length')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByLabel('Search Hugging Face')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByLabel('Message')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/');
+});
+
+test('stays centred on a wide screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1900, height: 900 });
+  await load(page);
+  for (const [screen, part] of [['API', '.page'], ['Settings', '.page'], ['Chat', '.column']] as const) {
+    await open(page, screen);
+    const box = (await page.locator(part).boundingBox())!;
+    const main = (await page.locator(screen === 'Chat' ? 'main > section' : 'main').boundingBox())!;
+    expect(Math.abs(box.x + box.width / 2 - main.x - main.width / 2), screen).toBeLessThan(12);
+    await page.screenshot({ path: `shots/wide-${screen.toLowerCase()}.png` });
+  }
+  await page.locator('[popovertarget]').click();
+  await page.screenshot({ path: 'shots/wide-menu.png' });
+});
+
+test('works in a small window', async ({ page }) => {
+  await page.setViewportSize({ width: 680, height: 480 });
+  for (const screen of ['Chat', 'Embeddings', 'Models', 'Downloads', 'API', 'Settings']) {
+    await open(page, screen);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), screen).toBe(true);
+    await page.screenshot({ path: `shots/small-${screen.toLowerCase()}.png` });
+  }
+});
+
+test('draws formulas, in the page and in a small window', async ({ page }) => {
+  await load(page);
+  await ask(page, 'a formula please');
+  const answer = page.getByRole('log');
+  await expect(answer).toContainText('It costs $5.');
+  await expect(answer.locator('mfrac')).toHaveCount(1);
+  await expect(answer.locator('math[display="block"] msup')).toHaveCount(1);
+  await expect(answer).not.toContainText(/\\|frac/);
+  // A drawn fraction is taller than a line of text.
+  expect((await answer.locator('mfrac').boundingBox())!.height).toBeGreaterThan(20);
+  await page.screenshot({ path: 'shots/formula.png' });
+});
+
+test.describe('without an engine', () => {
+  test.use({ engine: 'missing', refusals: true });
+  test('says why, and offers another try', async ({ page }) => {
+    const notice = page.getByRole('status').filter({ hasText: 'The engine is not installed.' });
+    await expect(notice).toContainText('GitHub no longer has this file.');
+    await page.screenshot({ path: 'shots/no-engine.png' });
+    await button(page, 'Download engine').click();
+    await expect(notice).toBeVisible();
+    await button(page, 'Load Alpha 1B').click();
+    await expect(page.getByRole('alert')).toContainText('The engine is not installed yet.');
+  });
+});

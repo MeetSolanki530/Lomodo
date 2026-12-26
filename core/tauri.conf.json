@@ -1,0 +1,42 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Lomodo",
+  "version": "1.0.0",
+  "identifier": "app.lomodo.desktop",
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico",
+      "icons/128x128.png"
+    ],
+    "shortDescription": "Run open models on this PC",
+    "resources": {
+      "../app/build/service": "service"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "installer.nsh",
+        "compression": "none",
+        "sidebarImage": "icons/installer-side.bmp",
+        "headerImage": "icons/installer-top.bmp"
+      }
+    },
+    "publisher": "Lomodo"
+  },
+  "mainBinaryName": "Lomodo"
+}

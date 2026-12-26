@@ -1,0 +1,210 @@
+export type Fit = 'gpu' | 'split' | 'none';
+
+/** A model file on this PC. */
+export interface Model {
+  id: string;
+  name: string;
+  /** What other apps call it. */
+  short: string;
+  bytes: number;
+  quant: string;
+  contextMax: number;
+  /** What it can take in and give out, besides text. */
+  vision: boolean;
+  audioIn: boolean;
+  audioOut: boolean;
+  thinking: boolean;
+  /** Turns text into numbers for search, and cannot chat. */
+  embeds: boolean;
+  /** Made to write down speech, and cannot chat. */
+  transcribes: boolean;
+  licence: string;
+}
+
+/** A search result on Hugging Face. */
+export interface Repo {
+  id: string;
+  name: string;
+  publisher: string;
+  downloads: number;
+  /** What it is made for, when its page says so. */
+  kind?: 'chat' | 'images' | 'speech' | 'omni' | 'embeddings';
+}
+
+export interface RepoFile {
+  path: string;
+  quant: string;
+  bytes: number;
+  sha256: string;
+}
+
+export interface RepoFiles {
+  /** Only files that the engine can run. */
+  files: RepoFile[];
+  /** The second file of a model, for images and sound. */
+  helper: (RepoFile & { vision: boolean; audioIn: boolean; audioOut: boolean }) | null;
+  /** Useless without the second file, because it only writes down speech. */
+  transcribes: boolean;
+}
+
+export interface Download {
+  id: string;
+  name: string;
+  repo: string;
+  file: string;
+  withHelper: boolean;
+  /** The model this becomes on this PC. */
+  modelId: string;
+  done: number;
+  total: number;
+  /** Bytes per second. 0 until it is known. */
+  speed: number;
+  state: 'downloading' | 'checking' | 'done' | 'failed';
+  error?: string;
+}
+
+/** Progress of the engine download, in bytes. */
+export interface EngineSetup {
+  state: 'downloading' | 'unpacking' | 'failed';
+  done: number;
+  total: number;
+  error?: string;
+}
+
+export interface Status {
+  state: 'stopped' | 'loading' | 'running' | 'failed';
+  modelId: string | null;
+  address: string;
+  device: string;
+  memoryUsed: number;
+  memoryTotal: number;
+  ramUsed: number;
+  ramTotal: number;
+  /** Percent of the whole PC, not only this app. */
+  gpuLoad: number;
+  cpuLoad: number;
+  engine: string;
+  /** Voices of the model in use. Empty when it cannot speak. */
+  voices: string[];
+  /** Present until the engine is installed. */
+  setup?: EngineSetup;
+  /** Settings changed after the model was loaded. */
+  stale: boolean;
+  error?: string;
+}
+
+export interface Stats {
+  tokens: number;
+  perSecond: number;
+}
+
+export interface Message {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  thinking?: string;
+  thinkingMs?: number;
+  /** Files as data addresses. Sound is WAV. */
+  images?: string[];
+  audio?: string[];
+  stats?: Stats;
+  /** 'full' means the answer was cut, because the context was full. */
+  end?: 'stopped' | 'failed' | 'full';
+  /** The oldest messages were not sent, because the chat no longer fits. */
+  shortened?: boolean;
+  error?: string;
+}
+
+export interface ChatSummary {
+  id: string;
+  title: string;
+  updated: number;
+}
+
+export interface Chat extends ChatSummary {
+  messages: Message[];
+}
+
+export interface Settings {
+  port: number;
+  network: boolean;
+  key: string;
+  folder: string;
+  context: number;
+  idleMinutes: number;
+  /** Longest thinking, in tokens. 0 is no limit. */
+  thinkTokens: number;
+  /** Empty is the first voice of the model. */
+  voice: string;
+  readAloud: boolean;
+  theme: 'system' | 'light' | 'dark';
+  /** Closing the window leaves the API running, with an icon next to the clock. */
+  tray: boolean;
+}
+
+/** The parts of the OpenAI API that other apps can use. */
+export type Endpoint = 'chat' | 'responses' | 'models' | 'speech' | 'transcription' | 'embeddings';
+
+/** One list of numbers for each text, all of length 1. */
+export interface Embeddings {
+  vectors: number[][];
+  tokens: number;
+  ms: number;
+}
+
+export interface ChatRequest {
+  modelId: string;
+  messages: Message[];
+  thinking: boolean;
+}
+
+export type Delta =
+  | { type: 'thinking'; text: string }
+  | { type: 'text'; text: string }
+  | { type: 'stats'; stats: Stats }
+  | { type: 'shortened' }
+  | { type: 'full' };
+
+export type StreamChat = (request: ChatRequest, signal: AbortSignal) => AsyncIterable<Delta>;
+
+export type AppEvent =
+  | { type: 'status'; status: Status }
+  | { type: 'downloads'; downloads: Download[] }
+  | { type: 'models'; models: Model[] };
+
+/** Calls answered by the local service. */
+export interface Calls {
+  /** Only finds models that the engine can run. */
+  search(query: string, kind?: Repo['kind']): Promise<Repo[]>;
+  repoFiles(repo: string): Promise<RepoFiles>;
+  download(repo: string, file: string, withHelper: boolean): Promise<void>;
+  /** Stops a download, or takes a finished or failed one off the list. */
+  cancelDownload(id: string): Promise<void>;
+  removeModel(id: string): Promise<void>;
+  /** Changes the short name of a model. An empty name brings back the automatic one. */
+  nameModel(id: string, name: string): Promise<void>;
+  load(id: string): Promise<void>;
+  unload(): Promise<void>;
+  /** Downloads the engine again after a failure. */
+  setUpEngine(): Promise<void>;
+  chats(): Promise<ChatSummary[]>;
+  chat(id: string): Promise<Chat | null>;
+  saveChat(chat: Chat): Promise<void>;
+  renameChat(id: string, title: string): Promise<void>;
+  removeChat(id: string): Promise<void>;
+  settings(): Promise<Settings>;
+  saveSettings(settings: Settings): Promise<void>;
+  newKey(): Promise<string>;
+  /** Sends a real request to the public address, with the API key, and returns the answer. */
+  tryApi(endpoint: Endpoint): Promise<string>;
+  embed(texts: string[]): Promise<Embeddings>;
+  /** Shows the model folder in Explorer. */
+  openFolder(): Promise<void>;
+}
+
+export interface Backend extends Calls {
+  onEvent(listener: (event: AppEvent) => void): () => void;
+  streamChat: StreamChat;
+  /** Makes a WAV file from a short text. */
+  speak(text: string): Promise<Blob>;
+}
