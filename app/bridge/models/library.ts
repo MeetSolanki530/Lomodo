@@ -140,7 +140,9 @@ export class Library {
         ...['gguf', 'siblings', 'downloads', 'pipeline_tag', 'tags'].map((field) => ['expand[]', field])] as string[][]).toString();
       return (await this.#json(url)) as Listed[];
     }));
-    const found = lists.flat().sort((a, b) => (b.downloads ?? 0) - (a.downloads ?? 0));
+    // Files with random weights, which engine developers use for their own tests.
+    const useful = lists.flat().filter(({ id }) => /testing/i.test(query) || !/-for-testing\b/i.test(id));
+    const found = useful.sort((a, b) => (b.downloads ?? 0) - (a.downloads ?? 0));
     const suitable = await Promise.all(found.map((repo) => this.#suits(repo).catch(() => false)));
     return found.filter((_, i) => suitable[i]).slice(0, 25).map(({ id, downloads = 0, pipeline_tag, tags }) => {
       const label = tags?.includes(DECISION_TAG) ? 'decisions' : kindOf(pipeline_tag);

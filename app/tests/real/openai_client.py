@@ -59,7 +59,7 @@ def has(text, *words):
 
 
 app("unload")
-refused("no model loaded", openai.InternalServerError, "model_not_loaded", lambda: client.chat.completions.create(model=MODEL, messages=ask))
+refused("no model loaded", openai.InternalServerError, "model_not_loaded", lambda: client.chat.completions.create(model="", messages=ask))
 check("model list without a model", lambda: [m.id for m in client.models.list()])
 
 app("load", MODEL)

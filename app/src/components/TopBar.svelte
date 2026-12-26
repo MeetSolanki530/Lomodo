@@ -75,5 +75,5 @@
   .amount { font-variant-numeric: tabular-nums; }
   .memory progress { grid-column: 1 / -1; width: 100%; }
   .find { width: 100%; text-align: left; padding-left: 12px; }
-  @media (max-width: 760px) { nav button { padding: 0 6px; } .model { max-width: 150px; } }
+  @media (max-width: 760px) { header { gap: 8px; padding: 0 6px; } img { display: none; } nav { gap: 0; } nav button { padding: 0 5px; } .model { max-width: 150px; gap: 4px; padding: 0 8px; } }
 </style>

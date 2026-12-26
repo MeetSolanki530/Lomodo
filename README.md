@@ -4,11 +4,26 @@ Runs open GGUF models on a Windows PC: a chat, and a local server that other app
 
 - Chat with text, pictures, sound and visible thinking, as far as the model can
 - Find, download and load models from Hugging Face; only those that run here are listed
-- Write down recordings, and compare texts by meaning
-- API: chat completions, responses, messages, embeddings, speech and live voice, with streaming, tools and JSON by schema
-- `lomodo serve` runs the API without a window
+- Write down recordings, compare texts by meaning, and ask typed questions about a text (decision models)
+- API: chat completions, responses, messages, embeddings, System One decisions, speech and live voice, with streaming, tools and JSON by schema
+- A request that names another model on the PC loads it; this can be switched off
 
 Models, chats and settings stay in `%USERPROFILE%\.lomodo`.
+
+## Commands
+
+The installer adds `lomodo` to the terminal.
+
+| Command | What it does |
+| --- | --- |
+| `lomodo run <model> [question]` | Chat in the terminal, or get one answer. Also reads a question from a pipe |
+| `lomodo serve [model]` | Runs the API without a window |
+| `lomodo status` | Shows the loaded model and the memory in use |
+| `lomodo load <model>`, `lomodo unload` | Changes the model of the running Lomodo |
+| `lomodo list`, `lomodo show <model>` | The models on this PC, and the details of one |
+| `lomodo pull <page>:<size>` | Downloads a model from Hugging Face, for example `unsloth/gemma-4-E2B-it-GGUF:Q3_K_M` |
+| `lomodo rm <model>` | Deletes a model |
+| `lomodo key`, `lomodo version` | The API key, and the version |
 
 ## Build
 
@@ -32,7 +47,7 @@ Close an installed Lomodo before `npm run dev`, because both use the same folder
 | `app/src/screens`, `app/src/components` | The pages and their parts |
 | `app/src/lib` | What the pages know and do. All texts are in `strings.ts` |
 | `app/bridge` | The local service: start, settings, saved chats, commands |
-| `app/bridge/api` | The public API, and what makes it match OpenAI and Anthropic |
+| `app/bridge/api` | The public API, and what makes it match OpenAI, Anthropic and TypeSafe |
 | `app/bridge/engine` | Installs, starts and watches llama.cpp |
 | `app/bridge/models` | Search, downloads and facts about model files |
 | `core` | The Windows window, tray icon, `lomodo` command and installer (Rust, Tauri) |

@@ -23,6 +23,8 @@ const RESERVE = 1024 ** 3;
 const DANGER = 512 * 1024 ** 2;
 /** Longest text for an embedding model, in tokens. More takes much memory, and long texts are found less well. */
 const LONGEST_TEXT = 8192;
+/** The same for decision models that read everything in one step. d1 cuts what is longer. */
+const LONGEST_CASE = 16_384;
 
 /** Runs one llama-server process for the model in use. Loading another model always unloads the first. */
 export class Engine {
@@ -185,7 +187,7 @@ export class Engine {
       if (model.pooling === LAST_TOKEN) args.push('--embeddings', '-c', String(longest), '--parallel', '1');
       else args.push('--embeddings', '-c', String(longest * 4), '-b', String(longest), '-ub', String(longest), '--parallel', '4');
     } else if (inOneStep(model.decision)) {
-      const longest = String(Math.min(model.contextMax || LONGEST_TEXT, settings.context, LONGEST_TEXT));
+      const longest = String(Math.min(model.contextMax || LONGEST_CASE, settings.context, LONGEST_CASE));
       args.push('-c', longest, '-b', longest, '-ub', longest, '--parallel', '1');
     } else args.push('-c', String(settings.context), '--parallel', '1');
     // The engine asks for this with Qwen. Without it, text in small images is misread.

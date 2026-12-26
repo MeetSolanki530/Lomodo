@@ -196,6 +196,7 @@ describe('Library', () => {
       { id: 'b/Voice', kind: 'qwen3', task: 'text-to-speech', files: files(testModel('x')) },
       { id: 'a/Decider', kind: 'llama', task: 'text-classification', tags: ['decision-model'], files: files(testDecider('D', 'laya')) },
       { id: 'b/Unknown-decider', kind: 'llama', task: 'text-generation', tags: ['decision-model'], files: files(testDecider('U', 'decision2')) },
+      { id: 'b/tiny-for-testing-GGUF', kind: 'llama', task: 'text-generation', files: files(testModel('x')) },
       { id: 'b/Gone', files: [{ path: 'm.gguf', size: 9 }] },
       { id: 'b/Mixed', kind: 'llama', files: [...files(testModel('x')), { path: 'mtp-m-Q8_0.gguf', data: makeGguf({ 'general.architecture': 'gemma4-assistant' }) }, { path: 'rank.gguf', data: testEmbedder('r', 4) }] },
     ]);
@@ -205,6 +206,7 @@ describe('Library', () => {
     expect(await names('')).toEqual(['Chat', 'Ears', 'Listed-as-helper', 'Bert', 'Decider', 'Mixed']);
     expect(await l.search('', 'speech')).toMatchObject([{ name: 'Ears', kind: 'speech' }]);
     expect(await names('', 'embeddings')).toEqual(['Bert']);
+    expect(await names('for-testing')).toEqual(['tiny-for-testing']);
     expect(await l.search('', 'decisions')).toMatchObject([{ name: 'Decider', kind: 'decisions' }]);
     expect((await l.repoFiles('b/Mixed')).files.map((f) => f.path)).toEqual(['m-Q8_0.gguf']);
     for (const id of ['b/Whisper', 'b/Deaf', 'b/Foreign-helper', 'b/New-helper', 'b/Unknown', 'b/Unknown-decider']) {

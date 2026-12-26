@@ -86,7 +86,7 @@ def make(messages=paris, **more):
 
 name = "any"
 app("unload")
-check("no model loaded", refuses(503, "api_error", "model_not_loaded", "/v1/messages", {"model": "x", "max_tokens": 5, "messages": paris}))
+check("no model loaded", refuses(503, "api_error", "model_not_loaded", "/v1/messages", {"max_tokens": 5, "messages": paris}))
 app("load", MODEL)
 name = client.models.list().data[0].id
 
@@ -278,7 +278,7 @@ def counting():
 def models():
     page = json.loads(raw("/v1/models")[2])
     one = json.loads(raw(f"/v1/models/{name}")[2])
-    assert set(page) >= {"data", "first_id", "last_id", "has_more"} and page["has_more"] is False and page["first_id"] == page["last_id"] == name, page
+    assert set(page) >= {"data", "first_id", "last_id", "has_more"} and page["has_more"] is False and (page["first_id"], page["last_id"]) == (name, page["data"][-1]["id"]), page
     for m in (page["data"][0], one):
         assert m["type"] == "model" and m["id"] == name and m["display_name"] and re.match(r"\d{4}-\d\d-\d\dT", m["created_at"]), m
     return client.models.retrieve(name).display_name
