@@ -10,7 +10,7 @@ import { Engine, explain } from '../../bridge/engine.ts';
 import { Gateway } from '../../bridge/gateway.ts';
 import { parseGguf } from '../../bridge/gguf.ts';
 import { Library, quantOf } from '../../bridge/library.ts';
-import { folders, isOwnPage } from '../../bridge/service.ts';
+import { createService, folders, isOwnPage } from '../../bridge/service.ts';
 import { Store, createKey } from '../../bridge/store.ts';
 import { wavBytes } from '../../src/lib/wav.ts';
 import { listedFor } from '../../bridge/supported.ts';
@@ -220,6 +220,24 @@ const setup = (port: number) => {
   const model = (name: string) => ({ id: name, name, short: name, transcribes: false, file: `${name}.gguf`, visionFile: null, kind: '', pooling: 0, embeds: false, bytes: 1, quant: '', contextMax: 0, vision: false, audioIn: true, audioOut: true, thinking: false, licence: '' });
   return { engine, model, store, change: (more: Partial<typeof settings>) => { settings = { ...settings, ...more }; } };
 };
+
+describe('Service', () => {
+  it('loads a model only after the start is finished, which stops engines left from before', async () => {
+    setup(18439);
+    vi.stubEnv('APP_HOME', home);
+    const { data, models } = folders(home);
+    writeFileSync(join(models, 'm-Q8_0.gguf'), testModel('Quick'));
+    const store = new Store(join(data, 'app.db'), { folder: models });
+    store.saveSettings({ ...store.settings(), port: 18439 });
+    store.close();
+    const loading: string[] = [];
+    const service = createService({ onStatus: ({ state, engine }) => { if (state === 'loading') loading.push(engine); } });
+    closers.push(() => service.close());
+    await service.load(service.models()[0]!.id);
+    expect(service.status().state).toBe('running');
+    expect(loading[0]).toBe('llama.cpp 9.9.9 (b999)');
+  });
+});
 
 describe('Engine', () => {
 

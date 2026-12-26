@@ -10,6 +10,7 @@ export const releases: Release[] = [
       'Other apps get a clear reason when something fails: wrong key, unknown model, no model loaded, text too long or not enough memory.',
       'Speech to text through the API also takes long WAV files, and can answer with plain text.',
       'The API answers from the start, also before a model is loaded.',
+      'Fixed: a model loaded right after opening the app could stop at once.',
     ],
   },
   {

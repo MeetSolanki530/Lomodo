@@ -492,7 +492,7 @@ dependencies = [
 
 [[package]]
 name = "cli"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "windows-sys 0.61.2",
 ]
@@ -534,7 +534,7 @@ dependencies = [
 
 [[package]]
 name = "core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "tauri",
  "tauri-build",

@@ -1,7 +1,8 @@
-// Tests a model that hears and speaks, through the app and its public API: node tests/real/omni.mjs <model id> [app address]
+// Tests a model that hears and speaks, through the app and its public API: node tests/real/omni.mjs <model id> [app address] [voice file]
+// A model that cannot speak needs a WAV file in which someone asks for the capital city of France.
 import { chromium } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 const id = process.argv[2];
 const url = process.argv[3] ?? 'http://127.0.0.1:5173';
@@ -27,7 +28,7 @@ try {
   const api = `http://127.0.0.1:${port}/v1`;
   const headers = { Authorization: `Bearer ${key}` };
   const chat = async (content, system) => {
-    const r = await (await fetch(`${api}/chat/completions`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ temperature: 0, max_tokens: 200, messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content }] }) })).json();
+    const r = await (await fetch(`${api}/chat/completions`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ temperature: 0, max_tokens: 1500, messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content }] }) })).json();
     if (r.error) throw new Error(r.error.message);
     return { text: r.choices[0].message.content, speed: +r.timings.predicted_per_second.toFixed(1) };
   };
@@ -57,8 +58,8 @@ try {
     const done = await post('/responses', { temperature: 0, tools, previous_response_id: first.id, input: [{ type: 'function_call_output', call_id: call.call_id, output: 'Snow, -4 C' }] });
     return { call: { name: call.name, arguments: call.arguments }, answer: done.output.at(-1).content?.[0]?.text };
   });
-  let speech;
-  await step('speak', async () => {
+  let speech = process.argv[4] && readFileSync(process.argv[4]);
+  if (!speech) await step('speak', async () => {
     const r = await fetch(`${api}/audio/speech`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: id, input: 'What is the capital city of France?', voice: 'female', response_format: 'wav' }) });
     if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
     speech = Buffer.from(await r.arrayBuffer());

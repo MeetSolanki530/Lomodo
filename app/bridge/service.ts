@@ -89,7 +89,7 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
       library.remove(id);
     },
     nameModel: (id, name) => library.rename(id, name),
-    load: (id) => engine.load(library.find(id)),
+    load,
     unload: () => engine.stop(),
     setUpEngine() { void setup.start().then(() => engine.start()); },
     chats: () => store.chats(),
@@ -130,6 +130,11 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
   };
   process.once('exit', stop);
   const ready = setup.start().then(() => engine.start());
+  /** The start finds the right engine and stops one left from before. A load during it would lose its own engine. */
+  async function load(id: string) {
+    if (!engine.status.setup) await ready;
+    await engine.load(library.find(id));
+  }
 
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const reply = (status: number, body: unknown) => {
@@ -175,6 +180,6 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
   };
   return {
     handle, ready, close() { stop(); store.close(); },
-    status: () => engine.status, settings: () => store.settings(), models: () => library.models(), load: (id) => engine.load(library.find(id)),
+    status: () => engine.status, settings: () => store.settings(), models: () => library.models(), load,
   };
 }
