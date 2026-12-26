@@ -7,10 +7,10 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { AppEvent, Calls, Settings, Status } from '../src/lib/backend/types.ts';
 import { identity } from '../src/lib/identity.ts';
-import { Engine } from './engine.ts';
-import { Gateway } from './gateway.ts';
-import { Library, type LocalModel } from './library.ts';
-import { Setup } from './setup.ts';
+import { Engine } from './engine/engine.ts';
+import { Gateway } from './api/gateway.ts';
+import { Library, type LocalModel } from './models/library.ts';
+import { Setup } from './engine/setup.ts';
 import { Store, checkSettings, createKey } from './store.ts';
 
 export const homeFolder = () => process.env.APP_HOME ?? join(homedir(), identity.folder);
@@ -107,7 +107,6 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
       send('models');
     },
     newKey: () => createKey(),
-    tryApi: (request) => engine.tryApi(request),
     embed: (texts) => engine.embed(texts),
     openFolder() { spawn('explorer.exe', [store.settings().folder], { detached: true, stdio: 'ignore' }).unref(); },
   };
@@ -129,10 +128,11 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
     engine.close();
   };
   process.once('exit', stop);
-  const ready = setup.start().then(() => engine.start());
-  /** The start finds the right engine and stops one left from before. A load during it would lose its own engine. */
+  const prepared = setup.start().then(() => engine.clearLeftover());
+  const ready = prepared.then(() => engine.start());
+  /** Until then the right engine for this PC is not known, and a load would lose its engine to the clean-up. */
   async function load(id: string) {
-    if (!engine.status.setup) await ready;
+    if (!engine.status.setup) await prepared;
     await engine.load(library.find(id));
   }
 
@@ -163,6 +163,15 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
       }
       if (request.method !== 'POST' || !request.headers['content-type']?.startsWith('application/json')) return reply(405, { error: { message: 'Not allowed.' } });
       const body = (await readBody(request)).toString('utf8');
+      if (request.url === '/try') {
+        return await whileOpen(async (signal) => {
+          const answer = await engine.tryApi(JSON.parse(body), signal);
+          // The status of the API is news for the reader, and not an error of this page.
+          response.writeHead(200, { 'Content-Type': answer.headers.get('content-type') ?? 'text/plain', 'X-Api-Status': answer.status });
+          if (!answer.body) return void response.end();
+          await pipeline(Readable.fromWeb(answer.body as never), response);
+        });
+      }
       if (request.url === '/chat' || request.url === '/speech') {
         return await whileOpen(async (signal) => {
           const answer = request.url === '/chat' ? await engine.chat(body, signal) : await engine.speak(String(JSON.parse(body).input ?? ''), signal);

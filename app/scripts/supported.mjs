@@ -1,7 +1,7 @@
-// Lists the model types that the engine in bridge/builds.ts can run, from its own source code.
+// Lists the model types that the engine in bridge/engine/builds.ts can run, from its own source code.
 // Run it after changing the engine: node scripts/supported.mjs
 import { writeFileSync } from 'node:fs';
-import { RELEASE } from '../bridge/builds.ts';
+import { RELEASE } from '../bridge/engine/builds.ts';
 
 const read = async (path) => {
   const response = await fetch(`https://raw.githubusercontent.com/ggml-org/llama.cpp/${RELEASE}/${path}`);
@@ -12,5 +12,5 @@ const names = (source, pattern) => [...source.matchAll(pattern)].map((m) => m[1]
 const models = names(await read('src/llama-arch.cpp'), /\{\s*LLM_ARCH_\w+,\s*"([^"]+)"/g);
 const helpers = names(await read('tools/mtmd/mtmd-impl.h'), /\{\s*PROJECTOR_TYPE_\w+,\s*"([^"]+)"/g);
 if (models.length < 100 || helpers.length < 50) throw new Error('The source looks different now. Check the patterns in this script.');
-writeFileSync(new URL('../bridge/supported.json', import.meta.url), `${JSON.stringify({ release: RELEASE, models, helpers }, null, 1)}\n`);
+writeFileSync(new URL('../bridge/models/supported.json', import.meta.url), `${JSON.stringify({ release: RELEASE, models, helpers }, null, 1)}\n`);
 console.log(`${RELEASE}: ${models.length} model types, ${helpers.length} kinds of helper files`);

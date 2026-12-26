@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { progressLine, servePage } from '../../bridge/main.ts';
-import { type Build, buildFor, builds } from '../../bridge/builds.ts';
-import { Setup } from '../../bridge/setup.ts';
+import { type Build, buildFor, builds } from '../../bridge/engine/builds.ts';
+import { Setup } from '../../bridge/engine/setup.ts';
 import type { EngineSetup } from '../../src/lib/backend/types.ts';
 import { startHub } from '../fixtures/hub.ts';
 

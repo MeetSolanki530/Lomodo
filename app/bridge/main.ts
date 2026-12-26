@@ -5,9 +5,9 @@ import { extname, join, resolve, sep } from 'node:path';
 import type { EngineSetup } from '../src/lib/backend/types.ts';
 import { version } from '../src/lib/releases.ts';
 import { modelList, pickModel, served, usage } from './command.ts';
-import { Library } from './library.ts';
+import { Library } from './models/library.ts';
 import { type Listeners, type Service, createService, folders, homeFolder } from './service.ts';
-import { Setup } from './setup.ts';
+import { Setup } from './engine/setup.ts';
 import { takeSeat } from './single.ts';
 import { Store } from './store.ts';
 

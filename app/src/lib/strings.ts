@@ -1,5 +1,7 @@
 import type { EndpointId } from './endpoints.ts';
 
+const span = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+
 // All text of the app. A label may appear once per screen (tests check this).
 export const strings = {
   nav: { label: 'Main', chat: 'Chat', transcribe: 'Transcribe', embeddings: 'Embeddings', models: 'Models', downloads: 'Downloads', api: 'API', settings: 'Settings' },
@@ -85,23 +87,28 @@ export const strings = {
     port: 'Port', portError: 'Use a number from 1024 to 65535.', serve: 'Run without this window', network: 'Let other devices on this network connect',
     field: 'Field', type: 'Type', meaning: 'What it does', required: 'required', id: 'Id in the address', body: 'Request', language: 'Language', example: 'Example code',
     withKey: 'The copy button puts your real key in the code.', sample: 'A short recording that says "Hello from my own PC." is sent with it.',
-    send: 'Send', testing: 'Waiting for the answer', answer: 'Answer', result: (status: number, ms: number) => `${status}, ${ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`}`,
+    send: 'Send', stop: 'Stop', testing: 'Waiting for the answer', answer: 'Answer', raw: 'As the API sent it',
+    result: (status: number, ms: number, first: number, events: number) => [String(status), ...(first ? [`first words after ${span(first)}`] : []), `${span(ms)}${events ? ' in total' : ''}`, ...(events ? [`${events} events`] : [])].join(', '),
+    trial: 'Test', trials: { text: 'Plain text', json: 'JSON by schema', tool: 'Tool call', picture: 'Picture', typed: 'Typed question', spoken: 'Spoken question' }, switches: { stream: 'Stream', think: 'Think first' },
     needs: { chats: 'Load a chat model to try this.', embeds: 'Load an embedding model to try this.', speaks: 'Load a model that speaks to try this, such as LFM3-Omni.', hears: 'Load a model that hears speech to try this.' },
     groups: { text: 'Chat, as in the OpenAI API', anthropic: 'Chat, as in the Anthropic API', numbers: 'Search by meaning', sound: 'Speech', list: 'About the model' },
     calls: {
       chat: { name: 'Chat completions', about: 'Answers a conversation. The app sends the whole conversation each time.', fields: {
         messages: 'The conversation: role and content of each message. Content can hold text, image_url and input_audio.', model: 'Short name of the model. The loaded one is used when it is left out.',
         stream: 'Sends the answer word by word.', max_tokens: 'Longest answer, thinking included.', temperature: '0 gives the most likely words, higher gives more variety.', tools: 'Functions of your app that the model may ask for.',
-        response_format: 'Forces JSON, also with a schema.', chat_template_kwargs: '{"enable_thinking": false} turns thinking off.' } },
+        tool_choice: 'auto, none, required, one function, or allowed_tools.', parallel_tool_calls: 'false allows one call at a time.',
+        response_format: 'Forces JSON, also with a schema: {"type": "json_schema", "json_schema": {"name", "schema"}}. Works together with tools.', chat_template_kwargs: '{"enable_thinking": false} turns thinking off.' } },
       responses: { name: 'Responses', about: 'Answers a question and remembers it. Continue with previous_response_id, without sending the conversation again. Answers are kept on this PC for 30 days.', fields: {
         input: 'A question, or a list of messages.', model: 'Short name of the model. The loaded one is used when it is left out.', instructions: 'How the model should behave.', previous_response_id: 'The id of the answer to continue.',
-        reasoning: '{"effort": "none"} turns thinking off.', stream: 'Sends the answer word by word.', store: 'false does not keep the answer.', max_output_tokens: 'Longest answer, thinking included.', tools: 'Functions of your app that the model may ask for.' } },
+        reasoning: '{"effort": "none"} turns thinking off.', stream: 'Sends the answer word by word.', store: 'false does not keep the answer.', max_output_tokens: 'Longest answer, thinking included.', tools: 'Functions of your app that the model may ask for, or custom tools that take plain text.',
+        tool_choice: 'auto, none, required, one function, or allowed_tools.', parallel_tool_calls: 'false allows one call at a time.', text: 'Forces JSON, also with a schema: {"format": {"type": "json_schema", "name", "schema"}}. Works together with tools.' } },
       response: { name: 'Get a response', about: 'Gives back an answer that was kept.', fields: { id: 'The id of the answer. It starts with resp_.' } },
       removeResponse: { name: 'Delete a response', about: 'Deletes an answer that was kept.', fields: { id: 'The id of the answer. It starts with resp_.' } },
       messages: { name: 'Messages', about: 'Answers a conversation. The key can be sent as x-api-key or as Authorization: Bearer.', fields: {
         messages: 'The conversation. Content can hold text, image, tool_use and tool_result.', model: 'Short name of the model. Names such as claude-sonnet are refused, because that model is not on this PC.',
         max_tokens: 'Longest answer, thinking included.', system: 'How the model should behave.', thinking: '{"type": "enabled", "budget_tokens": 1024} lets the model think first. It is off otherwise.',
-        stream: 'Sends the answer word by word, with the events of Anthropic.', temperature: '0 gives the most likely words, higher gives more variety.', tools: 'Functions of your app that the model may ask for.' } },
+        stream: 'Sends the answer word by word, with the events of Anthropic.', temperature: '0 gives the most likely words, higher gives more variety.', tools: 'Functions of your app that the model may ask for.',
+        tool_choice: 'The type auto, any, none, or tool with a name.', output_config: 'Forces JSON by a schema: {"format": {"type": "json_schema", "schema"}}. Works together with tools.' } },
       countTokens: { name: 'Count tokens', about: 'Tells how long a conversation is for this model, without an answer.', fields: {
         messages: 'The conversation to measure.', model: 'Short name of the model.', system: 'Counted too.', tools: 'Counted too.' } },
       embeddings: { name: 'Make embeddings', about: 'Turns texts into numbers. Texts with a similar meaning get similar numbers.', fields: {
@@ -110,7 +117,7 @@ export const strings = {
         input: 'The text to read.', model: 'Short name of the model.', voice: 'A voice of the model. Names from OpenAI, such as alloy, use its first voice.', response_format: 'wav or pcm.' } },
       transcription: { name: 'Speech to text', about: 'Writes down a recording. Long WAV files are split at quiet moments.', fields: {
         file: 'WAV, MP3 or FLAC, sent as a form.', model: 'Short name of the model.', response_format: 'json or text.', stream: 'Sends the text piece by piece.', temperature: '0 when left out, so the same recording gives the same text.' } },
-      realtime: { name: 'Live voice', about: 'A WebSocket for talking with the model, with the messages of the OpenAI Realtime API. It needs a program that stays connected, so it cannot be tried here.', fields: {} },
+      realtime: { name: 'Live voice', about: 'A WebSocket for talking with the model, with the messages of the OpenAI Realtime API. The test sends the events below and shows what comes back.', fields: {} },
       models: { name: 'Model list', about: 'Lists the loaded model. The list is empty when none is loaded.', fields: {} },
       model: { name: 'Get a model', about: 'Tells more about the loaded model.', fields: { id: 'Short name of the model.' } },
     } as Record<EndpointId, { name: string; about: string; fields: Record<string, string> }>,

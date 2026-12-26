@@ -147,15 +147,14 @@ export interface ApiRequest {
   method: 'GET' | 'POST' | 'DELETE';
   /** Starts with /v1/. */
   path: string;
-  /** JSON. For speech to text it holds the fields of the form, and a short recording is added. */
+  /** JSON. For speech to text it holds the fields of the form, and a short recording is added. For live voice it holds the 'events' to send. */
   body?: string;
 }
 export interface ApiAnswer {
   status: number;
-  ms: number;
-  text: string;
-  /** Speech, as a data address. */
-  sound?: string;
+  /** The content type. Live voice gives its events as text/event-stream. */
+  type: string;
+  body: ReadableStream<Uint8Array>;
 }
 
 /** One list of numbers for each text, all of length 1. */
@@ -208,8 +207,6 @@ export interface Calls {
   settings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;
   newKey(): Promise<string>;
-  /** Sends a real request to the public address, with the API key. An answer with an error status is an answer too. */
-  tryApi(request: ApiRequest): Promise<ApiAnswer>;
   embed(texts: string[]): Promise<Embeddings>;
   /** Shows the model folder in Explorer. */
   openFolder(): Promise<void>;
@@ -220,6 +217,8 @@ export interface Backend extends Calls {
   streamChat: StreamChat;
   /** Makes a WAV file from a short text. */
   speak(text: string): Promise<Blob>;
+  /** Sends a real request to the public address, with the API key. An answer with an error status is an answer too. */
+  tryApi(request: ApiRequest, signal: AbortSignal): Promise<ApiAnswer>;
   /** Writes down a WAV file of at most half a minute. */
   transcribe(sound: Blob, signal: AbortSignal): Promise<string>;
 }

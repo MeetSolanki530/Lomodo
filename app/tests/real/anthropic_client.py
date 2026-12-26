@@ -139,11 +139,13 @@ def prefill():
 
 
 def thinks():
-    a = make(max_tokens=3000, thinking={"type": "enabled", "budget_tokens": 1024})
+    # A model may answer an easy question without a thought.
+    hard = [user("Is 91 a prime number? Answer in one sentence.")]
+    a = make(hard, max_tokens=3000, thinking={"type": "enabled", "budget_tokens": 1024})
     assert [b.type for b in a.content] == ["thinking", "text"] and a.content[0].thinking and isinstance(a.content[0].signature, str), a
-    b = make(paris + [{"role": "assistant", "content": a.content}, user("And of Spain? One word.")])
+    b = make(hard + [{"role": "assistant", "content": a.content}, user("What is the capital of Spain? One word.")])
     assert "Madrid" in text(b), b
-    c = make(max_tokens=3000, thinking={"type": "adaptive"})
+    c = make(hard, max_tokens=3000, thinking={"type": "adaptive"})
     assert c.content[0].type == "thinking", c
     for off in ({}, {"thinking": {"type": "disabled"}}):
         assert [x.type for x in make(**off).content] == ["text"], off
@@ -179,6 +181,10 @@ def choices():
     for choice in ({"type": "any"}, {"type": "tool", "name": "get_weather"}):
         a = make(hello, tools=[weather], tool_choice=choice)
         assert a.stop_reason == "tool_use" and a.content[-1].type == "tool_use", (choice, a)
+    # The question asks for the other tool.
+    time = {**weather, "name": "get_time", "description": "Get the local time in a city"}
+    a = make(oslo, tools=[weather, time], tool_choice={"type": "tool", "name": "get_time"})
+    assert [b.name for b in a.content if b.type == "tool_use"] == ["get_time"], a
     a = make(oslo, tools=[weather], tool_choice={"type": "none"})
     assert all(b.type == "text" for b in a.content), a
     two = [user("What is the weather in Oslo and in Paris right now? Look up both.")]
@@ -191,6 +197,11 @@ def schema():
     form = {"type": "json_schema", "schema": {"type": "object", "properties": {"city": {"type": "string"}, "country": {"type": "string"}}, "required": ["city", "country"], "additionalProperties": False}}
     a = json.loads(text(make([user("Tell me about the capital of France.")], output_config={"format": form})))
     assert set(a) == {"city", "country"}, a
+    # Together with tools: a call when one is needed, otherwise the schema.
+    b = make(oslo, tools=[weather], output_config={"format": form})
+    assert b.stop_reason == "tool_use", b
+    c = json.loads(text(make([user("Which city is the capital of France?")], tools=[weather], output_config={"format": form})))
+    assert set(c) == {"city", "country"}, c
     return a
 
 

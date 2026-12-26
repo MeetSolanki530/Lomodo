@@ -139,7 +139,7 @@ try {
 }
 const right = steps.filter((s) => s.passed).length;
 console.log(failed, `${right}/${steps.length}`);
-writeFileSync(`../step0/results/random-${seed}.json`, JSON.stringify({ seed, failed, right, steps }, null, 2));
+writeFileSync(`tests/real/results/random-${seed}.json`, JSON.stringify({ seed, failed, right, steps }, null, 2));
 if (failed || right < steps.length) process.exit(1);
 
 /** The first model of the app, from the events the page itself uses. */

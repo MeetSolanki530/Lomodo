@@ -5,7 +5,8 @@ export const releases: Release[] = [
   {
     version: '1.1.0', date: '2026-12-26', changes: [
       'Transcribe page: write down recordings of any length, from a file or the microphone, with speech models such as Qwen3-ASR and Cohere Transcribe.',
-      'API page: every address of the API with its fields, example code, and a test with your own request.',
+      'API page: every address of the API with its fields, example code, and a live test: streaming, thinking, JSON by schema, tool calls, pictures, speech and live voice.',
+      'JSON by schema and tool calls work as OpenAI describes them, also both in one request, with allowed tools, one forced tool and custom tools.',
       'Apps made for the Anthropic API work too: messages with streaming, tools, images, thinking and JSON by schema, and token counts.',
       'Your models are on the Downloads page now, with their details, load and delete.',
       'The search only shows models that run in this app, and can be limited to one kind.',
@@ -14,6 +15,7 @@ export const releases: Release[] = [
       'Speech to text through the API also takes long WAV files, and can answer with plain text.',
       'The API answers from the start, also before a model is loaded.',
       'The window opens maximised.',
+      'Fixed: with JSON by schema, some models kept thinking although it was turned off.',
       'Fixed: a model loaded right after opening the app could stop at once.',
     ],
   },

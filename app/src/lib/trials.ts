@@ -1,0 +1,83 @@
+import type { Model } from './backend/types.ts';
+import { type EndpointId, question } from './endpoints.ts';
+
+/** What the API page can try with one call. Each fills in the request, which the reader can still change. */
+export type Trial = 'text' | 'json' | 'tool' | 'picture' | 'typed' | 'spoken';
+export type Switch = 'stream' | 'think';
+type Body = Record<string, unknown>;
+
+const schema = { type: 'object', properties: { city: { type: 'string' }, country: { type: 'string' } }, required: ['city', 'country'], additionalProperties: false };
+const about = 'Which city is the capital of France?';
+const weather = 'What is the weather in Oslo right now?';
+const tool = { name: 'get_weather', description: 'Get the current weather in a city' };
+const parameters = { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] };
+const colour = 'Which colour is this picture? One word.';
+/** A blue square. */
+const picture = 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3PQQkAAAgEsEtiMLMbxgi+hcEKLNXzWgQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQELgtbJkE8luPvCgAAAABJRU5ErkJggg==';
+const user = (content: unknown) => [{ role: 'user', content }];
+
+const requests: Partial<Record<EndpointId, Partial<Record<Trial, Body>>>> = {
+  chat: {
+    text: { messages: user(question) },
+    json: { messages: user(about), response_format: { type: 'json_schema', json_schema: { name: 'answer', schema } } },
+    tool: { messages: user(weather), tools: [{ type: 'function', function: { ...tool, parameters } }] },
+    picture: { messages: user([{ type: 'image_url', image_url: { url: `data:image/png;base64,${picture}` } }, { type: 'text', text: colour }]) },
+  },
+  responses: {
+    text: { input: question },
+    json: { input: about, text: { format: { type: 'json_schema', name: 'answer', schema } } },
+    tool: { input: weather, tools: [{ type: 'function', ...tool, parameters }] },
+    picture: { input: user([{ type: 'input_image', image_url: `data:image/png;base64,${picture}` }, { type: 'input_text', text: colour }]) },
+  },
+  messages: {
+    text: { max_tokens: 2000, messages: user(question) },
+    json: { max_tokens: 2000, messages: user(about), output_config: { format: { type: 'json_schema', schema } } },
+    tool: { max_tokens: 2000, messages: user(weather), tools: [{ ...tool, input_schema: parameters }] },
+    picture: { max_tokens: 2000, messages: user([{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: picture } }, { type: 'text', text: colour }]) },
+  },
+  realtime: {
+    typed: { events: [
+      { type: 'session.update', session: { type: 'realtime', output_modalities: ['text', 'audio'], instructions: 'Respond with interleaved text and audio.' } },
+      { type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: about }] } }, { type: 'response.create' },
+    ] },
+    spoken: { events: [
+      { type: 'session.update', session: { type: 'realtime', output_modalities: ['text', 'audio'], instructions: 'Respond with interleaved text and audio.', audio: { input: { format: { type: 'audio/pcm', rate: 8000 } } } } },
+      { type: 'input_audio_buffer.append', audio: 'SAMPLE' }, { type: 'input_audio_buffer.commit' }, { type: 'response.create' },
+    ] },
+  },
+};
+
+export function trialsFor(id: EndpointId, model: Model | null | undefined): Trial[] {
+  return (Object.keys(requests[id] ?? {}) as Trial[]).filter((t) => t !== 'picture' || model?.vision);
+}
+
+export function switchesFor(id: EndpointId, model: Model | null | undefined): Switch[] {
+  if (id === 'transcription') return ['stream'];
+  return ['chat', 'responses', 'messages'].includes(id) ? ['stream', ...(model?.thinking ? ['think' as const] : [])] : [];
+}
+
+/** Read from the request itself, so that it also follows what the reader types. */
+export function isOn(id: EndpointId, what: Switch, body: Body): boolean {
+  if (what === 'stream') return body.stream === true;
+  // Anthropic's API thinks when asked. The others think until told not to.
+  if (id === 'messages') return ['enabled', 'adaptive'].includes((body.thinking as { type?: string } | undefined)?.type ?? '');
+  if (id === 'responses') return !['none', 'minimal'].includes((body.reasoning as { effort?: string } | undefined)?.effort ?? '');
+  return (body.chat_template_kwargs as { enable_thinking?: boolean } | undefined)?.enable_thinking !== false;
+}
+
+export function turn(id: EndpointId, what: Switch, body: Body, on: boolean): Body {
+  const { stream, thinking, reasoning, chat_template_kwargs: how, ...rest } = body;
+  const kept: Body = { stream, thinking, reasoning, chat_template_kwargs: how };
+  if (what === 'stream') kept.stream = on || undefined;
+  else if (id === 'messages') kept.thinking = on ? { type: 'enabled', budget_tokens: 1024 } : undefined;
+  else if (id === 'responses') kept.reasoning = on ? undefined : { effort: 'none' };
+  else kept.chat_template_kwargs = on ? undefined : { enable_thinking: false };
+  return { ...rest, ...Object.fromEntries(Object.entries(kept).filter(([, value]) => value !== undefined)) };
+}
+
+/** The request for a trial. Keeps the switches of the one before. */
+export function requestFor(id: EndpointId, trial: Trial, model: string, before: Body = {}): Body {
+  let body: Body = id === 'realtime' ? { ...requests[id]![trial] } : { model, ...requests[id]![trial] };
+  for (const what of ['stream', 'think'] as const) if (id !== 'realtime' && isOn(id, what, before) !== isOn(id, what, body)) body = turn(id, what, body, isOn(id, what, before));
+  return body;
+}

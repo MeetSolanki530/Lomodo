@@ -2,9 +2,9 @@ import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statfsSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
-import type { EngineSetup } from '../src/lib/backend/types.ts';
+import type { EngineSetup } from '../../src/lib/backend/types.ts';
 import { type Build, RELEASE, buildFor, builds } from './builds.ts';
-import { fetchFile, sha256Of } from './fetch.ts';
+import { fetchFile, sha256Of } from '../models/fetch.ts';
 
 const run = promisify(execFile);
 

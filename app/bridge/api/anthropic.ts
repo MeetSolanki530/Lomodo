@@ -1,12 +1,11 @@
 import type { Item } from './gateway.ts';
+import { ENDLESS, Unsupported, onlyTool } from './openai.ts';
 
 /**
  * The engine has its own version of Anthropic's Messages API. This corrects what differs from the documentation
  * (platform.claude.com/docs/en/api/messages/create and /build-with-claude/streaming, read on 2026-12-26).
  */
 
-/** A request that cannot be answered as the documentation says. */
-export class Unsupported extends Error {}
 type Block = Item & { type?: string };
 
 function checkBlocks(blocks: unknown): unknown {
@@ -30,17 +29,21 @@ function checkBlocks(blocks: unknown): unknown {
 export function toEngine(body: Item): Item {
   if (!Array.isArray(body.messages) || !body.messages.length) throw new Unsupported("'messages' must be a list with at least one message.");
   const thinking = (body.thinking as { type?: string } | null | undefined)?.type;
-  const choice = body.tool_choice as { type?: string; disable_parallel_tool_use?: boolean } | null | undefined;
+  const choice = body.tool_choice as { type?: string; name?: string; disable_parallel_tool_use?: boolean } | null | undefined;
   const format = (body.output_config as { format?: { type?: string; schema?: unknown } | null } | null | undefined)?.format;
   const extra: Item = {};
-  if (choice?.type === 'none') extra.tool_choice = 'none';
-  if (choice?.disable_parallel_tool_use) extra.parallel_tool_calls = false;
+  // Local models think unless told otherwise. Apps that did not ask for it expect the text first.
+  const how = (body.chat_template_kwargs ?? { enable_thinking: thinking === 'enabled' || thinking === 'adaptive' }) as Item;
+  if (how.enable_thinking === false) extra.thinking_budget_tokens = 0;
+  // The engine would call any tool.
+  const one = choice?.type === 'tool' ? { tools: onlyTool(Array.isArray(body.tools) ? body.tools : [], choice.name), tool_choice: { type: 'any' } } : choice?.type === 'none' ? { tools: undefined, tool_choice: undefined } : {};
+  if (choice?.disable_parallel_tool_use || choice?.type === 'tool') extra.parallel_tool_calls = false;
+  if (choice?.type === 'any' || choice?.type === 'tool') extra.stop = [...(Array.isArray(body.stop_sequences) ? body.stop_sequences : []), ...ENDLESS];
   if (format?.type === 'json_schema') extra.response_format = { type: 'json_schema', json_schema: { name: 'answer', schema: format.schema } };
   return {
-    ...body,
+    ...body, ...one,
     messages: body.messages.map((m: Item) => ({ ...m, content: checkBlocks(m?.content) })),
-    // Local models think unless told otherwise. Apps that did not ask for it expect the text first.
-    chat_template_kwargs: body.chat_template_kwargs ?? { enable_thinking: thinking === 'enabled' || thinking === 'adaptive' },
+    chat_template_kwargs: how,
     ...(Object.keys(extra).length ? { extra_params: { ...(body.extra_params as Item | undefined), ...extra } } : {}),
   };
 }
@@ -51,6 +54,12 @@ function startOf(body: Item): string {
   if (last?.role !== 'assistant') return '';
   if (typeof last.content === 'string') return last.content;
   return Array.isArray(last.content) ? last.content.filter((b: Block) => b?.type === 'text').map((b: Block) => b.text).join('') : '';
+}
+
+/** The engine does not name a stop sequence as the reason. Our own ones are no news for the app. */
+function reason(sequence: unknown): Item {
+  if (ENDLESS.includes(String(sequence))) return { stop_reason: 'end_turn', stop_sequence: null };
+  return sequence ? { stop_reason: 'stop_sequence' } : {};
 }
 
 const newId = (id: unknown) => String(id).replace(/^chatcmpl-/, 'msg_');
@@ -66,7 +75,7 @@ export function fromEngine(message: Item, body: Item): Item {
     // An answer goes on after the given beginning, and does not repeat it.
     return start && text.startsWith(start) ? { ...block, text: text.slice(start.length) } : block;
   });
-  return { ...message, id: newId(message.id), content, ...(message.stop_sequence ? { stop_reason: 'stop_sequence' } : {}) };
+  return { ...message, id: newId(message.id), content, ...reason(message.stop_sequence) };
 }
 
 /**
@@ -98,7 +107,7 @@ export class EventOrder {
     if (event.type === 'content_block_stop') return this.#open?.index === event.index ? this.#end() : [];
     if (event.type !== 'message_delta') return [event];
     const delta = event.delta as Item;
-    return [...this.#end(), delta.stop_sequence ? { ...event, delta: { ...delta, stop_reason: 'stop_sequence' } } : event];
+    return [...this.#end(), { ...event, delta: { ...delta, ...reason(delta.stop_sequence) } }];
   }
 
   #end(): Item[] {

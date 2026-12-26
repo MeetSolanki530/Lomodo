@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, rmdirSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
-import type { Download, Model, Repo, RepoFile, RepoFiles } from '../src/lib/backend/types.ts';
+import type { Download, Model, Repo, RepoFile, RepoFiles } from '../../src/lib/backend/types.ts';
 import { fetchFile } from './fetch.ts';
 import { readGguf, readRemoteGguf } from './gguf.ts';
 import { memoryBook, type NameBook, shortName, tidy } from './names.ts';

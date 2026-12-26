@@ -63,6 +63,6 @@ try {
   for (const chat of await call('chats')) if (!before.includes(chat.id)) await call('removeChat', chat.id);
 }
 Object.assign(result, { passed: `${steps.filter((s) => s.passed).length}/${steps.length}`, steps });
-writeFileSync('../step0/results/questions.json', JSON.stringify(result, null, 2));
+writeFileSync('tests/real/results/questions.json', JSON.stringify(result, null, 2));
 console.log(result.failed ?? '', result.alerts, result.passed);
 if (result.failed || steps.some((s) => !s.passed)) process.exit(1);

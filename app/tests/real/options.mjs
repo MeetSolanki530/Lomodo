@@ -42,4 +42,4 @@ for (const [name, args] of Object.entries(cases)) {
   if (child.exitCode === null) { const gone = new Promise((r) => child.once('exit', r)); child.kill(); await gone; }
 }
 console.log(JSON.stringify(results, null, 1));
-writeFileSync('../step0/results/options.json', JSON.stringify(results, null, 2));
+writeFileSync('tests/real/results/options.json', JSON.stringify(results, null, 2));

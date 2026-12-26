@@ -29,7 +29,7 @@ try {
       const r = await fetch(`${api}/audio/speech`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ input, seed: 1, ...extra }) });
       if (!r.ok) { rows[lang][name] = (await r.text()).slice(0, 120); continue; }
       const wav = Buffer.from(await r.arrayBuffer());
-      writeFileSync(`../step0/results/listen/${lang}-${name}.wav`, wav);
+      writeFileSync(`tests/real/results/listen-${lang}-${name}.wav`, wav);
       const form = new FormData(); form.append('model', id); form.append('language', lang); form.append('file', new Blob([wav], { type: 'audio/wav' }), 'a.wav');
       const heard = (await (await fetch(`${api}/audio/transcriptions`, { method: 'POST', headers, body: form })).json()).text ?? '';
       rows[lang][name] = { same: same(input, heard), seconds: +((wav.length - 44) / wav.readUInt32LE(28)).toFixed(1), heard };
@@ -38,4 +38,4 @@ try {
     console.log(lang, 'unnamed', cell('unnamed'), '| named: female', cell('female'), 'male', cell('male'), '|', rows[lang].female.heard ?? '');
   }
 } finally { await call('unload'); }
-writeFileSync('../step0/results/speech.json', JSON.stringify(rows, null, 2));
+writeFileSync('tests/real/results/speech.json', JSON.stringify(rows, null, 2));

@@ -3,9 +3,13 @@ import { type IncomingMessage, type Server, type ServerResponse, createServer, r
 import { connect } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
-import { LONGEST, isSilent, joinText, splitSpeech } from '../src/lib/transcript.ts';
-import { readWav, wavBytes } from '../src/lib/wav.ts';
-import { EventOrder, Unsupported, fromEngine, toEngine } from './anthropic.ts';
+import { LONGEST, isSilent, joinText, splitSpeech } from '../../src/lib/transcript.ts';
+import { readWav, wavBytes } from '../../src/lib/wav.ts';
+import { EventOrder, fromEngine, toEngine } from './anthropic.ts';
+import { ResponseEvents, Unsupported, callsTool, chatRequest, customCalls, customNames, inTwoSteps, responsesRequest } from './openai.ts';
+import { ANTHROPIC_ERRORS, ApiError, refusal, refused } from './errors.ts';
+import { json, parse, readAll, readJson } from './http.ts';
+import { withSound } from './sound.ts';
 import { languageOf, spoken } from './spoken.ts';
 
 export type Item = Record<string, unknown>;
@@ -18,9 +22,6 @@ export interface ResponseLog {
   removeResponse(id: string): boolean;
 }
 
-class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string, readonly param: string | null = null) { super(message); }
-}
 /** An installed model, with the short name that other apps use. */
 export interface Named { id: string; name: string; short: string }
 export interface Target { id: string; url: string; key: string; voices: string[]; hears: boolean; speaks: boolean; embeds: boolean }
@@ -29,10 +30,7 @@ export interface Reason { code: 'model_not_loaded' | 'model_loading' | 'out_of_m
 const NOTHING_LOADED: Reason = { code: 'model_not_loaded', message: 'No model is loaded. Load one in Lomodo, then try again.' };
 /** Apps written for OpenAI send these names. Local models have their own voices. */
 const OPENAI_VOICES = ['alloy', 'ash', 'ballad', 'cedar', 'coral', 'echo', 'fable', 'marin', 'nova', 'onyx', 'sage', 'shimmer', 'verse'];
-/** From platform.claude.com/docs/en/api/errors. Any other 4xx is an invalid_request_error, and any other 5xx an api_error. */
-const ANTHROPIC_ERRORS: Record<number, string> = { 401: 'authentication_error', 403: 'permission_error', 404: 'not_found_error', 413: 'request_too_large' };
 const forAnthropic = (request: IncomingMessage) => Boolean(request.headers['anthropic-version']) || /^\/v1\/messages\b/.test(request.url ?? '');
-const LIMIT = 64 * 1024 * 1024;
 const localPage = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
 /**
@@ -123,6 +121,7 @@ export class Gateway {
       if (this.target.embeds && request.method === 'POST') {
         throw new ApiError(400, 'chat_not_supported', 'The loaded model only makes embeddings. Use /v1/embeddings, or load a chat model.', 'model');
       }
+      if (pathname === '/v1/chat/completions' && request.method === 'POST') return await this.#chat(request, response);
       if (pathname === '/v1/responses' && request.method === 'POST') return await this.#respond(request, response);
       if (pathname === '/v1/audio/speech' && request.method === 'POST') return await this.#speak(request, response);
       if (pathname === '/v1/audio/transcriptions' && request.method === 'POST') return await this.#transcribe(request, response);
@@ -146,6 +145,7 @@ export class Gateway {
   /** When the engine ends during a request, the connection breaks a moment before the reason is known. */
   async #cause(error: unknown): Promise<ApiError> {
     if (error instanceof ApiError) return error;
+    if (error instanceof Unsupported) return new ApiError(400, 'invalid_request', error.message);
     for (let i = 0; i < 20 && this.target; i++) await new Promise((resolve) => setTimeout(resolve, 25));
     return this.target ? new ApiError(502, 'engine_error', error instanceof Error ? error.message : String(error)) : this.#absent();
   }
@@ -351,12 +351,9 @@ export class Gateway {
   async #message(request: IncomingMessage, response: ServerResponse, pathname: string) {
     const body = await readJson(request);
     this.#check(body.model);
-    let asked: Item;
-    try { asked = toEngine(body); } catch (error) { throw error instanceof Unsupported ? new ApiError(400, 'invalid_request', error.message, 'messages') : error; }
-    const { url, key } = this.target!;
     const control = new AbortController();
     response.once('close', () => control.abort());
-    const answer = await fetch(url + pathname, { method: 'POST', signal: control.signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(asked) });
+    const answer = await this.#ask(pathname, toEngine(body), control.signal);
     if (!answer.ok) throw await refusal(answer, pathname);
     if (!answer.body || !answer.headers.get('content-type')?.includes('event-stream')) {
       const result = (await answer.json()) as Item;
@@ -379,6 +376,48 @@ export class Gateway {
       const { message } = await this.#cause(error);
       send({ type: 'error', error: { type: 'api_error', message } });
     }
+    response.end();
+  }
+
+  /** Sends a request to the engine. One with tools and a JSON schema takes two steps. */
+  async #ask(path: string, body: Item, signal: AbortSignal): Promise<Response> {
+    if (!this.target) throw this.#absent();
+    const { url, key } = this.target;
+    const send = (asked: Item) => fetch(url + path, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(asked) });
+    const steps = inTwoSteps(path, body);
+    if (!steps) return send(body);
+    const first = await send(steps.withTools);
+    if (!first.ok || !first.body) return first;
+    const kept: Uint8Array<ArrayBuffer>[] = [];
+    const decoder = new TextDecoder();
+    const reader = first.body.getReader();
+    let text = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      kept.push(value);
+      text += decoder.decode(value, { stream: true });
+      if (!callsTool(text)) { if (body.stream) text = text.slice(-200); continue; }
+      // A tool is called, so this is the answer. The rest goes on as it comes.
+      const all = new ReadableStream<Uint8Array>({
+        start: (to) => kept.forEach((chunk) => to.enqueue(chunk)),
+        pull: async (to) => { const next = await reader.read(); if (next.done) to.close(); else to.enqueue(next.value); },
+        cancel: (reason) => reader.cancel(reason),
+      });
+      return new Response(all, { status: first.status, headers: { 'Content-Type': first.headers.get('content-type') ?? 'application/json' } });
+    }
+    return send(steps.withSchema);
+  }
+
+  async #chat(request: IncomingMessage, response: ServerResponse) {
+    const body = await readJson(request);
+    this.#check(body.model);
+    const control = new AbortController();
+    response.once('close', () => control.abort());
+    const answer = await this.#ask('/v1/chat/completions', chatRequest(body), control.signal);
+    if (!answer.ok) throw await refusal(answer, '/v1/chat/completions');
+    response.writeHead(200, { 'Content-Type': answer.headers.get('content-type') ?? 'application/json', 'Cache-Control': 'no-cache' });
+    for await (const chunk of answer.body ?? []) response.write(chunk);
     response.end();
   }
 
@@ -418,61 +457,40 @@ export class Gateway {
     const all = [...before, ...input];
     const heard = withSound(all, this.target!.hears);
     const { previous_response_id: _, ...rest } = body;
-    // OpenAI's way to turn thinking off. The models here only know on and off.
-    const effort = (body.reasoning as { effort?: string } | null | undefined)?.effort;
-    if (effort) rest.chat_template_kwargs ??= { enable_thinking: !['none', 'minimal'].includes(effort) };
-    const { url, key } = this.target!;
+    const custom = customNames(body);
     const control = new AbortController();
     response.once('close', () => control.abort());
-    const answer = await fetch(`${url}/v1/responses`, {
-      method: 'POST', signal: control.signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ ...rest, input: heard ?? (previous ? all : body.input) }),
-    });
+    const answer = await this.#ask('/v1/responses', responsesRequest({ ...rest, input: heard ?? (previous ? all : body.input) }), control.signal);
     const finish = (result: ApiResponse) => {
       result.previous_response_id = previous ?? null;
       if (body.store !== false) this.log.addResponse(input, result);
     };
     if (!answer.ok) throw await refusal(answer, '/v1/responses');
     if (!answer.body || !answer.headers.get('content-type')?.includes('event-stream')) {
-      const result = await answer.json();
+      const result = customCalls((await answer.json()) as ApiResponse, custom);
       finish(result);
       return json(response, answer.status, result);
     }
     response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+    const events = new ResponseEvents(custom);
     const decoder = new StringDecoder('utf8');
     let pending = '';
     for await (const chunk of answer.body) {
       const lines = (pending + decoder.write(Buffer.from(chunk))).split('\n');
       pending = lines.pop()!;
-      response.write(lines.map((line) => {
-        if (!line.startsWith('data: {') || !line.includes('"response"')) return `${line}\n`;
-        const event = JSON.parse(line.slice(6));
-        if (!event.response) return `${line}\n`;
-        // Saved before the client hears of it, so it can continue at once.
-        if (['response.completed', 'response.incomplete'].includes(event.type)) finish(event.response);
-        else event.response.previous_response_id = previous ?? null;
-        return `data: ${JSON.stringify(event)}\n`;
-      }).join(''));
+      for (const line of lines) {
+        if (!line.startsWith('data: {')) continue;
+        for (const event of events.next(JSON.parse(line.slice(6)))) {
+          const result = event.response as ApiResponse | undefined;
+          // Saved before the client hears of it, so it can continue at once.
+          if (result && ['response.completed', 'response.incomplete'].includes(String(event.type))) finish(result);
+          else if (result) result.previous_response_id = previous ?? null;
+          response.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+        }
+      }
     }
-    response.end(pending + decoder.end());
+    response.end();
   }
-}
-
-/**
- * The engine refuses 'input_audio' in the Responses API, but reads any media sent as 'input_image' by its content.
- * This gives the same answers as sound in chat completions. Returns null when there is no sound.
- */
-function withSound(items: Item[], hears: boolean): Item[] | null {
-  let found = false;
-  const changed = items.map((item) => (!Array.isArray(item?.content) ? item : { ...item, content: item.content.map((part: Item | null) => {
-    if (part?.type !== 'input_audio') return part;
-    found = true;
-    if (!hears) throw new ApiError(400, 'audio_not_supported', 'The loaded model cannot hear. Load one that takes sound.', 'input');
-    const { data, format } = (part.input_audio ?? part) as { data?: unknown; format?: unknown };
-    if (typeof data !== 'string' || !data || !['wav', 'mp3'].includes(String(format))) throw new ApiError(400, 'invalid_audio', "Sound needs base64 'data', and 'format' wav or mp3.", 'input');
-    return { type: 'input_image', image_url: `data:audio/${format};base64,${data}` };
-  }) }));
-  return found ? changed : null;
 }
 
 /** Keeps the first numbers, and brings the length back to 1 so that texts can still be compared. */
@@ -480,51 +498,4 @@ function shorten(numbers: number[], count: number): number[] {
   const part = numbers.slice(0, count);
   const length = Math.hypot(...part) || 1;
   return part.map((n) => n / length);
-}
-
-function json(response: ServerResponse, status: number, body: unknown) {
-  response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
-}
-
-async function readAll(message: IncomingMessage): Promise<Buffer<ArrayBuffer>> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of message) {
-    if ((size += chunk.length) > LIMIT) throw new ApiError(413, 'too_large', 'The request is larger than 64 MB.');
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
-
-function parse(data: Buffer): Item {
-  try {
-    const body = JSON.parse(data.toString('utf8'));
-    if (body && typeof body === 'object' && !Array.isArray(body)) return body;
-  } catch { /* Same answer below. */ }
-  throw new ApiError(400, 'invalid_json', 'The request body is not a JSON object.');
-}
-
-const readJson = async (request: IncomingMessage) => parse(await readAll(request));
-const refusal = async (answer: Response, path: string) => refused(answer.status, await answer.text().catch(() => ''), path);
-
-/** Puts an error of the engine in the form that OpenAI clients read, with a code and what to do. */
-function refused(status: number, body: string, path: string): ApiError {
-  let error: { message?: unknown; type?: unknown; n_prompt_tokens?: unknown; n_ctx?: unknown } = {};
-  try { error = JSON.parse(body).error ?? {}; } catch { /* Not JSON. */ }
-  const said = String(error.message ?? '');
-  if (error.type === 'exceed_context_size_error') {
-    return new ApiError(400, 'context_length_exceeded', `The request has ${error.n_prompt_tokens} tokens, and the model reads at most ${error.n_ctx} now. Shorten it, or choose a longer context length in the settings of Lomodo.`,
-      path === '/v1/responses' ? 'input' : path.includes('audio') ? 'file' : 'messages');
-  }
-  if (/audio may be too long/i.test(said)) {
-    return new ApiError(400, 'audio_too_long', `This model takes at most ${LONGEST} seconds in this format. Send a 16-bit WAV file, which Lomodo splits by itself, or send shorter parts.`, 'file');
-  }
-  if (/failed to load image or audio/i.test(said)) {
-    return path.includes('audio') ? new ApiError(400, 'invalid_audio', 'This file could not be read as sound. Use WAV, MP3 or FLAC.', 'file')
-      : new ApiError(400, 'invalid_media', 'An image or sound in the request could not be read.', path === '/v1/responses' ? 'input' : 'messages');
-  }
-  if (/out of memory|failed to allocate|unable to allocate/i.test(said)) return new ApiError(503, 'out_of_memory', 'There was not enough memory for this request. Choose a smaller model or a shorter context length.');
-  if (status === 404) return new ApiError(404, 'not_found', `There is nothing at ${path}.`);
-  if (status === 501) return new ApiError(400, 'not_supported', said || 'The loaded model cannot do this.', 'model');
-  return new ApiError(status, status < 500 ? 'invalid_request' : 'engine_error', said || `The engine answered with status ${status}.`);
 }

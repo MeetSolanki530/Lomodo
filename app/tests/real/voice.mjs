@@ -28,7 +28,7 @@ async function speak(name, body) {
   const heard = (await (await fetch(`${api}/audio/transcriptions`, { method: 'POST', headers, body: form })).json()).text ?? '';
   const wanted = words(body.input);
   const got = words(heard);
-  writeFileSync(`../step0/results/voice-${name}.wav`, wav);
+  writeFileSync(`tests/real/results/voice-${name}.wav`, wav);
   result.voice[name] = {
     type: r.headers.get('content-type'), header: wav.toString('latin1', 0, 4), bytes: wav.length, audioSeconds: +((wav.length - 44) / wav.readUInt32LE(28)).toFixed(1), seconds,
     wordsHeard: `${wanted.filter((w) => got.includes(w)).length}/${wanted.length}`, heard,
@@ -56,5 +56,5 @@ try {
 }
 result.memoryAfter = Number(execFileSync('nvidia-smi', ['--query-gpu=memory.used', '--format=csv,noheader,nounits']).toString());
 console.log(JSON.stringify(result, null, 2));
-writeFileSync('../step0/results/voice.json', JSON.stringify(result, null, 2));
+writeFileSync('tests/real/results/voice.json', JSON.stringify(result, null, 2));
 if (result.failed) process.exit(1);

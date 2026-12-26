@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { build } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { modelList, pickModel } from '../../bridge/command.ts';
-import { shortName, tidy } from '../../bridge/names.ts';
+import { shortName, tidy } from '../../bridge/models/names.ts';
 import { takeSeat } from '../../bridge/single.ts';
 import { Store } from '../../bridge/store.ts';
 import { testEmbedder, testModel } from '../fixtures/gguf.ts';

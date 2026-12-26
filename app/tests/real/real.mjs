@@ -127,5 +127,5 @@ try {
   await browser.close();
 }
 console.log(JSON.stringify(result, null, 2));
-writeFileSync(`../step0/results/real-${part}.json`, JSON.stringify(result, null, 2));
+writeFileSync(`tests/real/results/real-${part}.json`, JSON.stringify(result, null, 2));
 if (result.failed) process.exit(1);

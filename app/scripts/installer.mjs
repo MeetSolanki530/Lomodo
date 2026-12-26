@@ -2,7 +2,7 @@
 // Needs Rust, the Visual C++ Build Tools and the official Node for Windows.
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { builds, RELEASE } from '../bridge/builds.ts';
+import { builds, RELEASE } from '../bridge/engine/builds.ts';
 import { copyFileSync, createReadStream, createWriteStream, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';

@@ -63,7 +63,7 @@ try {
     const r = await fetch(`${api}/audio/speech`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: id, input: 'What is the capital city of France?', voice: 'female', response_format: 'wav' }) });
     if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
     speech = Buffer.from(await r.arrayBuffer());
-    writeFileSync('../step0/results/speech.wav', speech);
+    writeFileSync('tests/real/results/speech.wav', speech);
     return { type: r.headers.get('content-type'), bytes: speech.length, audioSeconds: +((speech.length - 44) / speech.readUInt32LE(28)).toFixed(1) };
   });
   if (speech) {
@@ -90,4 +90,4 @@ try {
 }
 result.memoryAfter = gpu();
 console.log(JSON.stringify(result, null, 2));
-writeFileSync(`../step0/results/omni-${id.split('/').at(-1)}.json`, JSON.stringify(result, null, 2));
+writeFileSync(`tests/real/results/omni-${id.split('/').at(-1)}.json`, JSON.stringify(result, null, 2));

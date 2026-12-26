@@ -5,13 +5,13 @@ import { constants, cpus, freemem, setPriority, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
-import type { ApiAnswer, ApiRequest, Embeddings, Settings, Status } from '../src/lib/backend/types.ts';
-import { WORKING_ROOM, fitOf, memoryGb } from '../src/lib/format.ts';
-import type { Gateway, Reason } from './gateway.ts';
-import { LAST_TOKEN, RANK, type LocalModel } from './library.ts';
+import type { ApiRequest, Embeddings, Settings, Status } from '../../src/lib/backend/types.ts';
+import { WORKING_ROOM, fitOf, memoryGb } from '../../src/lib/format.ts';
+import type { Gateway, Reason } from '../api/gateway.ts';
+import { LAST_TOKEN, RANK, type LocalModel } from '../models/library.ts';
 import { SAMPLE } from './sample.ts';
-import { languageOf, spoken } from './spoken.ts';
-import { runs } from './supported.ts';
+import { languageOf, spoken } from '../api/spoken.ts';
+import { runs } from '../models/supported.ts';
 
 const run = promisify(execFile);
 /** Settings the engine only reads when it starts. */
@@ -59,7 +59,6 @@ export class Engine {
   }
 
   async start() {
-    await this.#clearLeftover();
     const engine = await run(this.#command[0]!, [...this.#command.slice(1), '--version'], { env: this.#env(), windowsHide: true }).then(
       ({ stdout, stderr }) => {
         const found = /version: (\S+) \(build (\d+)/.exec(stdout + stderr);
@@ -157,7 +156,7 @@ export class Engine {
     const args = ['-m', model.file, ...(model.visionFile ? ['--mmproj', model.visionFile] : []), '--alias', model.short,
       '--host', '127.0.0.1', '--port', new URL(inner.url).port,
       '--cors-origins', 'localhost', ...(settings.idleMinutes ? ['--sleep-idle-seconds', String(settings.idleMinutes * 60)] : [])];
-    // Measured on a 4 GB card (step0/results/options.json): 70% faster than the engine's own 1 GB margin.
+    // Measured on a 4 GB card (tests/real/options.mjs): 70% faster than the engine's own 1 GB margin.
     args.push('--fit-target', '256');
     if (model.embeds) {
       const longest = Math.min(model.contextMax || LONGEST_TEXT, settings.context, LONGEST_TEXT);
@@ -310,27 +309,19 @@ export class Engine {
   }
 
   /** The same request another app would send. */
-  async tryApi({ method, path, body }: ApiRequest): Promise<ApiAnswer> {
+  async tryApi({ method, path, body }: ApiRequest, signal = AbortSignal.timeout(180_000)): Promise<Response> {
     if (!/^\/v1\/[\w/.%-]+$/.test(path)) throw new Error('This is not an address of the API.');
     const headers: Record<string, string> = { Authorization: `Bearer ${this.settings().key}` };
+    const parsed = () => { try { return JSON.parse(body ?? '{}'); } catch { throw new Error('The request is not valid JSON.'); } };
+    if (path === '/v1/realtime') return talk(this.address().replace('http', 'ws') + path, headers, parsed().events, signal);
     let send: string | FormData | undefined = body;
     if (path === '/v1/audio/transcriptions') {
       send = new FormData();
-      let fields: object;
-      try { fields = JSON.parse(body ?? '{}'); } catch { throw new Error('The request is not valid JSON.'); }
-      for (const [name, value] of Object.entries(fields)) send.append(name, String(value));
+      for (const [name, value] of Object.entries(parsed())) send.append(name, String(value));
       send.append('file', new Blob([SAMPLE], { type: 'audio/wav' }), 'speech.wav');
     } else if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const began = performance.now();
-    const response = await fetch(this.address() + path, { method, headers, body: send, signal: AbortSignal.timeout(180_000) })
-      .catch((error: Error) => { throw new Error(error.name === 'TimeoutError' ? 'There was no answer within 3 minutes.' : 'The API did not answer. Another program may be using its port.'); });
-    const type = response.headers.get('content-type') ?? '';
-    const data = Buffer.from(await response.arrayBuffer());
-    const answer = { status: response.status, ms: Math.round(performance.now() - began) };
-    if (type.startsWith('audio/')) return { ...answer, text: '', sound: `data:${type};base64,${data.toString('base64')}` };
-    let text = data.toString('utf8');
-    try { text = JSON.stringify(JSON.parse(text), null, 2); } catch { /* Plain text, or a stream of events. */ }
-    return { ...answer, text };
+    return fetch(this.address() + path, { method, headers, body: send, signal })
+      .catch((error: Error) => { throw signal.aborted ? error : new Error('The API did not answer. Another program may be using its port.'); });
   }
 
   #env() {
@@ -342,8 +333,8 @@ export class Engine {
     this.changed();
   }
 
-  /** Ends an engine that a crashed session left running. */
-  async #clearLeftover() {
+  /** Ends an engine that a crashed session left running. Before the first load, or it would end that one. */
+  async clearLeftover() {
     if (!existsSync(this.#pidFile)) return;
     const pid = Number(readFileSync(this.#pidFile, 'utf8'));
     rmSync(this.#pidFile, { force: true });
@@ -351,6 +342,29 @@ export class Engine {
     if (!pid || !stdout.toLowerCase().includes('llama-server.exe')) return;
     try { process.kill(pid); } catch { /* It closed by itself in the meantime. */ }
   }
+}
+
+/** One turn over the WebSocket of live voice, as a stream of the events that come back. */
+function talk(url: string, headers: Record<string, string>, events: unknown, signal: AbortSignal): Response {
+  if (!Array.isArray(events)) throw new Error("Live voice needs a list of 'events' to send.");
+  const socket = new WebSocket(url, { headers } as never);
+  const body = new ReadableStream<Uint8Array>({
+    start(stream) {
+      let open = true;
+      const end = () => { if (!open) return; open = false; stream.close(); socket.close(); };
+      const put = (data: string) => { if (open) stream.enqueue(Buffer.from(`data: ${data}\n\n`)); };
+      signal.addEventListener('abort', end, { once: true });
+      socket.onopen = () => {
+        // The reader sees SAMPLE in place of a long recording. The sound begins after the 44 bytes of the WAV header.
+        for (const event of events) socket.send(JSON.stringify(event).replace('"audio":"SAMPLE"', () => `"audio":"${SAMPLE.toString('base64', 44)}"`));
+      };
+      socket.onmessage = ({ data }) => { put(String(data)); if (['response.done', 'error'].includes(JSON.parse(String(data)).type)) end(); };
+      socket.onerror = () => { put('{"type":"error","error":{"message":"The connection was refused or lost."}}'); end(); };
+      socket.onclose = end;
+    },
+    cancel() { socket.close(); },
+  });
+  return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
 }
 
 async function freePort(): Promise<number> {

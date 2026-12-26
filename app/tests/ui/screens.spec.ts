@@ -5,7 +5,8 @@ const button = (page: Page, name: string | RegExp) => page.getByRole('button', {
 const open = (page: Page, screen: string) => page.getByRole('navigation').getByRole('button', { name: screen, exact: true }).click();
 async function load(page: Page) {
   await button(page, 'Load Alpha 1B').click();
-  await expect(page.getByRole('heading', { name: 'Alpha 1B is ready' })).toBeVisible();
+  // The first start of the service takes a while on a busy PC.
+  await expect(page.getByRole('heading', { name: 'Alpha 1B is ready' })).toBeVisible({ timeout: 15_000 });
 }
 async function ask(page: Page, text: string) {
   await page.getByLabel('Message').fill(text);
@@ -139,7 +140,8 @@ test.describe('with a model that hears and speaks', () => {
 test('load, switch off and delete a model', async ({ page }) => {
   await open(page, 'Downloads');
   await button(page, 'Load: Alpha 1B').click();
-  await expect(page.getByRole('heading', { name: 'Alpha 1B is ready' })).toBeVisible();
+  // The first start of the service takes a while on a busy PC.
+  await expect(page.getByRole('heading', { name: 'Alpha 1B is ready' })).toBeVisible({ timeout: 15_000 });
   await open(page, 'Downloads');
   await expect(page.getByText('In use', { exact: true })).toBeVisible();
   await page.locator('[popovertarget]').click();
@@ -220,16 +222,48 @@ test('API: real address, new key, and a test request', async ({ page }) => {
   const status = page.getByRole('status').last();
   // The first call is open from the start.
   await button(page, /Chat completions$/).click();
-  for (const [name, answer] of [[/Chat completions$/, 'Chat completions reply'], [/Responses$/, 'Responses: Say hello'], [/Get a response$/, 'resp_1'], [/ Messages$/, 'enable_thinking'], [/Count tokens$/, '"input_tokens": 12'], [/Model list$/, '"model"'], [/Get a model$/, 'display_name']] as const) {
+  for (const [name, answer] of [[/Chat completions$/, 'Chat completions reply'], [/Responses$/, 'Responses: Why is the sky blue?'], [/Get a response$/, 'resp_1'], [/ Messages$/, 'enable_thinking'], [/Count tokens$/, '"input_tokens": 12'], [/Model list$/, '"model"'], [/Get a model$/, 'display_name']] as const) {
     await button(page, name).click();
     await button(page, 'Send').click();
     await expect(status).toContainText(answer);
-    await expect(status).toContainText(/Answer 200, \d/);
+    await expect(status).toContainText(/Answer\s+200, \d/);
     await page.screenshot({ path: `shots/api-${String(name).replace(/\W/g, '')}.png` });
   }
-  // The reader's own request, and what goes wrong with it.
+  // Each kind of request, and an answer that comes word by word.
   await button(page, / Messages$/).click();
-  await page.getByLabel('Request', { exact: true }).fill('{"model": "gpt-9", "messages": []}');
+  const request = page.getByLabel('Request', { exact: true });
+  await page.getByLabel('Test', { exact: true }).selectOption('JSON by schema');
+  await expect(request).toHaveValue(/output_config/);
+  await page.getByLabel('Test', { exact: true }).selectOption('Picture');
+  await expect(request).toHaveValue(/image\/png/);
+  await page.getByLabel('Think first').check();
+  await expect(request).toHaveValue(/budget_tokens/);
+  await page.getByLabel('Stream').check();
+  await page.getByLabel('Test', { exact: true }).selectOption('Tool call');
+  await button(page, 'Send').click();
+  await expect(status).toContainText('weather({})');
+  await page.getByLabel('Test', { exact: true }).selectOption('Plain text');
+  await expect(request).toHaveValue(/budget_tokens/);
+  await request.fill((await request.inputValue()).replace('Why is', 'In a long answer: why is'));
+  await expect(page.getByLabel('Stream')).toBeChecked();
+  await button(page, 'Send').click();
+  await expect(status).toContainText('Test reply word word');
+  await expect(status).toContainText('first words after');
+  await expect(button(page, 'Stop')).toBeVisible();
+  await page.screenshot({ path: 'shots/api-live.png' });
+  await button(page, 'Stop').click();
+  await expect(button(page, 'Send')).toBeEnabled();
+  await expect(status).toContainText('Test reply word word');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  // An answer that is still coming does not follow to another call.
+  await button(page, 'Send').click();
+  await expect(status).toContainText('Test reply word word');
+  await button(page, /Count tokens$/).click();
+  await page.waitForTimeout(300);
+  await expect(page.locator('.result')).toBeEmpty();
+  await button(page, / Messages$/).click();
+  // The reader's own request, and what goes wrong with it.
+  await request.fill('{"model": "gpt-9", "messages": []}');
   await button(page, 'Send').click();
   await expect(status).toContainText('not_found_error');
   await page.getByRole('radio', { name: 'JavaScript' }).check();

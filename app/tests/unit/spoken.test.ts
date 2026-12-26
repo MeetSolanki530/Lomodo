@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { languageOf, spoken } from '../../bridge/spoken.ts';
+import { languageOf, spoken } from '../../bridge/api/spoken.ts';
 
 it.each([
   ['The train leaves at 7:45 and costs 23 dollars.', 'The train leaves at seven forty-five and costs twenty-three dollars.'],

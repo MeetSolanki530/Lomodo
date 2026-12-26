@@ -1,4 +1,4 @@
-import type { Repo } from '../src/lib/backend/types.ts';
+import type { Repo } from '../../src/lib/backend/types.ts';
 import supported from './supported.json' with { type: 'json' };
 
 /** The engine these lists belong to. A test compares it with the one in builds.ts. */

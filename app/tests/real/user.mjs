@@ -101,5 +101,5 @@ try {
 }
 Object.assign(result, { passed: `${steps.filter((s) => s.passed).length}/${steps.length}`, steps });
 console.log(JSON.stringify(result, null, 1));
-writeFileSync('../step0/results/user.json', JSON.stringify(result, null, 2));
+writeFileSync('tests/real/results/user.json', JSON.stringify(result, null, 2));
 if (result.failed || steps.some((s) => !s.passed)) process.exit(1);

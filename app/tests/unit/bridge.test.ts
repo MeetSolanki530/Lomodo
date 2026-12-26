@@ -6,15 +6,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OpenAI from 'openai';
-import { Engine, explain } from '../../bridge/engine.ts';
-import { Gateway } from '../../bridge/gateway.ts';
-import { parseGguf } from '../../bridge/gguf.ts';
-import { Library, quantOf } from '../../bridge/library.ts';
+import { Engine, explain } from '../../bridge/engine/engine.ts';
+import { Gateway } from '../../bridge/api/gateway.ts';
+import { parseGguf } from '../../bridge/models/gguf.ts';
+import { Library, quantOf } from '../../bridge/models/library.ts';
 import { createService, folders, isOwnPage } from '../../bridge/service.ts';
+import { Setup } from '../../bridge/engine/setup.ts';
 import { Store, createKey } from '../../bridge/store.ts';
 import { wavBytes } from '../../src/lib/wav.ts';
-import { listedFor } from '../../bridge/supported.ts';
-import { RELEASE } from '../../bridge/builds.ts';
+import { listedFor } from '../../bridge/models/supported.ts';
+import { RELEASE } from '../../bridge/engine/builds.ts';
 import { makeGguf, testEars, testEmbedder, testHelper, testModel } from '../fixtures/gguf.ts';
 import { startHub } from '../fixtures/hub.ts';
 
@@ -222,7 +223,7 @@ const setup = (port: number) => {
 };
 
 describe('Service', () => {
-  it('loads a model only after the start is finished, which stops engines left from before', async () => {
+  it('loads a model only after engines from before are stopped', async () => {
     setup(18439);
     vi.stubEnv('APP_HOME', home);
     const { data, models } = folders(home);
@@ -230,17 +231,21 @@ describe('Service', () => {
     const store = new Store(join(data, 'app.db'), { folder: models });
     store.saveSettings({ ...store.settings(), port: 18439 });
     store.close();
-    const loading: string[] = [];
-    const service = createService({ onStatus: ({ state, engine }) => { if (state === 'loading') loading.push(engine); } });
+    const steps: string[] = [];
+    // Finding the right engine asks the graphics driver, which takes a moment.
+    const slow = vi.spyOn(Setup.prototype, 'start').mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    const clean = vi.spyOn(Engine.prototype, 'clearLeftover').mockImplementation(async () => void steps.push('clean'));
+    closers.push(() => { slow.mockRestore(); clean.mockRestore(); });
+    const service = createService({ onStatus: ({ state }) => { if (state === 'loading') steps.push('load'); } });
     closers.push(() => service.close());
     await service.load(service.models()[0]!.id);
     expect(service.status().state).toBe('running');
-    expect(loading[0]).toBe('llama.cpp 9.9.9 (b999)');
+    expect([...new Set(steps)]).toEqual(['clean', 'load']);
   });
 });
 
 /** The model that other apps see. */
-const loaded = async (engine: Engine) => JSON.parse((await engine.tryApi({ method: 'GET', path: '/v1/models' })).text).data[0].id;
+const loaded = async (engine: Engine) => (await (await engine.tryApi({ method: 'GET', path: '/v1/models' })).json()).data[0].id;
 
 describe('Engine', () => {
 
@@ -251,7 +256,7 @@ describe('Engine', () => {
     await engine.load(model('good'));
     expect(engine.status).toMatchObject({ state: 'running', modelId: 'good' });
     expect(engine.status.ramUsed).toBeGreaterThan(0);
-    expect((await engine.tryApi({ method: 'POST', path: '/v1/responses', body: '{"input":"x"}' })).text).toContain('Responses:');
+    expect(await (await engine.tryApi({ method: 'POST', path: '/v1/responses', body: '{"input":"x"}' })).text()).toContain('Responses:');
     change({ key: 'sk-new' });
     engine.settingsChanged();
     expect(engine.status).toMatchObject({ state: 'running', stale: false });
@@ -297,7 +302,7 @@ describe('Engine', () => {
     const { engine, model } = setup(18461);
     const started = async (more: object) => { await engine.load({ ...model('e'), embeds: true, ...more }); return (await engine.embed(['args'])).vectors.length; };
     expect(await started({ pooling: 1, contextMax: 2048 })).toBe(1);
-    expect(JSON.parse((await engine.tryApi({ method: 'POST', path: '/v1/embeddings', body: '{"input":"x"}' })).text).data[0].embedding).toHaveLength(26);
+    expect((await (await engine.tryApi({ method: 'POST', path: '/v1/embeddings', body: '{"input":"x"}' })).json()).data[0].embedding).toHaveLength(26);
     await expect(engine.embed(['x'.repeat(2049)])).rejects.toThrow('One text has 2049 tokens, and this model reads at most 2048.');
     // Never longer than the context length in the settings, which is 4096 here.
     expect(await started({ pooling: 3, contextMax: 32768 })).toBe(1);
@@ -417,6 +422,26 @@ describe('Gateway', () => {
     expect((await call('/v1/responses', undefined, { method: 'POST', body: '{nope' })).status).toBe(400);
   });
 
+  it('does not think when told so, not even with a JSON schema', async () => {
+    const { call, respond } = await start(18464);
+    const response_format = { type: 'json_schema', json_schema: { name: 'a', schema: {} } };
+    const thought = async (body: object) => (await (await call('/v1/chat/completions', { messages: [{ role: 'user', content: 'x' }], response_format, ...body })).json()).choices[0].message.reasoning_content;
+    expect([await thought({}), await thought({ chat_template_kwargs: { enable_thinking: false } }), await thought({ reasoning_effort: 'none' })]).toEqual(['Hm', undefined, undefined]);
+    const { body } = await respond({ input: 'x', reasoning: { effort: 'none' }, text: { format: { type: 'json_schema' } } });
+    expect(body.output.map((o: { type: string }) => o.type)).toEqual(['message']);
+  });
+
+  it('takes tools together with a JSON schema, whole and streamed', async () => {
+    const { call } = await start(18465);
+    const ask = async (content: string, stream: boolean) => (await call('/v1/chat/completions', { stream, messages: [{ role: 'user', content }], tools: [{ type: 'function', function: { name: 'look' } }], response_format: { type: 'json_schema', json_schema: { schema: {} } } })).text();
+    for (const stream of [false, true]) {
+      expect(await ask('use a tool', stream)).toMatch(/"look".*(tool_calls|DONE)/s);
+      const plain = await ask('answer', stream);
+      expect(plain).toContain('{\\"a\\":1}');
+      expect(plain).not.toContain('Without a schema');
+    }
+  });
+
   it('works with the official OpenAI client', async () => {
     await start(18445);
     const client = new OpenAI({ baseURL: 'http://127.0.0.1:18445/v1', apiKey: 'sk-test', maxRetries: 0 });
@@ -445,10 +470,11 @@ describe('Gateway', () => {
     expect(decodeURIComponent(own.headers.get('x-test')!)).toBe('male:Hi');
     const numbers = await engine.speak('It costs 23 dollars.', AbortSignal.timeout(5000));
     expect(decodeURIComponent(numbers.headers.get('x-test')!)).toBe('male:It costs twenty-three dollars.');
-    expect(await engine.tryApi({ method: 'POST', path: '/v1/audio/speech', body: '{"input":"Hi"}' })).toMatchObject({ status: 200, sound: expect.stringMatching(/^data:audio\/wav;base64,UklGR/) });
-    expect((await engine.tryApi({ method: 'POST', path: '/v1/audio/transcriptions', body: '{"response_format":"text"}' })).text).toBe('Hello from my own PC.');
+    expect((await engine.tryApi({ method: 'POST', path: '/v1/audio/speech', body: '{"input":"Hi"}' })).headers.get('content-type')).toBe('audio/wav');
+    expect(await (await engine.tryApi({ method: 'POST', path: '/v1/audio/transcriptions', body: '{"response_format":"text"}' })).text()).toBe('Hello from my own PC.');
     // An error is an answer too. Only the API can be called.
-    expect(await engine.tryApi({ method: 'POST', path: '/v1/chat/completions', body: '{oops' })).toMatchObject({ status: 400, text: expect.stringContaining('invalid_json') });
+    const refusal = await engine.tryApi({ method: 'POST', path: '/v1/chat/completions', body: '{oops' });
+    expect([refusal.status, await refusal.text()]).toEqual([400, expect.stringContaining('invalid_json')]);
     await expect(engine.tryApi({ method: 'GET', path: '@example.com/v1/models' })).rejects.toThrow('not an address');
     Object.assign(engine.gateway.target!, { speaks: false, hears: false });
     for (const [path, code] of [['speech', 'speech_not_supported'], ['transcriptions', 'audio_not_supported']]) {
@@ -463,11 +489,11 @@ describe('Gateway', () => {
     const messages = [{ role: 'user', content: 'Hi' }];
     const answer = await post({ messages });
     expect(answer.headers.get('request-id')).toMatch(/^req_\w+$/);
-    expect(await answer.json()).toMatchObject({ id: 'msg_1', type: 'message', role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: '{"how":{"enable_thinking":false},"last":"Hi"}' }] });
+    expect(await answer.json()).toMatchObject({ id: 'msg_1', type: 'message', role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: '{"how":{"enable_thinking":false},"extra":{"thinking_budget_tokens":0},"last":"Hi"}' }] });
     expect(await (await post({ messages }, '/count_tokens')).json()).toEqual({ input_tokens: 12 });
     const streamed = async (body: object) => (await (await post({ messages, stream: true, ...body })).text()).split('\n\n').filter(Boolean).map((e) => { if (!e.includes('data: ')) throw new Error(e); const data = JSON.parse(e.split('\ndata: ')[1]!); expect(e.startsWith(`event: ${data.type}\n`)).toBe(true); return data; });
     const events = await streamed({ tools: [{ name: 'weather', input_schema: {} }] });
-    expect(events.map((e) => e.delta?.type ?? e.type)).toEqual(['message_start', 'content_block_start', 'thinking_delta', 'signature_delta', 'content_block_stop', 'content_block_start', 'input_json_delta', 'content_block_stop', undefined, 'message_stop'].map((t) => t ?? 'message_delta'));
+    expect(events.map((e) => e.delta?.type ?? e.type)).toEqual(['message_start', 'content_block_start', 'thinking_delta', 'signature_delta', 'content_block_stop', 'content_block_start', 'input_json_delta', 'input_json_delta', 'content_block_stop', undefined, 'message_stop'].map((t) => t ?? 'message_delta'));
     expect(events[5].content_block).toEqual({ type: 'tool_use', id: 'x1', name: 'weather', input: {} });
     expect((await streamed({ messages: [{ role: 'user', content: 'break' }] })).at(-1)).toMatchObject({ type: 'error', error: { type: 'api_error' } });
     for (const [body, status, type, code] of [[{ messages, model: 'gpt' }, 404, 'not_found_error', 'model_not_found'], [{}, 400, 'invalid_request_error', 'invalid_request'], [{ messages: [{ role: 'user', content: 'x'.repeat(9) }], model: 'spare' }, 400, 'invalid_request_error', 'model_not_loaded']] as const) {

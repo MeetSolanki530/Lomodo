@@ -63,12 +63,14 @@ createServer(async (request, response) => {
     });
     return response.setHeader('Content-Type', 'application/json').end(JSON.stringify({ object: 'list', model: option('--alias'), usage: { prompt_tokens: texts.length, total_tokens: texts.length }, data }));
   }
-  const { messages, input, stream, chat_template_kwargs: how = {} } = JSON.parse(body);
+  const { messages, input, stream, chat_template_kwargs: how = {}, response_format: format, text: shape, thinking_budget_tokens: room } = JSON.parse(body);
+  // Like the real one: with a schema the model thinks although it is off, unless there is no room for it.
+  const thinksAnyway = Boolean(format ?? shape?.format) && room !== 0;
   if (request.url === '/v1/responses') {
     if (JSON.stringify(input).includes('"input_audio"')) return response.writeHead(400, { 'Content-Type': 'application/json' }).end(`{"error":{"message":"'type' must be one of 'input_text', 'input_image', or 'input_file'"}}`);
     const id = `resp_${++count}`;
     const text = `Responses: ${typeof input === 'string' ? input : JSON.stringify(input)}`;
-    const result = { id, object: 'response', output: [...(how.enable_thinking === false ? [] : [{ type: 'reasoning', content: [{ text: 'hidden' }] }]), { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }] };
+    const result = { id, object: 'response', output: [...(how.enable_thinking === false && !thinksAnyway ? [] : [{ type: 'reasoning', content: [{ text: 'hidden' }] }]), { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }] };
     if (!stream) return response.setHeader('Content-Type', 'application/json').end(JSON.stringify(result));
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
     const bytes = Buffer.from(['response.created', 'response.completed'].map((type) => `event: ${type}\ndata: ${JSON.stringify({ type, response: result })}\n\n`).join(''));
@@ -92,7 +94,9 @@ createServer(async (request, response) => {
     event({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Hm' } });
     // Like the real one: the second block starts before the first has ended.
     event({ type: 'content_block_start', index: 1, content_block: tools ? { type: 'tool_use', id: 'x1', name: 'weather' } : { type: 'text', text: '' } });
-    event({ type: 'content_block_delta', index: 1, delta: tools ? { type: 'input_json_delta', partial_json: '{}' } : { type: 'text_delta', text: 'Test reply' } });
+    if (tools) for (const part of ['{', '}']) { event({ type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: part } }); await wait(50); }
+    else event({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Test reply' } });
+    for (let i = 0; said.includes('long') && i < 200 && !response.destroyed; i++) { event({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: ' word' } }); await wait(20); }
     if (said.includes('break')) { await wait(50); return response.destroy(); }
     event({ type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: '' } });
     event({ type: 'content_block_stop', index: 0 });
@@ -103,7 +107,18 @@ createServer(async (request, response) => {
   }
   const size = messages.reduce((n, m) => n + (typeof m.content === 'string' ? m.content : m.content.map((c) => c.text ?? '').join('')).length, 0);
   if (size > 20_000) return response.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { code: 400, type: 'exceed_context_size_error', message: 'too many tokens', n_prompt_tokens: size / 4, n_ctx: 5000 } }));
-  if (!stream) return response.end(JSON.stringify({ choices: [{ message: { content: 'Chat completions reply' } }] }));
+  const { tools: given, tool_choice: choice } = JSON.parse(body);
+  if (given?.length || choice === 'none') {
+    const free = choice !== 'none';
+    // Like the real one.
+    if (free && format) return response.writeHead(400, { 'Content-Type': 'application/json' }).end('{"error":{"message":"Cannot use response_format or json_schema with tools."}}');
+    const message = free && JSON.stringify(messages).includes('use a tool') ? { tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'look', arguments: '{}' } }] } : { content: format ? '{"a":1}' : 'Without a schema' };
+    if (!stream) return response.end(JSON.stringify({ choices: [{ message, finish_reason: message.content ? 'stop' : 'tool_calls' }] }));
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    for (const delta of [{ role: 'assistant' }, message, {}]) { response.write(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`); await wait(5); }
+    return response.end('data: [DONE]\n\n');
+  }
+  if (!stream) return response.end(JSON.stringify({ choices: [{ message: { content: 'Chat completions reply', ...(thinksAnyway ? { reasoning_content: 'Hm' } : {}) } }] }));
   const asked = JSON.stringify(messages.at(-1).content);
   response.writeHead(200, { 'Content-Type': 'text/event-stream' });
   const say = (delta, more = {}) => response.write(`data: ${JSON.stringify({ choices: [{ delta }], ...more })}\n\n`);

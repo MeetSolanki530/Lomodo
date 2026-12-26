@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import type { ApiResponse, Item, ResponseLog } from './gateway.ts';
-import type { NameBook } from './names.ts';
+import type { ApiResponse, Item, ResponseLog } from './api/gateway.ts';
+import type { NameBook } from './models/names.ts';
 import type { Chat, ChatSummary, Message, Settings } from '../src/lib/backend/types.ts';
 
 export const createKey = () => `sk-${randomBytes(24).toString('hex')}`;
