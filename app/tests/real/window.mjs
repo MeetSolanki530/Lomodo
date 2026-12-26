@@ -36,6 +36,8 @@ try {
   await load.waitFor();
   check('openSeconds', (Date.now() - began) / 1000);
   check('address', page.url());
+  check('maximised', execFileSync('powershell', ['-NoProfile', '-Command',
+    `Add-Type -Name W -Namespace U -MemberDefinition '[DllImport("user32.dll")] public static extern bool IsZoomed(System.IntPtr h);'; [U.W]::IsZoomed((Get-Process -Id ${app.pid}).MainWindowHandle)`], { encoding: 'utf8' }).trim() === 'True');
   check('idle', ours());
   began = Date.now();
   await load.click();
@@ -52,7 +54,7 @@ try {
   check('maths', { text: (await maths.locator('> .body').innerText()).slice(0, 400), formulas: await maths.locator('math').count(), raw: /\\frac|\\\(|\\\[|\$\$/.test(await maths.locator('> .body').innerText()) });
   await page.screenshot({ path: 'shots/window-maths.png' });
   const settings = await page.evaluate(() => fetch('/app/call/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '[]' }).then((r) => r.json()));
-  const api = await fetch(`http://127.0.0.1:${settings.result.port}/v1/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${settings.result.key}` }, body: JSON.stringify({ model: 'any', messages: [{ role: 'user', content: 'Reply with the word ready.' }] }) });
+  const api = await fetch(`http://127.0.0.1:${settings.result.port}/v1/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${settings.result.key}` }, body: JSON.stringify({ messages: [{ role: 'user', content: 'Reply with the word ready.' }] }) });
   check('api', [api.status, (await api.json()).choices?.[0]?.message?.content]);
   await page.getByRole('button', { name: 'Read aloud' }).last().click();
   await page.getByRole('button', { name: 'Stop reading' }).waitFor({ timeout: 10_000 });
