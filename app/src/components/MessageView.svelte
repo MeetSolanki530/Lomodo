@@ -40,7 +40,7 @@
       <div class="after">
         {#if message.text && !live}<button class="plain icon" aria-label={copied ? text.copied : text.copy} title={copied ? text.copied : text.copy} onclick={copy}><Icon name={copied ? 'check' : 'copy'} /></button>{/if}
         {#if canSpeak && message.text && !live}<button class="plain icon" aria-label={speaking ? text.silence : text.speak} title={speaking ? text.silence : text.speak} aria-pressed={speaking} onclick={onspeak}><Icon name={speaking ? 'square' : 'speaker'} /></button>{/if}
-        {#if last && !live}<button class="plain" onclick={onretry}>{text.retry}</button>{/if}
+        {#if last && !live}<button class="plain icon" aria-label={text.retry} title={text.retry} onclick={onretry}><Icon name="retry" /></button>{/if}
         {#if message.end === 'stopped'}<span>{text.stopped}</span>{/if}
         {#if message.stats}<span class="speed">{text.speed(message.stats.perSecond.toFixed(1))}</span><span class="count">{text.tokens(message.stats.tokens)}</span>{/if}
       </div>

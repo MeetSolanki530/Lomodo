@@ -2,6 +2,7 @@
   import ChatList from '../components/ChatList.svelte';
   import Composer from '../components/Composer.svelte';
   import MessageView from '../components/MessageView.svelte';
+  import ModelChoice from '../components/ModelChoice.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import Usage from '../components/Usage.svelte';
   import { strings } from '../lib/strings.ts';
@@ -52,7 +53,7 @@
           <p class="muted">{text.private}</p>
         {:else if chatty.length}
           <h1>{text.idle}</h1>
-          <div class="choices">{#each chatty as model (model.id)}<button class="primary" onclick={() => app.load(model.id)}>{text.load(model.name)}</button>{/each}</div>
+          <ModelChoice models={chatty} label={text.load} hint={text.pick} onpick={(id) => app.load(id)} />
         {:else}
           <h1>{text.none}</h1>
           <button class="primary" onclick={() => (app.screen = 'models')}>{text.find}</button>
@@ -70,6 +71,5 @@
   .view { flex: 1; }
   .column { max-width: 740px; margin: 0 auto; padding: 26px 24px; }
   .empty { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 12px; }
-  .choices { display: flex; flex-wrap: wrap; gap: 8px; }
   .bottom { width: 100%; max-width: 740px; margin: 0 auto; padding: 0 24px 18px; }
 </style>

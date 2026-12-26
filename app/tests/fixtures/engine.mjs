@@ -76,6 +76,31 @@ createServer(async (request, response) => {
     for (let at = 0; at < bytes.length; at += 50) { response.write(bytes.subarray(at, at + 50)); await wait(1); }
     return response.end();
   }
+  if (request.url.startsWith('/v1/messages')) {
+    if (request.url.endsWith('count_tokens')) return response.setHeader('Content-Type', 'application/json').end('{"input_tokens":12}');
+    const { extra_params: extra, tools } = JSON.parse(body);
+    const last = messages.at(-1);
+    const usage = { cache_read_input_tokens: 0, input_tokens: 12, output_tokens: 3 };
+    const start = { id: 'chatcmpl-1', type: 'message', role: 'assistant', model: option('--alias'), stop_sequence: null };
+    // Repeats what the app wrote, and says what it was asked, like the real one.
+    const said = last.role === 'assistant' ? `${last.content}and on` : JSON.stringify({ how, extra, last: last.content });
+    if (!stream) return response.setHeader('Content-Type', 'application/json').end(JSON.stringify({ ...start, content: [{ type: 'text', text: said }], stop_reason: 'end_turn', stop_sequence: said.includes('stop here') ? 'stop' : null, usage }));
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const event = (data) => response.write(`event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`);
+    event({ type: 'message_start', message: { ...start, content: [], stop_reason: null, usage } });
+    event({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } });
+    event({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Hm' } });
+    // Like the real one: the second block starts before the first has ended.
+    event({ type: 'content_block_start', index: 1, content_block: tools ? { type: 'tool_use', id: 'x1', name: 'weather' } : { type: 'text', text: '' } });
+    event({ type: 'content_block_delta', index: 1, delta: tools ? { type: 'input_json_delta', partial_json: '{}' } : { type: 'text_delta', text: 'Test reply' } });
+    if (said.includes('break')) { await wait(50); return response.destroy(); }
+    event({ type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: '' } });
+    event({ type: 'content_block_stop', index: 0 });
+    event({ type: 'content_block_stop', index: 1 });
+    event({ type: 'message_delta', delta: { stop_reason: tools ? 'tool_use' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 3 } });
+    event({ type: 'message_stop' });
+    return response.end();
+  }
   const size = messages.reduce((n, m) => n + (typeof m.content === 'string' ? m.content : m.content.map((c) => c.text ?? '').join('')).length, 0);
   if (size > 20_000) return response.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { code: 400, type: 'exceed_context_size_error', message: 'too many tokens', n_prompt_tokens: size / 4, n_ctx: 5000 } }));
   if (!stream) return response.end(JSON.stringify({ choices: [{ message: { content: 'Chat completions reply' } }] }));

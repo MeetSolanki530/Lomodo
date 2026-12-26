@@ -49,7 +49,7 @@ check('still runs after that', (await embed('hello')).data.length === 1);
 const t = Date.now();
 const many = await Promise.all(Array.from({ length: 4 }, (_, k) => embed(Array.from({ length: 100 }, (_, i) => `Note ${k}-${i}: ${texts[i % texts.length]}`))));
 check('400 texts from four callers', many.every((m) => m.data.length === 100 && m.data.every((d, i) => d.index === i)), `${Date.now() - t} ms`);
-console.log('test request:', await call('tryApi', 'embeddings'));
+console.log('test request:', (await call('tryApi', { method: 'POST', path: '/v1/embeddings', body: '{"input":"hello"}' })).status);
 
 const browser = await chromium.launch({ channel: 'msedge' });
 const page = await browser.newPage();

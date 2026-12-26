@@ -142,8 +142,21 @@ export interface Settings {
   tray: boolean;
 }
 
-/** The parts of the OpenAI API that other apps can use. */
-export type Endpoint = 'chat' | 'responses' | 'models' | 'speech' | 'transcription' | 'embeddings';
+/** A request to the public API, as another app would send it. */
+export interface ApiRequest {
+  method: 'GET' | 'POST' | 'DELETE';
+  /** Starts with /v1/. */
+  path: string;
+  /** JSON. For speech to text it holds the fields of the form, and a short recording is added. */
+  body?: string;
+}
+export interface ApiAnswer {
+  status: number;
+  ms: number;
+  text: string;
+  /** Speech, as a data address. */
+  sound?: string;
+}
 
 /** One list of numbers for each text, all of length 1. */
 export interface Embeddings {
@@ -195,8 +208,8 @@ export interface Calls {
   settings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;
   newKey(): Promise<string>;
-  /** Sends a real request to the public address, with the API key, and returns the answer. */
-  tryApi(endpoint: Endpoint): Promise<string>;
+  /** Sends a real request to the public address, with the API key. An answer with an error status is an answer too. */
+  tryApi(request: ApiRequest): Promise<ApiAnswer>;
   embed(texts: string[]): Promise<Embeddings>;
   /** Shows the model folder in Explorer. */
   openFolder(): Promise<void>;

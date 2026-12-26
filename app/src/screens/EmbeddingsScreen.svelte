@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ModelChoice from '../components/ModelChoice.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import { strings } from '../lib/strings.ts';
 
@@ -59,8 +60,8 @@
     <h1>{own.length ? text.idle : text.none}</h1>
     <p class="muted">{text.what}</p>
     <div class="choices">
-      {#each own as model (model.id)}<button class="primary" disabled={app.status.state === 'loading'} onclick={() => app.load(model.id)}>{text.load(model.name)}</button>
-      {:else}<button class="primary" onclick={() => { app.findModels('embeddings'); }}>{text.find}</button>{/each}
+      {#if own.length}<ModelChoice models={own} label={text.load} hint={text.pick} disabled={app.status.state === 'loading'} onpick={(id) => app.load(id)} />
+      {:else}<button class="primary" onclick={() => { app.findModels('embeddings'); }}>{text.find}</button>{/if}
     </div>
   </div>
 {/if}

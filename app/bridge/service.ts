@@ -107,7 +107,7 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
       send('models');
     },
     newKey: () => createKey(),
-    tryApi: (endpoint) => engine.tryApi(endpoint),
+    tryApi: (request) => engine.tryApi(request),
     embed: (texts) => engine.embed(texts),
     openFolder() { spawn('explorer.exe', [store.settings().folder], { detached: true, stdio: 'ignore' }).unref(); },
   };

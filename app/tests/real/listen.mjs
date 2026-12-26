@@ -56,7 +56,7 @@ try {
     if (answer.ok) check(`API  ${basename(file)}`, right, body.text, (performance.now() - start) / 1000);
     else { bad++; console.log('FAIL', `API  ${basename(file)}`, body.error.code, body.error.message); }
   }
-  console.log('test request:', await call('tryApi', 'transcription'));
+  console.log('test request:', JSON.parse((await call('tryApi', { method: 'POST', path: '/v1/audio/transcriptions', body: '{}' })).text).text);
 } finally {
   await browser.close();
   await call('unload').catch(() => {});

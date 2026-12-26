@@ -1,3 +1,5 @@
+import type { EndpointId } from './endpoints.ts';
+
 // All text of the app. A label may appear once per screen (tests check this).
 export const strings = {
   nav: { label: 'Main', chat: 'Chat', transcribe: 'Transcribe', embeddings: 'Embeddings', models: 'Models', downloads: 'Downloads', api: 'API', settings: 'Settings' },
@@ -28,7 +30,7 @@ export const strings = {
     shortened: 'This chat is long, so the model no longer sees its oldest messages.', full: 'The answer was cut, because the context is full.', speed: (n: string) => `${n} tokens/s`, tokens: (n: number) => `${n} tokens`,
     noVision: 'This model cannot read images.', imageType: 'Use a PNG or JPEG image.',
     transcript: 'Conversation', attached: 'Attached image',
-    idle: 'No model is loaded', none: 'There is no model on this PC yet', find: 'Find one',
+    idle: 'No model is loaded', pick: 'Choose the one to use now.', none: 'There is no model on this PC yet', find: 'Find one',
     ready: (name: string) => `${name} is ready`, load: (name: string) => `Load ${name}`,
     private: 'Chats are saved on this PC only.',
     cannot: (name: string) => `${name} makes embeddings and cannot chat`, toEmbeddings: 'Try it with your texts',
@@ -37,7 +39,7 @@ export const strings = {
   transcribe: {
     choose: 'Choose a recording', record: 'Record', stopRecording: 'Stop recording', recorded: 'My recording', noMicrophone: 'The microphone is not available. Check the Windows privacy settings.',
     ready: (name: string) => `${name} is ready`, loading: (name: string) => `${name} is loading`, how: 'You can also drop a sound or video file here. Long recordings work too.',
-    idle: 'No model that hears speech is loaded', none: 'There is no speech model on this PC yet', what: 'These models write down what is said in a recording.',
+    idle: 'No model that hears speech is loaded', pick: 'Choose the one to use now.', none: 'There is no speech model on this PC yet', what: 'These models write down what is said in a recording.',
     find: 'Find one', load: (name: string) => `Load ${name}`,
     writing: 'Written down so far', progress: (now: string, all: string) => `${now} of ${all}`, stop: 'Stop', stopped: 'Stopped before the end.',
     nothing: 'No speech was found in it.', unreadable: 'This file could not be read as sound.', copy: 'Copy text', copied: 'Copied', save: 'Save as file',
@@ -47,7 +49,7 @@ export const strings = {
     ready: (name: string) => `${name} is ready`, loading: (name: string) => `${name} is loading`,
     how: 'Add your texts on the left, then write what you are looking for. Without texts you only get the numbers.',
     what: 'These models turn a text into numbers, so that texts with a similar meaning can be found.',
-    idle: 'No embedding model is loaded', none: 'There is no embedding model on this PC yet', find: 'Find one', load: (name: string) => `Load ${name}`,
+    idle: 'No embedding model is loaded', pick: 'Choose the one to use now.', none: 'There is no embedding model on this PC yet', find: 'Find one', load: (name: string) => `Load ${name}`,
     facts: (texts: number, tokens: number, ms: number) => `${texts === 1 ? '1 text' : `${texts} texts`}, ${tokens} tokens, ${ms} ms`,
     closest: 'Closest in meaning first', score: 'Similarity, at most 1',
     numbers: (n: number) => `${n} numbers for your search`, copy: 'Copy all', copied: 'Copied',
@@ -55,13 +57,8 @@ export const strings = {
   sound: { name: 'Attached sound', play: 'Play', pause: 'Pause', position: 'Position', at: (now: string, all: string) => `${now} of ${all}`, broken: 'This sound cannot be played.' },
   usage: { label: 'PC usage', gpu: 'GPU load', gpuMemory: 'GPU memory', cpu: 'CPU load', ram: 'RAM' },
   models: {
-    short: 'Name for other apps', change: 'Change name', shortHelp: 'Leave it empty for the automatic name.',
-    search: 'Search Hugging Face', local: 'On this PC', online: 'Most downloaded', results: 'Results',
-    folder: 'Open folder', size: 'Size', context: 'Longest context', reads: 'Reads', licence: 'Licence', text: 'Text',
-    images: 'images', sound: 'sound', answers: 'Answers with', speech: 'Text and speech', embeddings: 'Embeddings', written: 'The spoken words as text', compression: 'Compression', load: 'Load', unload: 'Unload', loading: 'Loading',
-    download: 'Download', remove: 'Delete from PC', sure: 'Delete the file for good?', yes: 'Delete', keep: 'Keep',
-    inUse: 'In use', none: 'Nothing found.', noneLocal: 'Nothing here yet. Pick a model below to download it.',
-    pick: 'Select a model.', searching: 'Searching', show: 'Show download',
+    search: 'Search Hugging Face', online: 'Most downloaded', results: 'Results', loading: 'Loading', download: 'Download', none: 'Nothing found.',
+    pick: 'Select a model to see its sizes and what fits this PC.', searching: 'Searching', show: 'Show download',
     downloads: (n: string) => `${n} downloads`, versions: 'Choose a size', card: (gb: string) => `${gb} GB on your GPU`,
     kind: 'Kind of model', kinds: { all: 'All kinds', chat: 'Chat', images: 'Reads images', speech: 'Speech to text', omni: 'Chat with sound', embeddings: 'Search by meaning' },
     helper: (can: { vision: boolean; audioIn: boolean; audioOut: boolean }, gb: string) =>
@@ -70,18 +67,62 @@ export const strings = {
     fit: { gpu: 'Should run fully on your GPU.', split: 'Part of it will run on the CPU, so answers come slower.', none: 'Needs more memory than this PC has.' },
   },
   downloads: {
-    none: 'No downloads yet.', find: 'Find a model', amount: (done: string, total: string) => `${done} of ${total} GB`,
-    speed: (mb: string) => `${mb} MB/s`, checking: 'Checking the file', done: 'Ready to use', failed: 'Stopped by an error',
+    running: 'Not finished yet', local: 'On this PC', folder: 'Open folder', none: 'Nothing here yet.', find: 'Find a model', amount: (done: string, total: string) => `${done} of ${total} GB`,
+    speed: (mb: string) => `${mb} MB/s`, checking: 'Checking the file', failed: 'Stopped by an error',
     soon: 'Less than a minute left', minutes: (n: number) => `About ${n} min left`, hours: (h: number, min: number) => `About ${h} h ${min} min left`,
-    cancel: 'Cancel', load: 'Load', again: 'Download again', clear: 'Remove from list',
+    cancel: 'Cancel', again: 'Download again', clear: 'Remove from list',
+    load: 'Load', unload: 'Unload', loading: 'Loading', inUse: 'In use',
+    short: 'Name for other apps', change: 'Change name', shortHelp: 'Leave it empty for the automatic name.',
+    size: 'Size', context: 'Longest context', reads: 'Reads', licence: 'Licence', text: 'Text', images: 'images', sound: 'sound',
+    answers: 'Answers with', speech: 'Text and speech', embeddings: 'Embeddings', written: 'The spoken words as text', compression: 'Compression',
+    remove: 'Delete from PC', sure: 'Delete the file for good?', yes: 'Delete', keep: 'Keep',
   },
   api: {
-    title: 'Use your model from other apps', works: 'Works with any app that accepts an OpenAI-compatible address.',
+    title: 'Use your model from other apps', works: 'Works with apps made for the OpenAI or Anthropic API. Anthropic apps need the address without /v1.',
+    off: 'Other apps get an error until a model is loaded.',
     address: 'Address', key: 'API key', copy: 'Copy', copied: 'Copied', show: 'Show', hide: 'Hide', generate: 'Generate new',
     sure: 'Apps with the old key will stop working.', yes: 'Replace key', keep: 'Keep current',
     port: 'Port', portError: 'Use a number from 1024 to 65535.', serve: 'Run without this window', network: 'Let other devices on this network connect',
-    endpoint: 'What to call', chat: 'Chat completions', responses: 'Responses', models: 'Model list', speech: 'Text to speech', transcription: 'Speech to text', embeddings: 'Embeddings', language: 'Language', copyExample: 'Copy example', test: 'Send test', testing: 'Waiting for the answer', answer: 'Answer from the model',
-    off: 'Other apps get an error until a model is loaded.',
+    field: 'Field', type: 'Type', meaning: 'What it does', required: 'required', id: 'Id in the address', body: 'Request', language: 'Language', example: 'Example code',
+    withKey: 'The copy button puts your real key in the code.', sample: 'A short recording that says "Hello from my own PC." is sent with it.',
+    send: 'Send', testing: 'Waiting for the answer', answer: 'Answer', result: (status: number, ms: number) => `${status}, ${ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`}`,
+    needs: { chats: 'Load a chat model to try this.', embeds: 'Load an embedding model to try this.', speaks: 'Load a model that speaks to try this, such as LFM3-Omni.', hears: 'Load a model that hears speech to try this.' },
+    groups: { text: 'Chat, as in the OpenAI API', anthropic: 'Chat, as in the Anthropic API', numbers: 'Search by meaning', sound: 'Speech', list: 'About the model' },
+    calls: {
+      chat: { name: 'Chat completions', about: 'Answers a conversation. The app sends the whole conversation each time.', fields: {
+        messages: 'The conversation: role and content of each message. Content can hold text, image_url and input_audio.', model: 'Short name of the model. The loaded one is used when it is left out.',
+        stream: 'Sends the answer word by word.', max_tokens: 'Longest answer, thinking included.', temperature: '0 gives the most likely words, higher gives more variety.', tools: 'Functions of your app that the model may ask for.',
+        response_format: 'Forces JSON, also with a schema.', chat_template_kwargs: '{"enable_thinking": false} turns thinking off.' } },
+      responses: { name: 'Responses', about: 'Answers a question and remembers it. Continue with previous_response_id, without sending the conversation again. Answers are kept on this PC for 30 days.', fields: {
+        input: 'A question, or a list of messages.', model: 'Short name of the model. The loaded one is used when it is left out.', instructions: 'How the model should behave.', previous_response_id: 'The id of the answer to continue.',
+        reasoning: '{"effort": "none"} turns thinking off.', stream: 'Sends the answer word by word.', store: 'false does not keep the answer.', max_output_tokens: 'Longest answer, thinking included.', tools: 'Functions of your app that the model may ask for.' } },
+      response: { name: 'Get a response', about: 'Gives back an answer that was kept.', fields: { id: 'The id of the answer. It starts with resp_.' } },
+      removeResponse: { name: 'Delete a response', about: 'Deletes an answer that was kept.', fields: { id: 'The id of the answer. It starts with resp_.' } },
+      messages: { name: 'Messages', about: 'Answers a conversation. The key can be sent as x-api-key or as Authorization: Bearer.', fields: {
+        messages: 'The conversation. Content can hold text, image, tool_use and tool_result.', model: 'Short name of the model. Names such as claude-sonnet are refused, because that model is not on this PC.',
+        max_tokens: 'Longest answer, thinking included.', system: 'How the model should behave.', thinking: '{"type": "enabled", "budget_tokens": 1024} lets the model think first. It is off otherwise.',
+        stream: 'Sends the answer word by word, with the events of Anthropic.', temperature: '0 gives the most likely words, higher gives more variety.', tools: 'Functions of your app that the model may ask for.' } },
+      countTokens: { name: 'Count tokens', about: 'Tells how long a conversation is for this model, without an answer.', fields: {
+        messages: 'The conversation to measure.', model: 'Short name of the model.', system: 'Counted too.', tools: 'Counted too.' } },
+      embeddings: { name: 'Make embeddings', about: 'Turns texts into numbers. Texts with a similar meaning get similar numbers.', fields: {
+        input: 'One text, or a list of texts.', model: 'Short name of the model.', dimensions: 'Shorter lists of numbers, for models that allow it.', encoding_format: 'float or base64.' } },
+      speech: { name: 'Text to speech', about: 'Reads a text aloud and gives back the sound.', fields: {
+        input: 'The text to read.', model: 'Short name of the model.', voice: 'A voice of the model. Names from OpenAI, such as alloy, use its first voice.', response_format: 'wav or pcm.' } },
+      transcription: { name: 'Speech to text', about: 'Writes down a recording. Long WAV files are split at quiet moments.', fields: {
+        file: 'WAV, MP3 or FLAC, sent as a form.', model: 'Short name of the model.', response_format: 'json or text.', stream: 'Sends the text piece by piece.', temperature: '0 when left out, so the same recording gives the same text.' } },
+      realtime: { name: 'Live voice', about: 'A WebSocket for talking with the model, with the messages of the OpenAI Realtime API. It needs a program that stays connected, so it cannot be tried here.', fields: {} },
+      models: { name: 'Model list', about: 'Lists the loaded model. The list is empty when none is loaded.', fields: {} },
+      model: { name: 'Get a model', about: 'Tells more about the loaded model.', fields: { id: 'Short name of the model.' } },
+    } as Record<EndpointId, { name: string; about: string; fields: Record<string, string> }>,
+    problems: 'When something goes wrong', codes: 'Error codes',
+    errorForm: 'Errors have the form that the official OpenAI and Anthropic packages read. Look at error.code for the reason.',
+    errors: [
+      [400, 'model_not_loaded', 'The model is on this PC, but another one is loaded.'], [400, 'context_length_exceeded', 'The text is longer than the model can read. Shorten it or raise the context length in Settings.'],
+      [400, 'chat_not_supported', 'The loaded model cannot chat.'], [400, 'speech_not_supported', 'The loaded model cannot speak.'], [400, 'audio_not_supported', 'The loaded model cannot hear.'], [400, 'invalid_json', 'The request is not valid JSON.'],
+      [401, 'invalid_api_key', 'The API key is missing or wrong.'], [403, 'origin_not_allowed', 'A website tried to use the API. Only programs and pages on this PC may.'],
+      [404, 'model_not_found', 'No model with this name is on this PC.'], [404, 'not_found', 'The address or the id does not exist.'], [413, 'too_large', 'The request is larger than 64 MB.'],
+      [503, 'model_loading', 'The model is still loading. Try again in a moment.'], [503, 'out_of_memory', 'This PC has too little free memory.'],
+    ] as [number, string, string][],
   },
   settings: {
     folder: 'Model folder', open: 'Open', context: 'Context length', contextHelp: 'How much of a chat the model can see. Longer uses more memory.',

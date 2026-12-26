@@ -128,6 +128,8 @@ fn build(app: &AppHandle, home: &Url) -> tauri::Result<()> {
         .title(NAME)
         .inner_size(1180.0, 760.0)
         .min_inner_size(680.0, 480.0)
+        // Fills the screen but leaves the taskbar. The size above is used after "restore".
+        .maximized(true)
         // Shown once the page is there, so a dark theme does not begin with a white flash.
         .visible(false)
         .on_page_load(|window, page| {

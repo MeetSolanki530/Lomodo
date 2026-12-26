@@ -5,7 +5,7 @@ import { constants, cpus, freemem, setPriority, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
-import type { Embeddings, Endpoint, Settings, Status } from '../src/lib/backend/types.ts';
+import type { ApiAnswer, ApiRequest, Embeddings, Settings, Status } from '../src/lib/backend/types.ts';
 import { WORKING_ROOM, fitOf, memoryGb } from '../src/lib/format.ts';
 import type { Gateway, Reason } from './gateway.ts';
 import { LAST_TOKEN, RANK, type LocalModel } from './library.ts';
@@ -310,55 +310,27 @@ export class Engine {
   }
 
   /** The same request another app would send. */
-  async tryApi(endpoint: Endpoint): Promise<string> {
-    if (this.status.state !== 'running') throw new Error('Load a model first.');
-    if (endpoint === 'speech' || endpoint === 'transcription') return this.#trySound(endpoint);
-    const text = 'Say hello in one short sentence.';
-    const model = this.status.modelId;
-    const [path, body] = {
-      chat: ['chat/completions', { model, messages: [{ role: 'user', content: text }] }],
-      responses: ['responses', { model, input: text }],
-      models: ['models', null],
-      embeddings: ['embeddings', { model, input: text }],
-    }[endpoint] as [string, object | null];
-    const response = await fetch(`${this.address()}/v1/${path}`, {
-      method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(60_000), ...(body ? { body: JSON.stringify(endpoint === 'embeddings' ? body : { ...body, chat_template_kwargs: { enable_thinking: false } }) } : {}),
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.settings().key}` },
-    });
-    const answer = await response.json();
-    if (!response.ok) throw new Error(answer.error?.message ?? `The API answered with status ${response.status}.`);
-    if (endpoint === 'models') return answer.data.map((m: { id: string }) => m.id).join('\n');
-    if (endpoint === 'embeddings') {
-      const numbers: number[] = answer.data[0].embedding;
-      return `${numbers.length} numbers: ${numbers.slice(0, 5).map((n) => n.toFixed(4)).join(', ')}, …`;
-    }
-    if (endpoint === 'chat') return answer.choices[0].message.content;
-    return answer.output.filter((o: { type: string }) => o.type === 'message')
-      .flatMap((o: { content: { text?: string }[] }) => o.content.map((c) => c.text ?? '')).join('');
-  }
-
-  /** Speaks a sentence, and for speech to text reads that sentence back. */
-  async #trySound(endpoint: 'speech' | 'transcription'): Promise<string> {
-    const signal = AbortSignal.timeout(60_000);
-    const headers = { Authorization: `Bearer ${this.settings().key}` };
-    const check = async (response: Response) => {
-      if (response.ok) return response;
-      const detail = await response.json().catch(() => null);
-      throw new Error(detail?.error?.message ?? `The API answered with status ${response.status}.`);
-    };
-    let sound = SAMPLE;
-    if (this.gateway.target?.speaks) {
-      const speech = await check(await fetch(`${this.address()}/v1/audio/speech`, {
-        method: 'POST', signal, headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ input: 'Hello from my own PC.', voice: 'alloy' }),
-      }));
-      sound = Buffer.from(await speech.arrayBuffer());
-    }
-    if (endpoint === 'speech') return `WAV file, ${((sound.length - 44) / sound.readUInt32LE(28)).toFixed(1)} seconds`;
-    const form = new FormData();
-    form.append('model', this.status.modelId ?? '');
-    form.append('file', new Blob([sound], { type: 'audio/wav' }), 'speech.wav');
-    const heard = await check(await fetch(`${this.address()}/v1/audio/transcriptions`, { method: 'POST', signal, headers, body: form }));
-    return (await heard.json()).text;
+  async tryApi({ method, path, body }: ApiRequest): Promise<ApiAnswer> {
+    if (!/^\/v1\/[\w/.%-]+$/.test(path)) throw new Error('This is not an address of the API.');
+    const headers: Record<string, string> = { Authorization: `Bearer ${this.settings().key}` };
+    let send: string | FormData | undefined = body;
+    if (path === '/v1/audio/transcriptions') {
+      send = new FormData();
+      let fields: object;
+      try { fields = JSON.parse(body ?? '{}'); } catch { throw new Error('The request is not valid JSON.'); }
+      for (const [name, value] of Object.entries(fields)) send.append(name, String(value));
+      send.append('file', new Blob([SAMPLE], { type: 'audio/wav' }), 'speech.wav');
+    } else if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const began = performance.now();
+    const response = await fetch(this.address() + path, { method, headers, body: send, signal: AbortSignal.timeout(180_000) })
+      .catch((error: Error) => { throw new Error(error.name === 'TimeoutError' ? 'There was no answer within 3 minutes.' : 'The API did not answer. Another program may be using its port.'); });
+    const type = response.headers.get('content-type') ?? '';
+    const data = Buffer.from(await response.arrayBuffer());
+    const answer = { status: response.status, ms: Math.round(performance.now() - began) };
+    if (type.startsWith('audio/')) return { ...answer, text: '', sound: `data:${type};base64,${data.toString('base64')}` };
+    let text = data.toString('utf8');
+    try { text = JSON.stringify(JSON.parse(text), null, 2); } catch { /* Plain text, or a stream of events. */ }
+    return { ...answer, text };
   }
 
   #env() {

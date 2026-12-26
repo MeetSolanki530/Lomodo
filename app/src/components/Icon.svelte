@@ -12,6 +12,8 @@
     edit: 'M3 13l.7-3L10.500 3.200l2.300 2.300L6 12.300z',
     remove: 'M2.500 4.500h11M6 4.500V2.500h4v2M4 4.500l.6 9h6.800l.6-9',
     down: 'M4 6l4 4 4-4',
+    right: 'M6 4l4 4-4 4',
+    retry: 'M13 8a5 5 0 1 1-1.600-3.650M13.200 1.800v3.200H10',
   };
   let { name }: { name: keyof typeof paths } = $props();
 </script>

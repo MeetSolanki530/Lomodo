@@ -1,0 +1,57 @@
+import type { Model } from './backend/types.ts';
+
+export type EndpointId = 'chat' | 'responses' | 'response' | 'removeResponse' | 'messages' | 'countTokens' | 'embeddings' | 'speech' | 'transcription' | 'realtime' | 'models' | 'model';
+/** What the loaded model must be able to do. */
+export type Need = 'chats' | 'embeds' | 'speaks' | 'hears';
+export interface Endpoint {
+  id: EndpointId;
+  method: 'GET' | 'POST' | 'DELETE';
+  /** Below /v1. ':id' is filled in by the reader. */
+  path: string;
+  need?: Need;
+  /** The names of the fields, with their type. A star marks what must be sent. The texts are in strings.ts. */
+  fields: Record<string, string>;
+  body?: (model: string) => object;
+}
+
+export const question = 'Say hello in one short sentence.';
+const messages = [{ role: 'user', content: question }];
+
+/** The whole public API, in the order of the page. */
+export const groups: { id: 'text' | 'anthropic' | 'numbers' | 'sound' | 'list'; endpoints: Endpoint[] }[] = [
+  { id: 'text', endpoints: [
+    { id: 'chat', method: 'POST', path: '/chat/completions', need: 'chats', body: (model) => ({ model, messages }),
+      fields: { 'messages*': 'list', model: 'string', stream: 'boolean', max_tokens: 'number', temperature: 'number', tools: 'list', response_format: 'object', chat_template_kwargs: 'object' } },
+    { id: 'responses', method: 'POST', path: '/responses', need: 'chats', body: (model) => ({ model, input: question }),
+      fields: { 'input*': 'string or list', model: 'string', instructions: 'string', previous_response_id: 'string', reasoning: 'object', stream: 'boolean', store: 'boolean', max_output_tokens: 'number', tools: 'list' } },
+    { id: 'response', method: 'GET', path: '/responses/:id', fields: { 'id*': 'string' } },
+    { id: 'removeResponse', method: 'DELETE', path: '/responses/:id', fields: { 'id*': 'string' } },
+  ] },
+  { id: 'anthropic', endpoints: [
+    { id: 'messages', method: 'POST', path: '/messages', need: 'chats', body: (model) => ({ model, max_tokens: 1000, messages }),
+      fields: { 'messages*': 'list', model: 'string', max_tokens: 'number', system: 'string', thinking: 'object', stream: 'boolean', temperature: 'number', tools: 'list' } },
+    { id: 'countTokens', method: 'POST', path: '/messages/count_tokens', need: 'chats', body: (model) => ({ model, messages }),
+      fields: { 'messages*': 'list', model: 'string', system: 'string', tools: 'list' } },
+  ] },
+  { id: 'numbers', endpoints: [
+    { id: 'embeddings', method: 'POST', path: '/embeddings', need: 'embeds', body: (model) => ({ model, input: ['How do I reset my password?', 'Opening hours'] }),
+      fields: { 'input*': 'string or list', model: 'string', dimensions: 'number', encoding_format: 'string' } },
+  ] },
+  { id: 'sound', endpoints: [
+    { id: 'speech', method: 'POST', path: '/audio/speech', need: 'speaks', body: (model) => ({ model, voice: 'alloy', input: 'Hello from my own PC.', response_format: 'wav' }),
+      fields: { 'input*': 'string', model: 'string', voice: 'string', response_format: 'string' } },
+    { id: 'transcription', method: 'POST', path: '/audio/transcriptions', need: 'hears', body: (model) => ({ model, response_format: 'json' }),
+      fields: { 'file*': 'file', model: 'string', response_format: 'string', stream: 'boolean', temperature: 'number' } },
+    { id: 'realtime', method: 'GET', path: '/realtime', need: 'speaks', fields: {} },
+  ] },
+  { id: 'list', endpoints: [
+    { id: 'models', method: 'GET', path: '/models', fields: {} },
+    { id: 'model', method: 'GET', path: '/models/:id', fields: { 'id*': 'string' } },
+  ] },
+];
+
+export function can(need: Need | undefined, model: Model | null | undefined): boolean {
+  if (!need) return true;
+  if (!model) return false;
+  return { chats: !model.embeds && !model.transcribes, embeds: model.embeds, speaks: model.audioOut, hears: model.audioIn }[need];
+}

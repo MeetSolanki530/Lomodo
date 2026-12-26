@@ -1,10 +1,11 @@
-import { timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { type IncomingMessage, type Server, type ServerResponse, createServer, request as httpRequest } from 'node:http';
 import { connect } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { LONGEST, isSilent, joinText, splitSpeech } from '../src/lib/transcript.ts';
 import { readWav, wavBytes } from '../src/lib/wav.ts';
+import { EventOrder, Unsupported, fromEngine, toEngine } from './anthropic.ts';
 import { languageOf, spoken } from './spoken.ts';
 
 export type Item = Record<string, unknown>;
@@ -28,6 +29,9 @@ export interface Reason { code: 'model_not_loaded' | 'model_loading' | 'out_of_m
 const NOTHING_LOADED: Reason = { code: 'model_not_loaded', message: 'No model is loaded. Load one in Lomodo, then try again.' };
 /** Apps written for OpenAI send these names. Local models have their own voices. */
 const OPENAI_VOICES = ['alloy', 'ash', 'ballad', 'cedar', 'coral', 'echo', 'fable', 'marin', 'nova', 'onyx', 'sage', 'shimmer', 'verse'];
+/** From platform.claude.com/docs/en/api/errors. Any other 4xx is an invalid_request_error, and any other 5xx an api_error. */
+const ANTHROPIC_ERRORS: Record<number, string> = { 401: 'authentication_error', 403: 'permission_error', 404: 'not_found_error', 413: 'request_too_large' };
+const forAnthropic = (request: IncomingMessage) => Boolean(request.headers['anthropic-version']) || /^\/v1\/messages\b/.test(request.url ?? '');
 const LIMIT = 64 * 1024 * 1024;
 const localPage = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
@@ -97,6 +101,7 @@ export class Gateway {
   async #handle(request: IncomingMessage, response: ServerResponse) {
     try {
       const { pathname } = new URL(request.url ?? '/', 'http://gateway');
+      if (forAnthropic(request)) response.setHeader('request-id', `req_${randomBytes(12).toString('hex')}`);
       const { origin } = request.headers;
       if (origin) {
         if (!localPage.test(origin)) throw new ApiError(403, 'origin_not_allowed', 'Websites may not use this API.');
@@ -121,10 +126,15 @@ export class Gateway {
       if (pathname === '/v1/responses' && request.method === 'POST') return await this.#respond(request, response);
       if (pathname === '/v1/audio/speech' && request.method === 'POST') return await this.#speak(request, response);
       if (pathname === '/v1/audio/transcriptions' && request.method === 'POST') return await this.#transcribe(request, response);
+      if (pathname.startsWith('/v1/messages') && request.method === 'POST') return await this.#message(request, response, pathname);
       await this.#pass(request, response, pathname);
     } catch (caught) {
       const error = await this.#cause(caught);
       if (response.headersSent) return void response.destroy();
+      if (forAnthropic(request)) {
+        const type = ANTHROPIC_ERRORS[error.status] ?? (error.status < 500 ? 'invalid_request_error' : 'api_error');
+        return json(response, error.status, { type: 'error', error: { type, message: error.message, code: error.code, details: { error_code: error.code } }, request_id: response.getHeader('request-id') });
+      }
       json(response, error.status, { error: { message: error.message, type: error.status < 500 ? 'invalid_request_error' : 'server_error', param: error.param, code: error.code } });
     }
   }
@@ -171,8 +181,11 @@ export class Gateway {
     const { url, key } = this.target;
     const list = (await (await fetch(`${url}/v1/models`, { headers: { Authorization: `Bearer ${key}` } })).json()) as { data: Item[] };
     // The name may have changed since the model was loaded.
-    const model = { ...list.data[0], id: this.#loaded().short };
-    json(response, 200, wanted ? model : { object: 'list', data: [model] });
+    const { short: id, name } = this.#loaded();
+    const made = Number(list.data[0]?.created) || 0;
+    // The last three are what Anthropic clients read. OpenAI clients ignore them.
+    const model = { ...list.data[0], id, type: 'model', display_name: name, created_at: new Date(made * 1000).toISOString() };
+    json(response, 200, wanted ? model : { object: 'list', data: [model], has_more: false, first_id: id, last_id: id });
   }
 
   #saved(method: string | undefined, id: string, response: ServerResponse) {
@@ -332,6 +345,41 @@ export class Gateway {
     inner.on('finish', () => inner.destroy());
     inner.on('close', () => socket.end());
     socket.on('close', () => inner.destroy());
+  }
+
+  /** Anthropic's Messages API, and the token count that belongs to it. */
+  async #message(request: IncomingMessage, response: ServerResponse, pathname: string) {
+    const body = await readJson(request);
+    this.#check(body.model);
+    let asked: Item;
+    try { asked = toEngine(body); } catch (error) { throw error instanceof Unsupported ? new ApiError(400, 'invalid_request', error.message, 'messages') : error; }
+    const { url, key } = this.target!;
+    const control = new AbortController();
+    response.once('close', () => control.abort());
+    const answer = await fetch(url + pathname, { method: 'POST', signal: control.signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(asked) });
+    if (!answer.ok) throw await refusal(answer, pathname);
+    if (!answer.body || !answer.headers.get('content-type')?.includes('event-stream')) {
+      const result = (await answer.json()) as Item;
+      return json(response, 200, result.type === 'message' ? fromEngine(result, body) : result);
+    }
+    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+    const order = new EventOrder();
+    const send = (event: Item) => response.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+    try {
+      const decoder = new StringDecoder('utf8');
+      let pending = '';
+      for await (const chunk of answer.body) {
+        const lines = (pending + decoder.write(Buffer.from(chunk))).split('\n');
+        pending = lines.pop()!;
+        for (const line of lines) if (line.startsWith('data: {')) order.next(JSON.parse(line.slice(6))).forEach(send);
+      }
+    } catch (error) {
+      // The answer has begun, so the error comes as an event.
+      if (control.signal.aborted) return;
+      const { message } = await this.#cause(error);
+      send({ type: 'error', error: { type: 'api_error', message } });
+    }
+    response.end();
   }
 
   /** Everything the engine already does by itself. */
