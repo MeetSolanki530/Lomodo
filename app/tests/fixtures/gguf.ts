@@ -36,3 +36,12 @@ export const testHelper = (abilities: ('vision' | 'audio' | 'gen_audio')[], more
 
 /** A model that only writes down speech. */
 export const testEars = (name: string) => makeGguf({ 'general.architecture': 'qwen3vl', 'general.name': name, 'general.tags': ['automatic-speech-recognition'], 'qwen3vl.context_length': 65536 });
+
+/** The head of a Whisper file, in the format of whisper.cpp. */
+export function testWhisper(padding = 0, { sound = 1500, width = 384 } = {}): Buffer {
+  const numbers = [51_865, sound, width, 6, 4, 448, width, 6, 4, 80, 1009];
+  const head = Buffer.alloc(48);
+  head.write('lmgg', 'latin1');
+  numbers.forEach((n, i) => head.writeInt32LE(n, 4 + 4 * i));
+  return Buffer.concat([head, Buffer.alloc(padding, 7)]);
+}

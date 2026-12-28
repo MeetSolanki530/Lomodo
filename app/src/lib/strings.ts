@@ -75,6 +75,7 @@ export const strings = {
     kind: 'Kind of model', kinds: { all: 'All kinds', chat: 'Chat', images: 'Reads images', speech: 'Speech to text', omni: 'Chat with sound', embeddings: 'Search by meaning', decisions: 'Decisions' },
     helper: (can: { vision: boolean; audioIn: boolean; audioOut: boolean }, gb: string) =>
       `${[...(can.vision ? ['images'] : []), ...(can.audioIn ? ['sound'] : []), ...(can.audioOut ? ['speech'] : [])].join(', ').replace(/, (\w+)$/, ' and $1').replace(/^./, (c) => c.toUpperCase())} (${gb} GB more)`, noFiles: 'This page has no file that runs here.',
+    whisper: 'Larger ones make fewer mistakes and take longer. Those with .en only understand English.',
     onGpu: 'On the GPU', onCpu: 'On the CPU, slower',
     fit: { gpu: 'Should run fully on your GPU.', split: 'Part of it will run on the CPU, so answers come slower.', none: 'Needs more memory than this PC has.' },
   },
@@ -99,9 +100,9 @@ export const strings = {
     withKey: 'The copy button puts your real key in the code.', sample: 'A short recording that says "Hello from my own PC." is sent with it.',
     send: 'Send', stop: 'Stop', testing: 'Waiting for the answer', answer: 'Answer', raw: 'As the API sent it',
     result: (status: number, ms: number, first: number, events: number) => [String(status), ...(first ? [`first words after ${span(first)}`] : []), `${span(ms)}${events ? ' in total' : ''}`, ...(events ? [`${events} events`] : [])].join(', '),
-    trial: 'Test', trials: { text: 'Plain text', json: 'JSON by schema', tool: 'Tool call', picture: 'Picture', typed: 'Typed question', spoken: 'Spoken question', yesNo: 'Yes or no', choice: 'One of several', score: 'On a scale' }, switches: { stream: 'Stream', think: 'Think first' },
+    trial: 'Test', trials: { text: 'Plain text', json: 'JSON by schema', tool: 'Tool call', picture: 'Picture', recording: 'Recording', words: 'Plain text', subtitles: 'Subtitles', times: 'Time of each word', typed: 'Typed question', spoken: 'Spoken question', yesNo: 'Yes or no', choice: 'One of several', score: 'On a scale' }, switches: { stream: 'Stream', think: 'Think first' },
     needs: { chats: 'Load a chat model to try this.', embeds: 'Load an embedding model to try this.', decides: 'Load a decision model to try this.', speaks: 'Load a model that speaks to try this, such as LFM3-Omni.', hears: 'Load a model that hears speech to try this.' },
-    groups: { text: 'Chat, as in the OpenAI API', anthropic: 'Chat, as in the Anthropic API', numbers: 'Search by meaning', decisions: 'Typed questions', sound: 'Speech', list: 'Your models' },
+    groups: { text: 'Chat, as in the OpenAI API', anthropic: 'Chat, as in the Anthropic API', numbers: 'Search by meaning', decisions: 'Typed questions', sound: 'Speech', files: 'Uploaded files', list: 'Your models' },
     calls: {
       chat: { name: 'Chat completions', about: 'Answers a conversation. The app sends the whole conversation each time.', fields: {
         messages: 'The conversation: role and content of each message. Content can hold text, image_url and input_audio.', model: 'Short name of the model. The loaded one is used when it is left out.',
@@ -109,7 +110,7 @@ export const strings = {
         tool_choice: 'auto, none, required, one function, or allowed_tools.', parallel_tool_calls: 'false allows one call at a time.',
         response_format: 'Forces JSON, also with a schema: {"type": "json_schema", "json_schema": {"name", "schema"}}. Works together with tools.', chat_template_kwargs: '{"enable_thinking": false} turns thinking off.' } },
       responses: { name: 'Responses', about: 'Answers a question and remembers it. Continue with previous_response_id, without sending the conversation again. Answers are kept on this PC for 30 days.', fields: {
-        input: 'A question, or a list of messages.', model: 'Short name of the model. The loaded one is used when it is left out.', instructions: 'How the model should behave.', previous_response_id: 'The id of the answer to continue.',
+        input: 'A question, or a list of messages. Content can hold input_text, input_image and input_audio. Sound comes as an audio_url with a data URL, or as the file_id of an upload.', model: 'Short name of the model. The loaded one is used when it is left out.', instructions: 'How the model should behave.', previous_response_id: 'The id of the answer to continue.',
         reasoning: '{"effort": "none"} turns thinking off.', stream: 'Sends the answer word by word.', store: 'false does not keep the answer.', max_output_tokens: 'Longest answer, thinking included.', tools: 'Functions of your app that the model may ask for, or custom tools that take plain text.',
         tool_choice: 'auto, none, required, one function, or allowed_tools.', parallel_tool_calls: 'false allows one call at a time.', text: 'Forces JSON, also with a schema: {"format": {"type": "json_schema", "name", "schema"}}. Works together with tools.' } },
       response: { name: 'Get a response', about: 'Gives back an answer that was kept.', fields: { id: 'The id of the answer. It starts with resp_.' } },
@@ -128,9 +129,14 @@ export const strings = {
         model: 'Short name of the model.', files: 'Pictures as data URLs, for models that read them. Some also take sound.' } },
       speech: { name: 'Text to speech', about: 'Reads a text aloud and gives back the sound.', fields: {
         input: 'The text to read.', model: 'Short name of the model.', voice: 'A voice of the model. Names from OpenAI, such as alloy, use its first voice.', response_format: 'wav or pcm.' } },
-      transcription: { name: 'Speech to text', about: 'Writes down a recording. Long WAV files are split at quiet moments.', fields: {
-        file: 'WAV, MP3 or FLAC, sent as a form.', model: 'Short name of the model.', response_format: 'json or text.', stream: 'Sends the text piece by piece.', temperature: '0 when left out, so the same recording gives the same text.' } },
+      transcription: { name: 'Speech to text', about: 'Writes down a recording of any length. The name whisper-1 uses a Whisper model of yours.', fields: {
+        file: 'WAV, MP3, FLAC, M4A, WebM or OGG, sent as a form.', model: 'Short name of the model.', response_format: 'json or text. Whisper models also give srt, vtt and verbose_json.',
+        'timestamp_granularities[]': 'word or segment, for verbose_json.', language: 'Two letters, such as en. Whisper finds out by itself when it is left out.', prompt: 'Names and unusual words in the recording, for Whisper models.', stream: 'Sends the text piece by piece.', temperature: '0 when left out, so the same recording gives the same text.' } },
       realtime: { name: 'Live voice', about: 'A WebSocket for talking with the model, with the messages of the OpenAI Realtime API. The test sends the events below and shows what comes back.', fields: {} },
+      upload: { name: 'Upload a file', about: 'Keeps a recording for several requests, for 30 days at most. It stays on this PC.', fields: { file: 'Up to 100 MB, sent as a form.', purpose: 'user_data.' } },
+      files: { name: 'File list', about: 'Lists the files that were uploaded.', fields: {} },
+      file: { name: 'Get a file', about: 'Tells more about one file. Its content is at /content behind this address.', fields: { id: 'The id of the file. It starts with file-.' } },
+      removeFile: { name: 'Delete a file', about: 'Deletes an uploaded file.', fields: { id: 'The id of the file. It starts with file-.' } },
       models: { name: 'Model list', about: 'Lists the models a request can name. status.value tells which one is loaded.', fields: {} },
       model: { name: 'Get a model', about: 'Tells more about one model.', fields: { id: 'Short name of the model.' } },
     } as Record<EndpointId, { name: string; about: string; fields: Record<string, string> }>,
@@ -138,9 +144,9 @@ export const strings = {
     errorForm: 'Errors have the form that the official OpenAI and Anthropic packages read. Look at error.code for the reason.',
     errors: [
       [400, 'model_not_loaded', 'The model is on this PC, but another one is loaded, and Settings do not let apps change it.'], [400, 'context_length_exceeded', 'The text is longer than the model can read. Shorten it or raise the context length in Settings.'],
-      [400, 'chat_not_supported', 'The loaded model cannot chat.'], [400, 'speech_not_supported', 'The loaded model cannot speak.'], [400, 'audio_not_supported', 'The loaded model cannot hear.'], [400, 'decisions_not_supported', 'The loaded model cannot answer typed questions.'], [400, 'invalid_json', 'The request is not valid JSON.'],
+      [400, 'chat_not_supported', 'The loaded model cannot chat.'], [400, 'speech_not_supported', 'The loaded model cannot speak.'], [400, 'audio_not_supported', 'The loaded model cannot hear.'], [400, 'decisions_not_supported', 'The loaded model cannot answer typed questions.'], [400, 'invalid_audio', 'The file or its data could not be read as sound.'], [400, 'audio_too_large', 'All sound of a request can have 64 MB after unpacking.'], [400, 'invalid_json', 'The request is not valid JSON.'],
       [401, 'invalid_api_key', 'The API key is missing or wrong.'], [403, 'origin_not_allowed', 'A website tried to use the API. Only programs and pages on this PC may.'],
-      [404, 'model_not_found', 'No model with this name is on this PC.'], [404, 'not_found', 'The address or the id does not exist.'], [413, 'too_large', 'The request is larger than 64 MB.'],
+      [404, 'model_not_found', 'No model with this name is on this PC.'], [404, 'file_not_found', 'The uploaded file was deleted, or is older than 30 days.'], [404, 'not_found', 'The address or the id does not exist.'], [413, 'too_large', 'The request is larger than 64 MB.'],
       [503, 'model_loading', 'The model is still loading. Try again in a moment.'], [503, 'model_busy', 'Someone is using live voice with another model.'], [503, 'out_of_memory', 'This PC has too little free memory.'],
     ] as [number, string, string][],
   },

@@ -9,7 +9,10 @@ import { EventOrder, fromEngine, toEngine } from './anthropic.ts';
 import { ResponseEvents, Unsupported, callsTool, chatRequest, customCalls, customNames, inTwoSteps, responsesRequest } from './openai.ts';
 import { ANTHROPIC_ERRORS, ApiError, refusal, refused } from './errors.ts';
 import { json, parse, readAll, readJson } from './http.ts';
-import { withSound } from './sound.ts';
+import { Files } from './files.ts';
+import { readable, typeOf, withChatSound, withSound } from './sound.ts';
+import { FORMATS, type Format, LANGUAGES, shape, write } from './whisper.ts';
+import { WHISPER_NAME } from '../models/whisper.ts';
 import { Turns } from './turns.ts';
 import { languageOf, spoken } from './spoken.ts';
 
@@ -27,17 +30,19 @@ export interface ResponseLog {
 export interface Named {
   id: string; name: string; short: string;
   /** For the model list. */
-  vision?: boolean; audioIn?: boolean; audioOut?: boolean; chats?: boolean; transcribes?: boolean; embeds?: boolean; decides?: boolean; added?: number;
+  vision?: boolean; audioIn?: boolean; audioOut?: boolean; chats?: boolean; transcribes?: boolean; embeds?: boolean; decides?: boolean; whisper?: boolean; added?: number;
 }
 /** Loads the model that a request names. */
 export type Loader = (id: string) => Promise<void>;
-export interface Target { id: string; url: string; key: string; voices: string[]; hears: boolean; speaks: boolean; embeds: boolean; decides: boolean; chats: boolean }
+export interface Target { id: string; url: string; key: string; voices: string[]; hears: boolean; speaks: boolean; embeds: boolean; decides: boolean; chats: boolean; whisper?: boolean }
 /** Why no model can answer now. Other apps get this as their error. */
 export interface Reason { code: 'model_not_loaded' | 'model_loading' | 'model_busy' | 'out_of_memory' | 'model_failed'; message: string }
 const NOTHING_LOADED: Reason = { code: 'model_not_loaded', message: 'No model is loaded. Load one in Lomodo, then try again.' };
 /** Apps written for OpenAI send these names. Local models have their own voices. */
 const OPENAI_VOICES = ['alloy', 'ash', 'ballad', 'cedar', 'coral', 'echo', 'fable', 'marin', 'nova', 'onyx', 'sage', 'shimmer', 'verse'];
 const forAnthropic = (request: IncomingMessage) => Boolean(request.headers['anthropic-version']) || /^\/v1\/messages\b/.test(request.url ?? '');
+/** Of the sound in one transcription, unpacked: more than four hours. */
+const LONGEST_RECORDING = 512 * 1024 ** 2;
 const localPage = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
 /**
@@ -54,9 +59,12 @@ export class Gateway {
   #at = '';
   /** Who uses the loaded model now. */
   readonly turns = new Turns();
+  /** When Whisper last had work. The other engine knows by itself when it is idle. */
+  lastWritten = Date.now();
+  writing = 0;
 
   /** 'loader' gives nothing while requests may not change the model. */
-  constructor(readonly log: ResponseLog, readonly key: () => string, readonly installed: () => Named[] = () => [], readonly loader: () => Loader | null = () => null) {}
+  constructor(readonly log: ResponseLog, readonly key: () => string, readonly installed: () => Named[] = () => [], readonly loader: () => Loader | null = () => null, readonly files: Files | null = null) {}
 
   /** The model is gone, but the address keeps answering, so other apps learn why. */
   release(reason = NOTHING_LOADED) {
@@ -108,7 +116,8 @@ export class Gateway {
 
   async #handle(request: IncomingMessage, response: ServerResponse) {
     try {
-      const { pathname } = new URL(request.url ?? '/', 'http://gateway');
+      const url = new URL(request.url ?? '/', 'http://gateway');
+      const { pathname } = url;
       if (forAnthropic(request)) response.setHeader('request-id', `req_${randomBytes(12).toString('hex')}`);
       const { origin } = request.headers;
       if (origin) {
@@ -125,13 +134,17 @@ export class Gateway {
       const id = /^\/v1\/responses\/([\w-]+)$/.exec(pathname)?.[1];
       if (id) return this.#saved(request.method, id, response);
       if (pathname.startsWith('/v1/models') && request.method === 'GET') return await this.#models(pathname, response);
+      if (/^\/v1\/files(\/|$)/.test(pathname) && this.files) return await this.files.handle(request, response, url);
       const wanted = await wantedModel(request);
       await this.#bring(wanted, response);
       if (!this.target) throw this.#absent(wanted);
       if (pathname === '/v1/systemone' && request.method === 'POST') return await this.#decide(request, response);
       if (pathname === '/v1/embeddings' && request.method === 'POST') return await this.#embed(request, response);
       // These would load, but fail with an error that explains nothing.
-      const { embeds, decides, chats } = this.target;
+      const { embeds, decides, chats, whisper } = this.target;
+      if (whisper && pathname !== '/v1/audio/transcriptions' && pathname !== '/v1/audio/speech') {
+        throw new ApiError(400, 'chat_not_supported', 'The loaded model only writes down speech. Use /v1/audio/transcriptions, or load a chat model.', 'model');
+      }
       if ((embeds || (decides && !chats)) && request.method === 'POST') {
         throw new ApiError(400, 'chat_not_supported', `The loaded model only ${embeds ? 'makes embeddings. Use /v1/embeddings' : 'answers typed questions. Use /v1/systemone'}, or load a chat model.`, 'model');
       }
@@ -185,7 +198,7 @@ export class Gateway {
   #check(wanted: unknown) {
     if (typeof wanted !== 'string' || !wanted) return;
     const loaded = this.#loaded();
-    if (isCalled(loaded, wanted)) return;
+    if (isCalled(loaded, wanted) || (loaded.whisper && wanted === WHISPER_NAME)) return;
     const other = this.#find(wanted);
     if (other) throw new ApiError(400, 'model_not_loaded', `'${other.short}' is on this PC but not loaded. Load it in Lomodo, or use '${loaded.short}', which is loaded.`, 'model');
     throw new ApiError(404, 'model_not_found', `There is no model '${wanted}' on this PC. The loaded model is '${loaded.short}'.`, 'model');
@@ -196,7 +209,10 @@ export class Gateway {
     if (typeof wanted !== 'string' || !wanted) return undefined;
     if (this.target && isCalled(this.#loaded(), wanted)) return this.#loaded();
     const all = this.installed();
-    return all.find((m) => m.short.toLowerCase() === wanted.toLowerCase()) ?? all.find((m) => isCalled(m, wanted));
+    const found = all.find((m) => m.short.toLowerCase() === wanted.toLowerCase()) ?? all.find((m) => isCalled(m, wanted));
+    if (found || wanted !== WHISPER_NAME) return found;
+    // Apps made for OpenAI ask for its Whisper. Any Whisper model here is one.
+    return all.find((m) => m.whisper && m.id === this.target?.id) ?? all.find((m) => m.whisper);
   }
 
   #loaded(): Named {
@@ -224,7 +240,8 @@ export class Gateway {
   }
 
   async #running(): Promise<Item> {
-    const { url, key } = this.target!;
+    const { url, key, whisper } = this.target!;
+    if (whisper) return describe(this.#loaded(), true);
     const list = (await (await fetch(`${url}/v1/models`, { headers: { Authorization: `Bearer ${key}` } })).json()) as { data: Item[] };
     // The name may have changed since the model was loaded.
     return { ...list.data[0], ...describe(this.#loaded(), true) };
@@ -294,14 +311,23 @@ export class Gateway {
     const file = form.get('file');
     if (!(file instanceof Blob)) throw new ApiError(400, 'invalid_form', "The sound is missing. Send it as 'file'.", 'file');
     const format = String(form.get('response_format') ?? 'json');
-    if (!['json', 'text'].includes(format)) throw new ApiError(400, 'unsupported_format', `'${format}' is not possible, because the model gives no times. Use 'json' or 'text'.`, 'response_format');
-    form.set('response_format', 'json');
+    const { whisper } = this.target!;
+    const stream = form.get('stream') === 'true';
+    if (!(FORMATS as readonly string[]).includes(format)) throw new ApiError(400, 'unsupported_format', `'${format}' is not possible. Use one of these: ${(whisper ? FORMATS : FORMATS.slice(0, 2)).join(', ')}.`, 'response_format');
+    if (!whisper && !['json', 'text'].includes(format)) throw new ApiError(400, 'unsupported_format', `'${format}' is not possible, because the model gives no times. Use 'json' or 'text', or load a Whisper model.`, 'response_format');
+    if (!whisper || stream) form.set('response_format', 'json');
     const control = new AbortController();
     response.once('close', () => control.abort());
-    const wav = readWav(await file.arrayBuffer());
-    if (wav && wav.samples.length > LONGEST * wav.rate) return this.#transcribeLong(wav, form, format, response, control.signal);
+    const given = Buffer.from(await file.arrayBuffer());
+    const sound = await readable(given, typeOf(file.name) || file.type, LONGEST_RECORDING).catch((error: ApiError) => { throw new ApiError(error.status, error.code, error.message, 'file'); });
+    const bytes = new Uint8Array(sound.data);
+    // Untouched sounds keep the name they came with.
+    if (sound.data !== given) form.set('file', new Blob([bytes], { type: sound.type }), 'speech.wav');
+    const wav = readWav(bytes.buffer);
+    // Whisper splits by itself, which keeps the times right. For a stream the text must come in parts.
+    if (wav && wav.samples.length > LONGEST * wav.rate && (!whisper || stream)) return this.#transcribeLong(wav, form, format, response, control.signal);
     const answer = await this.transcribe(form, control.signal);
-    if (format === 'text' && form.get('stream') !== 'true') {
+    if (!whisper && format === 'text' && !stream) {
       response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(((await answer.json()) as { text: string }).text);
       return;
     }
@@ -332,12 +358,38 @@ export class Gateway {
 
   async transcribe(form: FormData, signal: AbortSignal): Promise<Response> {
     if (!this.target) throw this.#absent();
-    const { url, key } = this.target;
+    const { url, key, whisper } = this.target;
+    if (whisper) return this.#write(url, form, signal);
     // The engine varies its words by itself, which is wrong for a transcript.
     if (!form.has('temperature')) form.set('temperature', '0');
     const answer = await fetch(`${url}/v1/audio/transcriptions`, { method: 'POST', signal, headers: { Authorization: `Bearer ${key}` }, body: form });
     if (!answer.ok) throw await refusal(answer, '/v1/audio/transcriptions');
     return answer;
+  }
+
+  /** The same with whisper.cpp, which also knows when each word was said. */
+  async #write(url: string, form: FormData, signal: AbortSignal): Promise<Response> {
+    const file = form.get('file') as File;
+    const text = (name: string) => String(form.get(name) ?? '').trim();
+    const [language, temperature] = [text('language').toLowerCase(), text('temperature') || '0'];
+    if (language && !LANGUAGES.has(language)) throw new ApiError(400, 'invalid_language', `'${language}' is no language that Whisper knows. Use two letters, such as en or de.`, 'language');
+    if (!(Number(temperature) >= 0 && Number(temperature) <= 1)) throw new ApiError(400, 'invalid_temperature', "'temperature' must be from 0 to 1.", 'temperature');
+    const wav = readWav(await file.arrayBuffer());
+    this.writing++;
+    try {
+      // It makes up words for silence.
+      const written = wav && isSilent(wav.samples) ? { language: language || 'unknown', duration: wav.samples.length / wav.rate, text: '', segments: [] }
+        : await write(url, file, { temperature, ...(language ? { language } : {}), ...(text('prompt') ? { prompt: text('prompt') } : {}) }, signal);
+      if (form.get('stream') === 'true') {
+        const events = [...(written.text ? [{ type: 'transcript.text.delta', delta: written.text }] : []), { type: 'transcript.text.done', text: written.text }];
+        return new Response(`${events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('')}data: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' } });
+      }
+      const { type, body } = shape(written, (text('response_format') || 'json') as Format, form.getAll('timestamp_granularities[]').map(String));
+      return new Response(body, { headers: { 'Content-Type': type } });
+    } finally {
+      this.writing--;
+      this.lastWritten = Date.now();
+    }
   }
 
   async #embed(request: IncomingMessage, response: ServerResponse) {
@@ -486,7 +538,8 @@ export class Gateway {
     this.#check(body.model);
     const control = new AbortController();
     response.once('close', () => control.abort());
-    const answer = await this.#ask('/v1/chat/completions', chatRequest(body), control.signal);
+    const heard = Array.isArray(body.messages) ? await withChatSound(body.messages, this.target!.hears, (id) => this.files?.read(id) ?? null) : null;
+    const answer = await this.#ask('/v1/chat/completions', chatRequest(heard ? { ...body, messages: heard } : body), control.signal);
     if (!answer.ok) throw await refusal(answer, '/v1/chat/completions');
     response.writeHead(200, { 'Content-Type': answer.headers.get('content-type') ?? 'application/json', 'Cache-Control': 'no-cache' });
     for await (const chunk of answer.body ?? []) response.write(chunk);
@@ -527,7 +580,7 @@ export class Gateway {
     const before = previous ? this.log.history(previous) : [];
     if (!before) throw new ApiError(400, 'previous_response_not_found', `Previous response with id '${previous}' not found.`, 'previous_response_id');
     const all = [...before, ...input];
-    const heard = withSound(all, this.target!.hears);
+    const heard = await withSound(all, this.target!.hears, (id) => this.files?.read(id) ?? null);
     const { previous_response_id: _, ...rest } = body;
     const custom = customNames(body);
     const control = new AbortController();
@@ -579,7 +632,7 @@ async function wantedModel(request: IncomingMessage): Promise<string | undefined
 
 function isCalled({ id, name, short }: Named, wanted: string): boolean {
   const file = id.split('/').at(-1)!;
-  return [short, id, name, file, file.replace(/\.gguf$/i, '')].some((n) => n.toLowerCase() === wanted.toLowerCase());
+  return [short, id, name, file, file.replace(/\.(gguf|bin)$/i, '')].some((n) => n.toLowerCase() === wanted.toLowerCase());
 }
 
 /** An entry of the model list. OpenAI clients read the first four, Anthropic clients the next three, llama.cpp clients the rest. */

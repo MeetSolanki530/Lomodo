@@ -3,6 +3,17 @@ export interface Release { version: string; date: string; changes: string[] }
 /** Newest first. The first entry is the version of the app; a test compares it with package.json. */
 export const releases: Release[] = [
   {
+    version: '1.3.0', date: '2026-12-28', changes: [
+      'Whisper: the speech models of OpenAI run here now, on the graphics card, or on the processor when there is none or it is full. The smallest one is a download of 32 MB.',
+      'Whisper tells when each word was said, so the API also gives subtitles (srt, vtt) and times. Apps that ask for "whisper-1" get your Whisper model.',
+      'Sound in the Responses API as OpenAI describes it: as a data URL, as plain samples, or uploaded first at /v1/files. Later questions can go on about the same recording.',
+      'Recordings in M4A, WebM and OGG work in the API too, and long MP3 and FLAC files with every speech model.',
+      'The search for speech models only shows pages with a file that runs here. A few listed pages had none, and some models came without the part that hears.',
+      'The API page shows formatted answers.',
+      'With several models to choose from, the hint stands above the list.',
+    ],
+  },
+  {
     version: '1.2.0', date: '2026-12-26', changes: [
       'Apps can choose the model: a request that names another model on this PC loads it. Answers in progress finish first. You can switch this off in Settings.',
       'The model list of the API shows all your models, with the loaded one first.',

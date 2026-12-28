@@ -11,7 +11,7 @@
   /** One call of the API: its fields, a request to try, and example code. */
   let { app, tester, call, language = $bindable() }: { app: App; tester: Tester; call: Endpoint; language: Language } = $props();
   const text = strings.api;
-  const code = (key: string) => (call.id === 'realtime' ? '' : example(language, call.id, app.status?.address ?? '', key, call.path.startsWith('/responses/') ? tester.idOf(call) || 'resp_id' : call.id === 'model' ? tester.idOf(call) : tester.name));
+  const code = (key: string) => (call.id === 'realtime' ? '' : example(language, call.id, app.status?.address ?? '', key, call.path.startsWith('/responses/') ? tester.idOf(call) || 'resp_id' : call.path.startsWith('/files/') ? tester.idOf(call) || 'file_id' : call.id === 'model' ? tester.idOf(call) : tester.name));
 </script>
 
   <div class="details">
@@ -44,7 +44,7 @@
             {/if}
             <label for="call-body">{text.body}</label>
             <textarea id="call-body" spellcheck="false" value={tester.bodyOf(call)} oninput={(e) => (tester.bodies[call.id] = e.currentTarget.value)}></textarea>
-            {#if call.id === 'transcription' || tester.trialOf(call) === 'spoken'}<p class="muted">{text.sample}</p>{/if}
+            {#if ['transcription', 'upload'].includes(call.id) || ['spoken', 'recording'].includes(tester.trialOf(call) ?? '')}<p class="muted">{text.sample}</p>{/if}
           {/if}
           {#if tester.running}<button onclick={() => tester.running?.abort()}>{text.stop}</button>
           {:else}<button class="primary" disabled={!can(call.need, app.ready ? app.model : undefined) || (call.path.includes(':id') && !tester.idOf(call).trim())} onclick={() => tester.send(call)}>{text.send}</button>{/if}

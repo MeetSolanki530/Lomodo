@@ -8,6 +8,9 @@ const model = { vision: true, thinking: true } as Model;
 describe('requests of the API page', () => {
   it('fit the model', () => {
     expect(trialsFor('chat', model)).toEqual(['text', 'json', 'tool', 'picture']);
+    expect(trialsFor('chat', { ...model, audioIn: true })).toContain('recording');
+    expect(trialsFor('transcription', model)).toEqual(['words']);
+    expect(trialsFor('transcription', { ...model, whisper: true })).toEqual(['words', 'subtitles', 'times']);
     expect(trialsFor('messages', { ...model, vision: false })).not.toContain('picture');
     expect(switchesFor('responses', { ...model, thinking: false })).toEqual(['stream']);
   });

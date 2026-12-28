@@ -10,6 +10,12 @@ if (option('-m').includes('broken')) {
   console.error('error: failed to allocate buffer of size 9000');
   process.exit(1);
 }
+// The graphics card has no room for this one.
+const secret = process.argv.includes('--request-path') ? option('--request-path') : null;
+if (secret && option('-m').includes('crowded') && !process.argv.includes('-ng')) {
+  console.error('ggml_backend_cuda_buffer_type_alloc_buffer: failed to allocate');
+  process.exit(1);
+}
 /** A quiet 440 Hz WAV file. */
 function tone(seconds, rate = 24000) {
   const count = Math.round(seconds * rate);
@@ -21,10 +27,27 @@ function tone(seconds, rate = 24000) {
 }
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let count = 0;
+/** Answers like whisper-server: no key, but a secret address. */
+async function whisper(request, response) {
+  if (request.url === `${secret}/health`) return response.writeHead(ready ? 200 : 503).end();
+  if (request.url !== `${secret}/inference`) return response.writeHead(404).end(`File Not Found (${request.url})`);
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  const form = await new Response(Buffer.concat(chunks), { headers: request.headers }).formData();
+  if (Buffer.from(await form.get('file').arrayBuffer()).toString('latin1', 0, 4) !== 'RIFF') return response.writeHead(400).end('Invalid request');
+  const word = ([text, start, end]) => ({ word: text, start, end, t_dtw: -1, probability: 1 });
+  const lines = [
+    [[' Hel', 0, 0.2], ['lo', 0.2, 0.4], [' from', 0.4, 0.6], [process.argv.includes('-ng') ? ' CPU' : ' GPU', 0.6, 0.9], ['.', 1.4, 1.4]],
+    [[` ${form.get('language') ?? 'auto'}`, 1.5, 1.8], [` ${form.get('prompt') ?? 'end'}`, 1.8, 2]],
+  ].map((line) => line.map(word));
+  const segments = lines.map((words, id) => ({ id, text: words.map((w) => w.word).join(''), start: words[0].start, end: words.at(-1).end, tokens: [1], words, temperature: 0, avg_logprob: -0.1, no_speech_prob: 0 }));
+  response.setHeader('Content-Type', 'application/json').end(JSON.stringify({ task: 'transcribe', language: 'english', duration: 2, text: segments.map((s) => `${s.text}\n`).join(''), segments }));
+}
 let ready = false;
 setTimeout(() => (ready = true), option('-m').includes('slow') ? 60_000 : 100);
 
 createServer(async (request, response) => {
+  if (secret) return whisper(request, response);
   if (request.url === '/health') return response.writeHead(ready ? 200 : 503).end();
   if (request.headers.authorization !== `Bearer ${process.env.LLAMA_API_KEY}`) return response.writeHead(401).end('{"error":{"message":"Invalid API Key"}}');
   if (request.url === '/v1/models') return response.setHeader('Content-Type', 'application/json').end(JSON.stringify({ data: [{ id: option('--alias') }] }));

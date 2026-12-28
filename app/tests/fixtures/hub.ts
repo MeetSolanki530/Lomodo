@@ -20,9 +20,12 @@ export async function startHub(repo: string, files: HubFile[], delay = 0, more: 
       return json(pages.filter((p) => p.id.toLowerCase().includes(url.searchParams.get('search')!.toLowerCase()) && (!task || p.task === task) && tags.every((t) => p.tags?.includes(t)))
         .map((p) => ({ id: p.id, downloads: 12345, pipeline_tag: p.task, tags: p.tags, gguf: { architecture: p.kind }, siblings: p.files.map((f) => ({ rfilename: f.path })) })));
     }
+    const one = pages.find((p) => url.pathname === `/api/models/${p.id}`);
+    if (one) return json({ id: one.id, downloads: 0, pipeline_tag: one.task, tags: one.tags });
     const page = pages.find((p) => url.pathname === `/api/models/${p.id}/tree/main`);
     if (page) {
-      return json(page.files.map((f) => ({ path: f.path, size: f.size ?? f.data!.length, lfs: { oid: f.sha ?? createHash('sha256').update(f.data ?? '').digest('hex') } })));
+      // Like the site: files in folders are not in this list.
+      return json(page.files.filter((f) => !f.path.includes('/')).map((f) => ({ path: f.path, size: f.size ?? f.data!.length, lfs: { oid: f.sha ?? createHash('sha256').update(f.data ?? '').digest('hex') } })));
     }
     const data = pages.flatMap((p) => p.files.map((f) => ({ ...f, at: `/${p.id}/resolve/main/${f.path}` }))).find((f) => url.pathname === f.at || url.pathname === `/release/${f.path}`)?.data;
     const [, from, to] = /bytes=(\d+)-(\d+)/.exec(request.headers.range ?? '') ?? [];

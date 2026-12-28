@@ -14,7 +14,7 @@ it('gives a full example for every language and call', () => {
     expect(code).toContain('sk-1');
     expect(code).not.toMatch(/undefined|:id/);
     if (language === 'curl') expect(code).toContain(path.replace(':id', 'my-model'));
-    if (id !== 'models') expect(code).toContain('my-model');
+    if (!['models', 'upload', 'files'].includes(id)) expect(code).toContain('my-model');
   }
 });
 

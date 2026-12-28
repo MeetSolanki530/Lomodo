@@ -69,6 +69,34 @@ describe('engine setup', () => {
     expect(existsSync(join(home, 'packed', 'a.zip'))).toBe(true);
   });
 
+  it('adds a part that is new in this version, and leaves the rest alone', async () => {
+    const data = zip('tool.exe');
+    const engine = join(home, 'engine');
+    mkdirSync(join(engine, 'b1', 'llama'), { recursive: true });
+    writeFileSync(join(engine, 'b1', 'llama', 'llama-server.exe'), 'mine');
+    mkdirSync(join(home, 'packed', 'Release'), { recursive: true });
+    for (const name of ['wanted.exe', 'other.exe']) writeFileSync(join(home, 'packed', 'Release', name), name);
+    execFileSync(join(process.env.SystemRoot!, 'System32', 'tar.exe'), ['-a', '-cf', 'w.zip', 'Release'], { cwd: join(home, 'packed') });
+    const packed = readFileSync(join(home, 'packed', 'w.zip'));
+    // The large part is not in the packed folder. It is not needed either.
+    const build: Build = { name: 'b1', files: [{ folder: 'llama', name: 'a.zip', bytes: data.length, sha256: sha256(data) },
+      { folder: 'whisper', name: 'w.zip', bytes: packed.length, sha256: sha256(packed), only: ['Release/wanted.exe'] }] };
+    const setup = new Setup(engine, () => {}, 'http://127.0.0.1:9/', async () => build, '', join(home, 'packed'));
+    expect(await setup.missing()).toBe('b1');
+    await setup.start();
+    expect(await setup.missing()).toBe('');
+    expect(readdirSync(join(engine, 'b1', 'whisper'))).toEqual(['wanted.exe']);
+    expect(readFileSync(join(engine, 'b1', 'llama', 'llama-server.exe'), 'utf8')).toBe('mine');
+    expect(readdirSync(engine)).toEqual(['b1']);
+  });
+
+  it('gives every part its official place and checksum', () => {
+    for (const { files } of Object.values(builds)) {
+      expect(files.map((f) => f.folder)).toEqual(files.length === 3 ? ['llama', 'cudart', 'whisper'] : ['llama', 'whisper']);
+      for (const f of files) expect([f.site?.startsWith('https://github.com/ggml-org/'), f.sha256.length]).toEqual([true, 64]);
+    }
+  });
+
   it('refuses a packed or downloaded engine that someone changed', async () => {
     const good = zip('llama-server.exe');
     const bad = Buffer.from(good);

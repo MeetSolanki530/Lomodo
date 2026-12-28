@@ -9,6 +9,7 @@ import type { ApiRequest, Decisions, Embeddings, Settings, Status } from '../../
 import { WORKING_ROOM, fitOf, memoryGb } from '../../src/lib/format.ts';
 import { type Gateway, why } from '../api/gateway.ts';
 import { LAST_TOKEN, RANK, type LocalModel } from '../models/library.ts';
+import { WHISPER } from './builds.ts';
 import { SAMPLE } from './sample.ts';
 import { languageOf, spoken } from '../api/spoken.ts';
 import { inOneStep, runs } from '../models/supported.ts';
@@ -26,7 +27,7 @@ const LONGEST_TEXT = 8192;
 /** The same for decision models that read everything in one step. d1 cuts what is longer. */
 const LONGEST_CASE = 16_384;
 
-/** Runs one llama-server process for the model in use. Loading another model always unloads the first. */
+/** Runs one engine process for the model in use: llama.cpp, or whisper.cpp for its own models. Loading another model always unloads the first. */
 export class Engine {
   status: Status = {
     state: 'stopped', modelId: null, address: '', device: '', memoryUsed: 0, memoryTotal: 0, ramUsed: 0, ramTotal: totalmem(), gpuLoad: 0, cpuLoad: 0, engine: '', voices: [], stale: false,
@@ -60,6 +61,11 @@ export class Engine {
     return process.env.ENGINE_COMMAND ? JSON.parse(process.env.ENGINE_COMMAND) : [join(this.root(), 'llama', 'llama-server.exe')];
   }
 
+  /** It finds the files that calculate in the folder it is started in. */
+  get #whisper(): { command: string[]; folder?: string } {
+    return process.env.ENGINE_COMMAND ? { command: this.#command } : { command: [join(this.root(), 'whisper', 'whisper-server.exe')], folder: join(this.root(), 'llama') };
+  }
+
   address() {
     return `http://127.0.0.1:${this.settings().port}`;
   }
@@ -68,7 +74,7 @@ export class Engine {
     const engine = await run(this.#command[0]!, [...this.#command.slice(1), '--version'], { env: this.#env(), windowsHide: true }).then(
       ({ stdout, stderr }) => {
         const found = /version: (\S+) \(build (\d+)/.exec(stdout + stderr);
-        return found ? `llama.cpp ${found[1]} (b${found[2]})` : '';
+        return found ? `llama.cpp ${found[1]} (b${found[2]}), whisper.cpp ${WHISPER.version}` : '';
       }, () => '');
     if (this.#closed) return;
     this.#set({ engine });
@@ -105,6 +111,9 @@ export class Engine {
 
   /** Called every second. Protects the PC when RAM runs out, whichever program used it. */
   async guard() {
+    const { whisper } = this.gateway.target ?? {};
+    const { idleMinutes } = this.settings();
+    if (whisper && idleMinutes && !this.gateway.writing && Date.now() - this.gateway.lastWritten > idleMinutes * 60_000) return this.stop();
     this.#low = this.#child && this.freeMemory() < DANGER ? this.#low + 1 : 0;
     if (this.#low < 3) return;
     this.#low = 0;
@@ -139,7 +148,13 @@ export class Engine {
       await this.#end();
       return turn === this.#turn ? this.#launch(model, turn) : null;
     });
-    if (started) await this.#ready(model, turn, started);
+    if (!started) return;
+    await this.#ready(model, turn, started).catch(async (error) => {
+      if (!started.again || turn !== this.#turn) throw error;
+      // The graphics card refused, for example because another program filled it. The processor always works.
+      const second = await this.#inLine(async () => (turn === this.#turn ? this.#launch(model, turn, true) : null));
+      if (second) await this.#ready(model, turn, second);
+    });
   }
 
   #inLine<T>(work: () => Promise<T>): Promise<T> {
@@ -158,7 +173,13 @@ export class Engine {
     }
   }
 
-  async #launch(model: LocalModel, turn: number) {
+  /** Whisper goes to the graphics card as a whole, or not at all. */
+  #whisperArgs(model: LocalModel, inner: { url: string; key: string }, onCpu: boolean) {
+    return ['-m', model.file, '--host', '127.0.0.1', '--port', new URL(inner.url).port, '--request-path', `/${inner.key}`,
+      '-l', 'auto', '-nlp', '-t', String(Math.max(1, Math.min(8, Math.floor(cpus().length / 2)))), ...(onCpu ? ['-ng'] : [])];
+  }
+
+  async #launch(model: LocalModel, turn: number, onCpu = false) {
     const settings = this.settings();
     this.#launched = settings;
     this.#set({ state: 'loading', modelId: model.id, address: this.address(), error: undefined, stale: false });
@@ -175,6 +196,12 @@ export class Engine {
     // The engine is private: only the gateway and this app know its port and key.
     const inner = { url: `http://127.0.0.1:${await freePort()}`, key: randomBytes(24).toString('hex') };
     if (turn !== this.#turn) return null;
+    const cpuOnly = onCpu || model.bytes + WORKING_ROOM > this.status.memoryTotal - this.status.memoryUsed;
+    if (model.whisper) {
+      const args = this.#whisperArgs(model, inner, cpuOnly);
+      // It has no key, so its address holds one.
+      return this.#run(this.#whisper, args, { ...inner, url: `${inner.url}/${inner.key}` }, !cpuOnly);
+    }
     const args = ['-m', model.file, ...(model.visionFile ? ['--mmproj', model.visionFile] : []), '--alias', model.short,
       '--host', '127.0.0.1', '--port', new URL(inner.url).port,
       '--cors-origins', 'localhost', ...(settings.idleMinutes ? ['--sleep-idle-seconds', String(settings.idleMinutes * 60)] : [])];
@@ -197,8 +224,13 @@ export class Engine {
     if (!model.chats && !model.transcribes) { /* It writes no answers. */ }
     else if (model.audioOut && !model.thinking) args.push('--reasoning', 'off');
     else if (settings.thinkTokens) args.push('--reasoning-budget', String(settings.thinkTokens));
+    return this.#run({ command: this.#command }, args, inner, false);
+  }
+
+  /** With 'again', a failure at the start is not the end, because there is another way. */
+  #run({ command, folder }: { command: string[]; folder?: string }, args: string[], inner: { url: string; key: string }, again: boolean) {
     // The key travels in the environment, because other programs can read a command line.
-    const child = spawn(this.#command[0]!, [...this.#command.slice(1), ...args], { env: { ...this.#env(), LLAMA_API_KEY: inner.key }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(command[0]!, [...command.slice(1), ...args], { env: { ...this.#env(), LLAMA_API_KEY: inner.key }, cwd: folder, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     this.#child = child;
     if (child.pid) {
       writeFileSync(this.#pidFile, String(child.pid));
@@ -214,9 +246,10 @@ export class Engine {
       const fail = (reason: string) => {
         if (this.#child === child) {
           this.#child = null;
+          rmSync(this.#pidFile, { force: true });
+          if (again && this.status.state === 'loading') return reject(new Error(reason));
           this.#launched = null;
           this.gateway.release(why(reason));
-          rmSync(this.#pidFile, { force: true });
           this.#set({ state: 'failed', modelId: null, voices: [], error: reason });
         }
         reject(new Error(reason));
@@ -225,7 +258,7 @@ export class Engine {
       child.once('exit', () => { file.end(); fail(explain(log)); });
     });
     ended.catch(() => {});
-    return { inner, ended };
+    return { inner, ended, again };
   }
 
   async #ready(model: LocalModel, turn: number, { inner, ended }: { inner: { url: string; key: string }; ended: Promise<never> }) {
@@ -244,7 +277,8 @@ export class Engine {
       : {};
     if (turn !== this.#turn) return;
     const voices: string[] = Array.isArray(props.voices) ? props.voices.map((v: string | { id: string }) => (typeof v === 'string' ? v : v.id)) : [];
-    this.gateway.target = { ...inner, id: model.id, voices, hears: model.audioIn, speaks: model.audioOut, embeds: model.embeds, decides: model.decides, chats: model.chats };
+    this.gateway.target = { ...inner, id: model.id, voices, hears: model.audioIn, speaks: model.audioOut, embeds: model.embeds, decides: model.decides, chats: model.chats, whisper: model.whisper };
+    this.gateway.lastWritten = Date.now();
     this.#set({ state: 'running', voices });
     await this.measure();
   }
@@ -353,11 +387,15 @@ export class Engine {
     const parsed = () => { try { return JSON.parse(body ?? '{}'); } catch { throw new Error('The request is not valid JSON.'); } };
     if (path === '/v1/realtime') return talk(this.address().replace('http', 'ws') + path, headers, parsed().events, signal);
     let send: string | FormData | undefined = body;
-    if (path === '/v1/audio/transcriptions') {
+    if (path === '/v1/audio/transcriptions' || (path === '/v1/files' && method === 'POST')) {
       send = new FormData();
       for (const [name, value] of Object.entries(parsed())) send.append(name, String(value));
       send.append('file', new Blob([SAMPLE], { type: 'audio/wav' }), 'speech.wav');
-    } else if (body !== undefined) headers['Content-Type'] = 'application/json';
+    } else if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      // As for live voice, the reader sees a short word in place of the recording.
+      send = body.replace(/"(data:audio\/wav;base64,)?SAMPLE"/g, (_, start = '') => `"${start}${SAMPLE.toString('base64')}"`);
+    }
     return fetch(this.address() + path, { method, headers, body: send, signal })
       .catch((error: Error) => { throw signal.aborted ? error : new Error('The API did not answer. Another program may be using its port.'); });
   }
@@ -377,7 +415,7 @@ export class Engine {
     const pid = Number(readFileSync(this.#pidFile, 'utf8'));
     rmSync(this.#pidFile, { force: true });
     const { stdout } = await run('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH']).catch(() => ({ stdout: '' }));
-    if (!pid || !stdout.toLowerCase().includes('llama-server.exe')) return;
+    if (!pid || !/(llama|whisper)-server\.exe/i.test(stdout)) return;
     try { process.kill(pid); } catch { /* It closed by itself in the meantime. */ }
   }
 }

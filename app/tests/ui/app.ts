@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Store } from '../../bridge/store.ts';
-import { testDecider, testEars, testEmbedder, testHelper, testModel } from '../fixtures/gguf.ts';
+import { testDecider, testEars, testEmbedder, testHelper, testModel, testWhisper } from '../fixtures/gguf.ts';
 import { startHub } from '../fixtures/hub.ts';
 
 export { expect };
@@ -23,6 +23,7 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
     for (const name of models) {
       const folder = join(home, 'models', name);
       mkdirSync(folder, { recursive: true });
+      if (name.startsWith('Whisper')) { writeFileSync(join(folder, `ggml-${name.slice(8)}-q5_1.bin`), testWhisper()); continue; }
       const embeds = name.startsWith('Embed');
       writeFileSync(join(folder, 'model-Q4_K_M.gguf'), embeds ? testEmbedder(name) : name.startsWith('Ears') ? testEars(name) : name.startsWith('Judge') ? testDecider(name, 'laya') : testModel(name));
       if (embeds) continue;
@@ -40,6 +41,7 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
     ], 60, [
       { id: 'maker/Listen-GGUF', kind: 'qwen3vl', task: 'automatic-speech-recognition', files: [{ path: 'Listen-Q8_0.gguf', data: testEars('Listen') }, { path: 'mmproj-Listen-Q8_0.gguf', data: testHelper(['audio']) }] },
       { id: 'maker/Whisper-for-others', kind: 'whisper', task: 'automatic-speech-recognition', files: [{ path: 'w-Q8_0.gguf', size: 9 }] },
+      { id: 'ggerganov/whisper.cpp', files: [{ path: 'ggml-tiny-q5_1.bin', data: testWhisper(1000) }, { path: 'ggml-large-v3-turbo-q5_0.bin', size: 574_000_000 }, { path: 'ggml-tiny.bin', size: 77_000_000 }] },
     ]);
     // APP_BUILT=1 tests the service and page of the installer instead of the dev server.
     const command = process.env.APP_BUILT ? [join(project, 'build/service/service.mjs')] : [join(project, 'node_modules/vite/bin/vite.js'), '--port', String(port), '--strictPort'];

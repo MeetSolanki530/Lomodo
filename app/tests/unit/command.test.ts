@@ -14,7 +14,7 @@ import type { Settings, Status } from '../../src/lib/backend/types.ts';
 import { testEmbedder, testModel } from '../fixtures/gguf.ts';
 import { startHub } from '../fixtures/hub.ts';
 
-const model = (id: string, name = id) => ({ id, name, short: tidy(name), chats: true, transcribes: false, decides: false, bytes: 2e9, quant: '', contextMax: 0, vision: false, audioIn: false, audioOut: false, thinking: false, embeds: false, licence: '' });
+const model = (id: string, name = id) => ({ id, name, short: tidy(name), chats: true, transcribes: false, whisper: false, decides: false, bytes: 2e9, quant: '', contextMax: 0, vision: false, audioIn: false, audioOut: false, thinking: false, embeds: false, licence: '' });
 
 describe('choosing a model by name', () => {
   const omni = model('LFM3-GGUF/lfm3-omni-Q8_0.gguf', 'LFM3 Omni 2B');

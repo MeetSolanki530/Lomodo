@@ -2,7 +2,7 @@
 // Needs Rust, the Visual C++ Build Tools and the official Node for Windows.
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { builds, RELEASE } from '../bridge/engine/builds.ts';
+import { builds, RELEASE, WHISPER } from '../bridge/engine/builds.ts';
 import { copyFileSync, createReadStream, createWriteStream, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -53,13 +53,16 @@ function addRuntime() {
 async function addEngines() {
   const kept = join(app, '../step0/downloads');
   mkdirSync(kept, { recursive: true });
-  const release = await (await fetch(`https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/${RELEASE}`)).json();
-  const official = new Map(release.assets?.map((a) => [a.name, a.digest]));
-  await Promise.all(Object.values(builds).flatMap((b) => b.files).map(async ({ name, sha256 }) => {
-    if (official.get(name) !== `sha256:${sha256}`) throw new Error(`${name}: GitHub gives another checksum than ours.`);
+  const releases = await Promise.all([`llama.cpp/releases/tags/${RELEASE}`, `whisper.cpp/releases/tags/${WHISPER.release}`]
+    .map(async (path) => (await fetch(`https://api.github.com/repos/ggml-org/${path}`)).json()));
+  const official = new Map(releases.flatMap((r) => r.assets ?? []).map((a) => [a.browser_download_url, a.digest]));
+  // Whisper is a part of every build.
+  const parts = new Map(Object.values(builds).flatMap((b) => b.files).map((f) => [f.name, f]));
+  await Promise.all([...parts.values()].map(async ({ name, sha256, site }) => {
+    if (official.get(site + name) !== `sha256:${sha256}`) throw new Error(`${name}: GitHub gives another checksum than ours.`);
     const file = join(kept, name);
     if (!existsSync(file)) {
-      const response = await fetch(`https://github.com/ggml-org/llama.cpp/releases/download/${RELEASE}/${name}`);
+      const response = await fetch(site + name);
       if (!response.ok) throw new Error(`${name}: ${response.status}`);
       await pipeline(Readable.fromWeb(response.body), createWriteStream(`${file}.part`));
       renameSync(`${file}.part`, file);
@@ -84,6 +87,7 @@ async function addLicences() {
   add('Lomodo', readFileSync(join(app, '../LICENSE'), 'utf8').trim());
   add(`Node.js ${process.version}`, await text(`https://raw.githubusercontent.com/nodejs/node/${process.version}/LICENSE`));
   add('llama.cpp', await text('https://raw.githubusercontent.com/ggml-org/llama.cpp/b13368/LICENSE'));
+  add(`whisper.cpp ${WHISPER.version}`, await text(`https://raw.githubusercontent.com/ggml-org/whisper.cpp/${WHISPER.release}/LICENSE`));
   add('NVIDIA CUDA runtime', 'From the llama.cpp release. See https://docs.nvidia.com/cuda/eula/');
   add('Microsoft Visual C++ runtime', 'Redistributed under the Microsoft Visual Studio licence terms.');
   const { dependencies } = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'));

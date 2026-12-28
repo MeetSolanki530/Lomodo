@@ -3,7 +3,9 @@
 
 #[path = "../../src/job.rs"]
 mod job;
+mod ogg;
 mod path;
+mod sound;
 
 use std::{env, error::Error, process::Command};
 use windows_sys::Win32::{Foundation::TRUE, System::Console::SetConsoleCtrlHandler};
@@ -13,6 +15,7 @@ fn main() {
     let code = match args.first().and_then(|a| a.to_str()) {
         Some("--add-to-path") => path::change(true).map(|()| 0),
         Some("--remove-from-path") => path::change(false).map(|()| 0),
+        Some("--decode") => sound::decode(&text(&args, 1), text(&args, 2).parse().unwrap_or(usize::MAX)),
         None => run(&["help".into()]),
         _ => run(&args),
     };
@@ -20,6 +23,10 @@ fn main() {
         eprintln!("lomodo could not start: {reason}");
         1
     }));
+}
+
+fn text(args: &[std::ffi::OsString], at: usize) -> String {
+    args.get(at).map(|a| a.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// This program is in service/cli, and the service is one folder up.

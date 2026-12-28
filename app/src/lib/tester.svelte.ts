@@ -14,6 +14,7 @@ export class Tester {
   ids = $state<Partial<Record<EndpointId, string>>>({});
   #trials = $state<Partial<Record<EndpointId, Trial>>>({});
   #lastResponse = $state('');
+  #lastFile = $state('');
   answer = $state.raw<Shown | null>(null);
   failure = $state('');
   running = $state<AbortController | null>(null);
@@ -25,7 +26,7 @@ export class Tester {
 
   trialOf(call: Endpoint) { return this.#trials[call.id] ?? trialsFor(call.id, this.app.model)[0]; }
   bodyOf(call: Endpoint) { return this.bodies[call.id] ?? (call.body ? pretty(this.#plain(call)!) : ''); }
-  idOf(call: Endpoint) { return this.ids[call.id] ?? (call.id === 'model' ? this.name : this.#lastResponse); }
+  idOf(call: Endpoint) { return this.ids[call.id] ?? (call.id === 'model' ? this.name : call.id === 'file' || call.id === 'removeFile' ? this.#lastFile : this.#lastResponse); }
   #plain(call: Endpoint) {
     const trial = this.trialOf(call);
     return trial ? requestFor(call.id, trial, this.name) : call.body?.(this.name);
@@ -62,6 +63,7 @@ export class Tester {
       const sound = reader.sound;
       show(sound ? URL.createObjectURL(toWav(sound, reader.rate)) : '');
       if (call.id === 'responses') this.#lastResponse = /"id":\s*"(resp_[\w-]+)"/.exec(reader.raw)?.[1] ?? this.#lastResponse;
+      if (call.id === 'upload') this.#lastFile = /"id":\s*"(file-\w+)"/.exec(reader.raw)?.[1] ?? this.#lastFile;
     } catch (error) {
       if (!control.signal.aborted) this.failure = error instanceof Error ? error.message : String(error);
     } finally {

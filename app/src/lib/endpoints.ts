@@ -1,6 +1,6 @@
 import type { Model } from './backend/types.ts';
 
-export type EndpointId = 'chat' | 'responses' | 'response' | 'removeResponse' | 'messages' | 'countTokens' | 'embeddings' | 'decide' | 'speech' | 'transcription' | 'realtime' | 'models' | 'model';
+export type EndpointId = 'chat' | 'responses' | 'response' | 'removeResponse' | 'messages' | 'countTokens' | 'embeddings' | 'decide' | 'upload' | 'files' | 'file' | 'removeFile' | 'speech' | 'transcription' | 'realtime' | 'models' | 'model';
 /** What the loaded model must be able to do. */
 export type Need = 'chats' | 'embeds' | 'decides' | 'speaks' | 'hears';
 export interface Endpoint {
@@ -22,7 +22,7 @@ export const angry = { type: 'noul', instructions: 'Is the customer angry?' };
 const messages = [{ role: 'user', content: question }];
 
 /** The whole public API, in the order of the page. */
-export const groups: { id: 'text' | 'anthropic' | 'numbers' | 'decisions' | 'sound' | 'list'; endpoints: Endpoint[] }[] = [
+export const groups: { id: 'text' | 'anthropic' | 'numbers' | 'decisions' | 'sound' | 'files' | 'list'; endpoints: Endpoint[] }[] = [
   { id: 'text', endpoints: [
     { id: 'chat', method: 'POST', path: '/chat/completions', need: 'chats', body: (model) => ({ model, messages }),
       fields: { 'messages*': 'list', model: 'string', stream: 'boolean', max_tokens: 'number', temperature: 'number', tools: 'list', tool_choice: 'string or object', parallel_tool_calls: 'boolean', response_format: 'object', chat_template_kwargs: 'object' } },
@@ -49,8 +49,14 @@ export const groups: { id: 'text' | 'anthropic' | 'numbers' | 'decisions' | 'sou
     { id: 'speech', method: 'POST', path: '/audio/speech', need: 'speaks', body: (model) => ({ model, voice: 'alloy', input: 'Hello from my own PC.', response_format: 'wav' }),
       fields: { 'input*': 'string', model: 'string', voice: 'string', response_format: 'string' } },
     { id: 'transcription', method: 'POST', path: '/audio/transcriptions', need: 'hears', body: (model) => ({ model, response_format: 'json' }),
-      fields: { 'file*': 'file', model: 'string', response_format: 'string', stream: 'boolean', temperature: 'number' } },
+      fields: { 'file*': 'file', model: 'string', response_format: 'string', 'timestamp_granularities[]': 'string', language: 'string', prompt: 'string', stream: 'boolean', temperature: 'number' } },
     { id: 'realtime', method: 'GET', path: '/realtime', need: 'speaks', fields: {}, body: () => ({}) },
+  ] },
+  { id: 'files', endpoints: [
+    { id: 'upload', method: 'POST', path: '/files', body: () => ({ purpose: 'user_data' }), fields: { 'file*': 'file', 'purpose*': 'string' } },
+    { id: 'files', method: 'GET', path: '/files', fields: {} },
+    { id: 'file', method: 'GET', path: '/files/:id', fields: { 'id*': 'string' } },
+    { id: 'removeFile', method: 'DELETE', path: '/files/:id', fields: { 'id*': 'string' } },
   ] },
   { id: 'list', endpoints: [
     { id: 'models', method: 'GET', path: '/models', fields: {} },

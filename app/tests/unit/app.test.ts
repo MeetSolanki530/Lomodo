@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/lib/app.svelte.ts';
 import type { AppEvent, Backend, Chat, Settings } from '../../src/lib/backend/types.ts';
 
-const model = { id: 'm', name: 'Test', short: 'test', chats: true, transcribes: false, decides: false, bytes: 1, quant: '', contextMax: 0, vision: true, audioIn: true, audioOut: false, thinking: true, embeds: false, licence: '' };
+const model = { id: 'm', name: 'Test', short: 'test', chats: true, transcribes: false, whisper: false, decides: false, bytes: 1, quant: '', contextMax: 0, vision: true, audioIn: true, audioOut: false, thinking: true, embeds: false, licence: '' };
 const status = (modelId: string | null): AppEvent => ({
   type: 'status',
   status: { state: modelId ? 'running' : 'stopped', modelId, address: '', device: '', memoryUsed: 0, memoryTotal: 0, ramUsed: 0, ramTotal: 0, gpuLoad: 0, cpuLoad: 0, engine: '', voices: [], stale: false },

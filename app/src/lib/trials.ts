@@ -2,7 +2,7 @@ import type { Model } from './backend/types.ts';
 import { type EndpointId, angry, complaint, question } from './endpoints.ts';
 
 /** What the API page can try with one call. Each fills in the request, which the reader can still change. */
-export type Trial = 'text' | 'json' | 'tool' | 'picture' | 'typed' | 'spoken' | 'yesNo' | 'choice' | 'score';
+export type Trial = 'text' | 'json' | 'tool' | 'picture' | 'recording' | 'words' | 'subtitles' | 'times' | 'typed' | 'spoken' | 'yesNo' | 'choice' | 'score';
 export type Switch = 'stream' | 'think';
 type Body = Record<string, unknown>;
 
@@ -14,6 +14,9 @@ const parameters = { type: 'object', properties: { city: { type: 'string' } }, r
 const colour = 'Which colour is this picture? One word.';
 /** A blue square. */
 const picture = 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3PQQkAAAgEsEtiMLMbxgi+hcEKLNXzWgQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQELgtbJkE8luPvCgAAAABJRU5ErkJggg==';
+const heard = 'What is said in this recording?';
+/** The service puts a real recording in its place, which would be too long to read here. */
+const sample = 'data:audio/wav;base64,SAMPLE';
 const user = (content: unknown) => [{ role: 'user', content }];
 
 const requests: Partial<Record<EndpointId, Partial<Record<Trial, Body>>>> = {
@@ -22,12 +25,19 @@ const requests: Partial<Record<EndpointId, Partial<Record<Trial, Body>>>> = {
     json: { messages: user(about), response_format: { type: 'json_schema', json_schema: { name: 'answer', schema } } },
     tool: { messages: user(weather), tools: [{ type: 'function', function: { ...tool, parameters } }] },
     picture: { messages: user([{ type: 'image_url', image_url: { url: `data:image/png;base64,${picture}` } }, { type: 'text', text: colour }]) },
+    recording: { messages: user([{ type: 'input_audio', input_audio: { data: 'SAMPLE', format: 'wav' } }, { type: 'text', text: heard }]) },
   },
   responses: {
     text: { input: question },
     json: { input: about, text: { format: { type: 'json_schema', name: 'answer', schema } } },
     tool: { input: weather, tools: [{ type: 'function', ...tool, parameters }] },
     picture: { input: user([{ type: 'input_image', image_url: `data:image/png;base64,${picture}` }, { type: 'input_text', text: colour }]) },
+    recording: { input: user([{ type: 'input_audio', audio_url: sample }, { type: 'input_text', text: heard }]) },
+  },
+  transcription: {
+    words: { response_format: 'json' },
+    subtitles: { response_format: 'srt' },
+    times: { response_format: 'verbose_json', 'timestamp_granularities[]': 'word' },
   },
   messages: {
     text: { max_tokens: 2000, messages: user(question) },
@@ -54,7 +64,7 @@ const requests: Partial<Record<EndpointId, Partial<Record<Trial, Body>>>> = {
 };
 
 export function trialsFor(id: EndpointId, model: Model | null | undefined): Trial[] {
-  return (Object.keys(requests[id] ?? {}) as Trial[]).filter((t) => t !== 'picture' || model?.vision);
+  return (Object.keys(requests[id] ?? {}) as Trial[]).filter((t) => (t === 'picture' ? model?.vision : t === 'recording' ? model?.audioIn : t === 'subtitles' || t === 'times' ? model?.whisper : true));
 }
 
 export function switchesFor(id: EndpointId, model: Model | null | undefined): Switch[] {

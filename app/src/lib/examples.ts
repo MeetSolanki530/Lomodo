@@ -58,6 +58,13 @@ speech.write_to_file("speech.wav")`,
   transcription: (model) => `with open("speech.wav", "rb") as file:
     text = client.audio.transcriptions.create(model="${model}", file=file)
 print(text.text)`,
+  upload: () => `with open("speech.wav", "rb") as file:
+    uploaded = client.files.create(file=file, purpose="user_data")
+print(uploaded.id)`,
+  files: () => `for file in client.files.list():
+    print(file.id, file.filename)`,
+  file: (id) => `print(client.files.retrieve("${id}"))`,
+  removeFile: (id) => `client.files.delete("${id}")`,
   models: () => `for model in client.models.list():
     print(model.id)`,
   model: (model) => `print(client.models.retrieve("${model}"))`,
@@ -113,13 +120,23 @@ await writeFile("speech.wav", Buffer.from(await speech.arrayBuffer()));`,
   file: createReadStream("speech.wav"),
 });
 console.log(text.text);`,
+  upload: () => `const uploaded = await client.files.create({
+  file: createReadStream("speech.wav"),
+  purpose: "user_data",
+});
+console.log(uploaded.id);`,
+  files: () => `for await (const file of client.files.list()) {
+  console.log(file.id, file.filename);
+}`,
+  file: (id) => `console.log(await client.files.retrieve("${id}"));`,
+  removeFile: (id) => `await client.files.delete("${id}");`,
   models: () => `for await (const model of client.models.list()) {
   console.log(model.id);
 }`,
   model: (model) => `console.log(await client.models.retrieve("${model}"));`,
 };
 const nodeImports: Partial<Record<Shown, string>> = {
-  speech: 'import { writeFile } from "node:fs/promises";\n', transcription: 'import { createReadStream } from "node:fs";\n',
+  speech: 'import { writeFile } from "node:fs/promises";\n', transcription: 'import { createReadStream } from "node:fs";\n', upload: 'import { createReadStream } from "node:fs";\n',
 };
 
 /**
@@ -154,6 +171,10 @@ ${javascript[id](name)}`;
   if (id === 'transcription') return `curl.exe ${url} \`
   -H "${sign}" \`
   -F "model=${name}" \`
+  -F "file=@speech.wav"`;
+  if (id === 'upload') return `curl.exe ${url} \`
+  -H "${sign}" \`
+  -F "purpose=user_data" \`
   -F "file=@speech.wav"`;
   return `$body = @'
 ${JSON.stringify(body(name), null, 2)}

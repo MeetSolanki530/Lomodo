@@ -10,17 +10,17 @@ export function json(response: ServerResponse, status: number, body: unknown) {
 
 const read = new WeakMap<IncomingMessage, Promise<Buffer<ArrayBuffer>>>();
 /** The whole body. A second call gives the same one, because the model is looked up before the request is handled. */
-export function readAll(message: IncomingMessage): Promise<Buffer<ArrayBuffer>> {
+export function readAll(message: IncomingMessage, limit = LIMIT): Promise<Buffer<ArrayBuffer>> {
   let body = read.get(message);
-  if (!body) read.set(message, (body = collect(message)));
+  if (!body) read.set(message, (body = collect(message, limit)));
   return body;
 }
 
-async function collect(message: IncomingMessage): Promise<Buffer<ArrayBuffer>> {
+async function collect(message: IncomingMessage, limit: number): Promise<Buffer<ArrayBuffer>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of message) {
-    if ((size += chunk.length) > LIMIT) throw new ApiError(413, 'too_large', 'The request is larger than 64 MB.');
+    if ((size += chunk.length) > limit) throw new ApiError(413, 'too_large', `The request is larger than ${Math.floor(limit / 1024 ** 2)} MB.`);
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);

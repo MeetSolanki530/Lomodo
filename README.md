@@ -11,7 +11,7 @@ You can chat with them, or use them from other apps through a local API.
 
 ## Download
 
-Get the setup file from the [latest release](https://github.com/MeetSolanki530/Lomodo/releases/latest) (about 1.5 GB) and run it. llama.cpp and CUDA are included, so there is nothing else to install.
+Get the setup file from the [latest release](https://github.com/MeetSolanki530/Lomodo/releases/latest) (about 1.5 GB) and run it. llama.cpp, whisper.cpp and CUDA are included, so there is nothing else to install.
 
 The file isn't signed yet, so Windows may show a warning. Click **More info**, then **Run anyway**.
 
@@ -37,9 +37,11 @@ The search leaves out models that Lomodo can't run. For each size, a bar shows h
 
 ![Searching Hugging Face for GGUF models and choosing a quantization](docs/models.png)
 
-### Speech to text
+### Speech to text with Whisper
 
 Choose a recording or make one, and Lomodo writes it down on your PC. Long recordings work too. You can copy the text or save it as a file.
+
+Whisper runs on the graphics card, or on the processor if you don't have one. The smallest Whisper is a download of 32 MB. Other speech models, such as Cohere Transcribe and Qwen3-ASR, work as well.
 
 ![Transcribing a recording offline](docs/transcribe.png)
 
@@ -68,15 +70,16 @@ Lomodo runs a local server at `http://127.0.0.1:8080/v1` that works with the off
 | Call | What works |
 | --- | --- |
 | `POST /v1/chat/completions` | Streaming, images, sound, tool calls, JSON by schema, thinking on or off |
-| `POST /v1/responses` | The same, and `previous_response_id` to continue a conversation. Answers are kept for 30 days, or not at all with `store: false` |
+| `POST /v1/responses` | The same, sound also as a data URL or an uploaded file, and `previous_response_id` to continue a conversation. Answers are kept for 30 days, or not at all with `store: false` |
 | `GET`, `DELETE /v1/responses/{id}` | Read or delete a kept answer |
 | `POST /v1/messages` | Anthropic Messages: streaming, images, tools, thinking, JSON by schema |
 | `POST /v1/messages/count_tokens` | Length of a conversation in tokens |
 | `POST /v1/embeddings` | One text or a list, as `float` or `base64` |
-| `POST /v1/audio/transcriptions` | WAV, MP3 and FLAC to text or JSON, also streamed |
+| `POST /v1/audio/transcriptions` | WAV, MP3, M4A, FLAC, OGG and WebM to text or JSON, also streamed. With Whisper also `srt`, `vtt`, and the time of each word |
 | `POST /v1/audio/speech` | Text to speech as `wav` or `pcm`, with a model that speaks |
 | `GET /v1/realtime` | Live voice over a WebSocket, with a model that speaks |
 | `POST /v1/systemone` | Typed questions for decision models |
+| `POST`, `GET`, `DELETE /v1/files` | Upload a recording once and ask about it several times. Files up to 100 MB, kept for 30 days |
 | `GET /v1/models` | The models on your PC, and which one is loaded |
 
 Put the short name of a model in `model`; `lomodo list` shows the names. If that model isn't loaded, Lomodo loads it first. You can turn this off in Settings.
@@ -241,6 +244,44 @@ print(text.text)
 Hello from my own PC.
 ```
 
+### Subtitles with Whisper
+
+`whisper-1`, the name OpenAI uses, stands for the Whisper model on your PC.
+
+```python
+with open("speech.wav", "rb") as file:
+    print(client.audio.transcriptions.create(model="whisper-1", file=file, response_format="srt"))
+```
+
+```
+1
+00:00:00,000 --> 00:00:01,920
+Hello from my own PC.
+```
+
+### Ask about a recording
+
+This needs a chat model that can hear, such as LFM3 Omni.
+
+```python
+with open("speech.wav", "rb") as file:
+    recording = client.files.create(file=file, purpose="user_data")
+
+answer = client.responses.create(
+    model="lfm3-omni",
+    temperature=0,
+    input=[{"role": "user", "content": [
+        {"type": "input_audio", "file_id": recording.id},
+        {"type": "input_text", "text": "What does the speaker say?"},
+    ]}],
+)
+print(answer.output_text)
+```
+
+```
+The speaker says, "Hello from my own PC."
+```
+
 ### Decisions
 
 For sorting, routing and yes or no checks (`pip install requests`).
@@ -291,7 +332,7 @@ The setup adds the `lomodo` command.
 
 **Where are my chats?** On your PC, in `%USERPROFILE%\.lomodo`, together with your models and settings.
 
-**Which models can I run?** GGUF models that llama.cpp supports, such as Gemma, Qwen and LFM. A model that is larger than your graphics card's memory runs partly on the processor. Whisper models don't work; choose a speech model from the search instead.
+**Which models can I run?** GGUF models that llama.cpp supports, such as Gemma, Qwen and LFM. A model that is larger than your graphics card's memory runs partly on the processor. Whisper models run with whisper.cpp; under **Models**, choose **Speech to text** as the kind to find them.
 
 **Can other devices use the API?** Yes, if you allow it on the **API** page. They need your key.
 

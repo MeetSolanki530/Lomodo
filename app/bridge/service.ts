@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import type { AppEvent, Calls, Settings, Status } from '../src/lib/backend/types.ts';
 import { identity } from '../src/lib/identity.ts';
 import { Engine } from './engine/engine.ts';
+import { Files } from './api/files.ts';
 import { Gateway } from './api/gateway.ts';
 import { Library, type LocalModel } from './models/library.ts';
 import { Setup } from './engine/setup.ts';
@@ -74,7 +75,7 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
     listeners.forEach((listener) => listener.write(line));
   };
   let built = false;
-  const gateway = new Gateway(store, () => store.settings().key, () => library.models(), () => (store.settings().autoLoad ? (id) => load(id, 'bring') : null));
+  const gateway = new Gateway(store, () => store.settings().key, () => library.models(), () => (store.settings().autoLoad ? (id) => load(id, 'bring') : null), new Files(join(home.data, 'files')));
   const engine: Engine = new Engine(() => setup.root, home.data, join(home.logs, 'engine.log'), () => store.settings(), gateway, () => { send('status'); if (built) onStatus?.(engine.status); });
   built = true;
   const setup: Setup = new Setup(home.engine, (progress) => engine.report(progress));

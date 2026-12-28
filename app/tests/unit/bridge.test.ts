@@ -15,7 +15,7 @@ import { Setup } from '../../bridge/engine/setup.ts';
 import { Store, createKey } from '../../bridge/store.ts';
 import { wavBytes } from '../../src/lib/wav.ts';
 import { listedFor } from '../../bridge/models/supported.ts';
-import { RELEASE } from '../../bridge/engine/builds.ts';
+import { RELEASE, WHISPER } from '../../bridge/engine/builds.ts';
 import { makeGguf, testDecider, testEars, testEmbedder, testHelper, testModel } from '../fixtures/gguf.ts';
 import { startHub } from '../fixtures/hub.ts';
 
@@ -155,7 +155,7 @@ describe('Library', () => {
     expect(l.downloads()).toEqual([]);
     expect(readFileSync(file).equals(data)).toBe(true);
     expect(readdirSync(join(file, '..'))).toEqual(['Large-Q8_0.gguf']);
-    expect(hub.requests.filter((r) => r.includes('bytes=') && !r.endsWith('bytes=0-262143'))).toHaveLength(6);
+    expect(hub.requests.filter((r) => r.includes('bytes=') && !/bytes=0-(32767|262143)$/.test(r))).toHaveLength(6);
     expect(hub.requests.some((r) => r.includes('bytes=1000-'))).toBe(true);
   }, 20_000);
 
@@ -197,6 +197,9 @@ describe('Library', () => {
       { id: 'a/Decider', kind: 'llama', task: 'text-classification', tags: ['decision-model'], files: files(testDecider('D', 'laya')) },
       { id: 'b/Unknown-decider', kind: 'llama', task: 'text-generation', tags: ['decision-model'], files: files(testDecider('U', 'decision2')) },
       { id: 'b/tiny-for-testing-GGUF', kind: 'llama', task: 'text-generation', files: files(testModel('x')) },
+      // Its files are in a folder, which the list of sizes does not show.
+      { id: 'b/In-folders', kind: 'qwen3vl', task: speech, files: files(testEars('x'), ears).map((f) => ({ ...f, path: `gguf/${f.path}` })) },
+      { id: 'b/Eyes-only', kind: 'qwen3vl', task: speech, files: files(testEars('x'), testHelper(['vision'])) },
       { id: 'b/Gone', files: [{ path: 'm.gguf', size: 9 }] },
       { id: 'b/Mixed', kind: 'llama', files: [...files(testModel('x')), { path: 'mtp-m-Q8_0.gguf', data: makeGguf({ 'general.architecture': 'gemma4-assistant' }) }, { path: 'rank.gguf', data: testEmbedder('r', 4) }] },
     ]);
@@ -209,7 +212,7 @@ describe('Library', () => {
     expect(await names('for-testing')).toEqual(['tiny-for-testing']);
     expect(await l.search('', 'decisions')).toMatchObject([{ name: 'Decider', kind: 'decisions' }]);
     expect((await l.repoFiles('b/Mixed')).files.map((f) => f.path)).toEqual(['m-Q8_0.gguf']);
-    for (const id of ['b/Whisper', 'b/Deaf', 'b/Foreign-helper', 'b/New-helper', 'b/Unknown', 'b/Unknown-decider']) {
+    for (const id of ['b/In-folders', 'b/Eyes-only', 'b/Whisper', 'b/Deaf', 'b/Foreign-helper', 'b/New-helper', 'b/Unknown', 'b/Unknown-decider']) {
       expect((await l.repoFiles(id)).files, id).toEqual([]);
       await expect(l.download(id, 'm-Q8_0.gguf', true)).rejects.toThrow('cannot run here');
     }
@@ -234,7 +237,7 @@ const setup = (port: number) => {
   closers.push(() => store.close());
   const engine = new Engine(() => home, home, join(home, 'engine.log'), () => settings, new Gateway(store, () => settings.key, () => [model('good'), model('spare')]), () => {});
   closers.push(() => engine.stop().then(() => engine.gateway.close()));
-  const model = (name: string) => ({ id: name, name, short: name, chats: true, transcribes: false, decides: false, decision: '', added: 0, file: `${name}.gguf`, visionFile: null, kind: '', pooling: 0, embeds: false, bytes: 1, quant: '', contextMax: 0, vision: false, audioIn: true, audioOut: true, thinking: false, licence: '' });
+  const model = (name: string) => ({ id: name, name, short: name, chats: true, transcribes: false, whisper: false, decides: false, decision: '', added: 0, file: `${name}.gguf`, visionFile: null, kind: '', pooling: 0, embeds: false, bytes: 1, quant: '', contextMax: 0, vision: false, audioIn: true, audioOut: true, thinking: false, licence: '' });
   return { engine, model, store, change: (more: Partial<typeof settings>) => { settings = { ...settings, ...more }; } };
 };
 
@@ -268,7 +271,7 @@ describe('Engine', () => {
   it('loads, reports stale settings, and unloads', async () => {
     const { engine, model, change } = setup(18431);
     await engine.start();
-    expect(engine.status).toMatchObject({ engine: 'llama.cpp 9.9.9 (b999)', device: 'RTX 3050 Ti', gpuLoad: 92, memoryTotal: 4096 * 1024 ** 2 });
+    expect(engine.status).toMatchObject({ engine: `llama.cpp 9.9.9 (b999), whisper.cpp ${WHISPER.version}`, device: 'RTX 3050 Ti', gpuLoad: 92, memoryTotal: 4096 * 1024 ** 2 });
     await engine.load(model('good'));
     expect(engine.status).toMatchObject({ state: 'running', modelId: 'good' });
     expect(engine.status.ramUsed).toBeGreaterThan(0);

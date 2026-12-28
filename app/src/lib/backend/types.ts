@@ -20,6 +20,8 @@ export interface Model {
   embeds: boolean;
   /** Made to write down speech, and cannot chat. */
   transcribes: boolean;
+  /** Runs with whisper.cpp instead of llama.cpp, and also knows when each word was said. */
+  whisper: boolean;
   /** Answers typed questions about a text with probabilities. */
   decides: boolean;
   licence: string;

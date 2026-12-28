@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { wavBytes } from '../../src/lib/wav.ts';
 import { expect, test } from './app.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
@@ -482,12 +483,57 @@ test.describe('with a speech model', () => {
   });
 });
 
+test('Whisper is downloaded, loaded and used', async ({ page }) => {
+  await open(page, 'Models');
+  await page.getByLabel('Kind of model').selectOption('speech');
+  await button(page, /Whisper/).click();
+  await expect(page.getByRole('radio')).toHaveCount(2);
+  await expect(page.getByText('Larger ones make fewer mistakes')).toBeVisible();
+  await page.screenshot({ path: 'shots/models-whisper.png' });
+  await page.getByRole('radio', { name: /tiny-q5_1/ }).check();
+  await button(page, 'Download').click();
+  await button(page, 'Load: Whisper tiny').click();
+  await expect(page.getByRole('heading', { name: 'Whisper tiny is ready' })).toBeVisible();
+  await page.locator('input[type=file]').setInputFiles({ name: 'note.wav', mimeType: 'audio/wav', buffer: Buffer.from(wavBytes(Float32Array.from({ length: 32_000 }, (_, i) => 0.3 * Math.sin(i / 4)), 16_000)) });
+  await expect(page.getByRole('log')).toHaveText('Hello from GPU. auto end');
+  await open(page, 'API');
+  // The call that fits the model is open already.
+  await page.getByLabel('Test', { exact: true }).selectOption('Subtitles');
+  await button(page, 'Send').click();
+  await expect(page.getByRole('status').last()).toContainText('00:00:01,500 --> 00:00:02,000');
+  await page.screenshot({ path: 'shots/api-subtitles.png' });
+});
+
+test.describe('sound for other apps', () => {
+  test.use({ models: ['Omni'] });
+  test('a recording in a request, and one that is uploaded first', async ({ page }) => {
+    await button(page, /Omni/).click();
+    await open(page, 'API');
+    await button(page, /Responses$/).click();
+    await page.getByLabel('Test', { exact: true }).selectOption('Recording');
+    await expect(page.getByLabel('Request')).toHaveValue(/base64,SAMPLE/);
+    await expect(page.getByText('A short recording that says')).toBeVisible();
+    await button(page, 'Send').click();
+    // The engine gets the real recording. RIFF begins with these letters in base64.
+    await expect(page.getByRole('status').last()).toContainText('data:audio/wav;base64,UklGR');
+    await button(page, /Upload a file$/).click();
+    await button(page, 'Send').click();
+    await expect(page.getByRole('status').last()).toContainText('speech.wav');
+    await button(page, /Delete a file$/).click();
+    await expect(page.locator('pre').first()).toContainText('client.files.delete("file-');
+    await expect(page.getByLabel('Id in the address')).toHaveValue(/^file-/);
+    await button(page, 'Send').click();
+    await expect(page.getByRole('status').last()).toContainText('deleted');
+  });
+});
+
 test('Transcribe without a speech model finds one that runs here', async ({ page }) => {
   await open(page, 'Transcribe');
   await button(page, 'Find one').click();
   await expect(page.getByLabel('Kind of model')).toHaveValue('speech');
   await expect(button(page, /Listen/)).toBeVisible();
-  await expect(button(page, /Whisper/)).toHaveCount(0);
+  // The official ones, and not the page with files for other programs.
+  await expect(button(page, /Whisper/)).toHaveCount(1);
   await expect(button(page, /Beta-2B/)).toHaveCount(0);
   await button(page, /Listen/).click();
   await expect(page.getByRole('radio', { name: /Q8_0/ })).toBeChecked();
@@ -550,7 +596,7 @@ test('settings stay after a restart of the page', async ({ page }) => {
   await page.getByRole('radio', { name: 'Dark' }).check();
   await page.getByLabel('Context length').selectOption('16384');
   await expect(page.getByText('llama.cpp 9.9.9 (b999)')).toBeVisible();
-  await expect(page.getByText(/^Decisions page:/)).toBeVisible();
+  await expect(page.getByText(/^Whisper: the speech/)).toBeVisible();
   await page.getByText(/^1\.0\.0,/).click();
   await expect(page.getByText('Record your voice, and hear answers read aloud, for models that can.')).toBeVisible();
   await expect(button(page, 'Reload model')).toHaveCount(0);
