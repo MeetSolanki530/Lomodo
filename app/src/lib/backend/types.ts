@@ -96,6 +96,8 @@ export interface Status {
   setup?: EngineSetup;
   /** Settings changed after the model was loaded. */
   stale: boolean;
+  /** Tokens that the loaded model can keep in mind. */
+  context: number;
   error?: string;
 }
 
@@ -214,6 +216,18 @@ export type AppEvent =
   | { type: 'downloads'; downloads: Download[] }
   | { type: 'models'; models: Model[] };
 
+/** An event of live voice, as OpenAI describes it. 'open' comes from us. */
+export interface LiveEvent {
+  type: string;
+  delta?: string;
+  response?: { status?: string; usage?: { output_tokens?: number } };
+  error?: { message?: string };
+}
+export interface LiveLine { send(event: Record<string, unknown>): void; close(): void }
+
+/** 'language' is a code such as en-IN. */
+export interface WindowsVoice { name: string; language: string }
+
 /** Calls answered by the local service. */
 export interface Calls {
   /** Only finds models that the engine can run. */
@@ -239,6 +253,8 @@ export interface Calls {
   newKey(): Promise<string>;
   embed(texts: string[]): Promise<Embeddings>;
   decide(state: string, questions: Record<string, Question>): Promise<Decisions>;
+  /** Those installed in Windows, the usual one first. */
+  windowsVoices(): Promise<WindowsVoice[]>;
   /** What runs now, for the commands in a terminal. */
   overview(): Promise<{ status: Status; downloads: Download[] }>;
   /** Shows the model folder in Explorer. */
@@ -248,7 +264,11 @@ export interface Calls {
 export interface Backend extends Calls {
   onEvent(listener: (event: AppEvent) => void): () => void;
   streamChat: StreamChat;
-  /** Makes a WAV file from a short text. */
+  /** A line for live voice with the model in use. After close() nothing is reported any more. */
+  openLine(onEvent: (event: LiveEvent) => void, onLost: () => void): LiveLine;
+  /** Makes a WAV file with a voice of Windows. */
+  readAloud(text: string, voice: string): Promise<ArrayBuffer>;
+  /** Makes a WAV file from a short text, with the voice of the model. */
   speak(text: string): Promise<Blob>;
   /** Sends a real request to the public address, with the API key. An answer with an error status is an answer too. */
   tryApi(request: ApiRequest, signal: AbortSignal): Promise<ApiAnswer>;

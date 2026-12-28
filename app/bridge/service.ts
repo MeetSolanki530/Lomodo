@@ -3,12 +3,14 @@ import { mkdirSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
+import { type Duplex, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { AppEvent, Calls, Settings, Status } from '../src/lib/backend/types.ts';
 import { identity } from '../src/lib/identity.ts';
 import { Engine } from './engine/engine.ts';
+import { refuse } from './api/live.ts';
 import { Files } from './api/files.ts';
+import { Reader } from './api/reader.ts';
 import { Gateway } from './api/gateway.ts';
 import { Library, type LocalModel } from './models/library.ts';
 import { Setup } from './engine/setup.ts';
@@ -45,6 +47,8 @@ async function readBody(request: IncomingMessage, limit = 64 * 1024 * 1024): Pro
 export interface Service {
   /** Answers the requests under /app, given without that part of the address. */
   handle(request: IncomingMessage, response: ServerResponse): Promise<void>;
+  /** Opens a call with the model, at /live. */
+  upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
   close(): void;
   /** Resolves when the engine is installed, or could not be. */
   ready: Promise<void>;
@@ -74,6 +78,7 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
     const line = `data: ${JSON.stringify(make[what]())}\n\n`;
     listeners.forEach((listener) => listener.write(line));
   };
+  const reader = new Reader();
   let built = false;
   const gateway = new Gateway(store, () => store.settings().key, () => library.models(), () => (store.settings().autoLoad ? (id) => load(id, 'bring') : null), new Files(join(home.data, 'files')));
   const engine: Engine = new Engine(() => setup.root, home.data, join(home.logs, 'engine.log'), () => store.settings(), gateway, () => { send('status'); if (built) onStatus?.(engine.status); });
@@ -111,6 +116,7 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
     newKey: () => createKey(),
     embed: (texts) => engine.embed(texts),
     decide: (state, questions) => engine.decide({ state, questions }),
+    windowsVoices: () => reader.voices(),
     async overview() {
       await engine.measure();
       return { status: engine.status, downloads: library.downloads() };
@@ -132,6 +138,7 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
     clearInterval(timer);
     library.close();
     setup.close();
+    reader.close();
     engine.close();
   };
   process.once('exit', stop);
@@ -172,6 +179,11 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
       }
       if (request.method !== 'POST' || !request.headers['content-type']?.startsWith('application/json')) return reply(405, { error: { message: 'Not allowed.' } });
       const body = (await readBody(request)).toString('utf8');
+      if (request.url === '/voice') {
+        const { text, voice } = JSON.parse(body);
+        const sound = await reader.say(String(text), String(voice));
+        return void response.writeHead(200, { 'Content-Type': 'audio/wav' }).end(sound);
+      }
       if (request.url === '/try') {
         return await whileOpen(async (signal) => {
           const answer = await engine.tryApi(JSON.parse(body), signal);
@@ -196,8 +208,15 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
       reply(500, { error: { message: error instanceof Error ? error.message : String(error) } });
     }
   };
+  const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    if (!isOwnPage(request.headers)) return refuse(socket, '403 Forbidden');
+    if (request.url !== '/live') return refuse(socket, '404 Not Found');
+    engine.active++;
+    socket.once('close', () => { engine.active--; });
+    gateway.call(request, socket, head);
+  };
   return {
-    handle, ready, close() { stop(); store.close(); },
+    handle, upgrade, ready, close() { stop(); store.close(); },
     status: () => engine.status, settings: () => store.settings(), models: () => library.models(), load,
   };
 }

@@ -4,7 +4,7 @@ const span = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000
 
 // All text of the app. A label may appear once per screen (tests check this).
 export const strings = {
-  nav: { label: 'Main', chat: 'Chat', transcribe: 'Transcribe', embeddings: 'Embeddings', decisions: 'Decisions', models: 'Models', downloads: 'Downloads', api: 'API', settings: 'Settings' },
+  nav: { label: 'Main', chat: 'Chat', talk: 'Talk', transcribe: 'Transcribe', embeddings: 'Embeddings', decisions: 'Decisions', models: 'Models', downloads: 'Downloads', api: 'API', settings: 'Settings' },
   running: (n: number) => `Downloads (${n})`,
   memory: {
     choose: 'Choose a model', loading: (name: string) => `Loading ${name}`, menu: 'Your models',
@@ -40,6 +40,33 @@ export const strings = {
       decides: (name: string) => `${name} answers typed questions and cannot chat`,
     },
     needsChat: 'Load a chat model to go on',
+  },
+  talk: {
+    going: (time: string) => `Talk ${time}`, start: 'Start call', mute: 'Mute', unmute: 'Unmute', interrupt: 'Interrupt', hangUp: 'Hang up', save: 'Save as chat',
+    voiceStops: 'Speaking interrupts the answer', voiceHelp: 'Switch this off if the model interrupts itself through your speakers.',
+    ready: (name: string) => `${name} is ready`, loading: (name: string) => `${name} is loading`, how: 'Speak as on the phone. The model answers when you pause.',
+    readBy: (voice: string) => `This model has no voice of its own, so Windows reads its answers with the voice ${voice}.`,
+    idle: 'No model that hears you is loaded', pick: 'Choose the one to use now.', none: 'There is no model on this PC yet that hears you', what: 'These models listen to you. Some answer with a voice of their own, and Windows reads the answers of the others.',
+    find: 'Find one', load: (name: string) => `Load ${name}`, speaks: (languages: string[]) => `It speaks ${languages.length > 1 ? `${languages.slice(0, -1).join(', ')} and ${languages.at(-1)}` : languages[0]}.`,
+    states: { connecting: 'Connecting', listening: 'Listening', hearing: 'Hearing you', thinking: 'Thinking', speaking: 'Speaking', ended: 'Call ended' }, mutedState: 'You are muted',
+    with: (name: string, time: string) => `${name}, ${time}`, transcript: 'What was said', you: (seconds: string) => `You spoke for ${seconds} s`, length: (seconds: string) => `${seconds} s`,
+    wait: (ms: number) => `Answered after ${span(ms)}`, end: { interrupted: 'Interrupted', limit: 'Cut at the longest answer', nothing: 'The model gave no answer. Say it again.' },
+    notes: {
+      blocked: 'Windows or the browser blocks the microphone. Allow it in the Windows privacy settings, then call again.',
+      missing: 'No microphone was found. Connect one, then call again.',
+      taken: 'The microphone did not start. Another program may be using it.',
+      unplugged: 'The microphone was disconnected.',
+      silent: 'No sound comes from the microphone. Check that it is switched on.',
+      refused: 'The model did not take the call. Load it again.',
+      lost: 'The connection to the model was lost.',
+      slow: 'The model took too long, so its answer was stopped. Say it again.',
+      full: 'The call is as long as the model can remember. Start a new one, or choose a longer context length in Settings.',
+      idle: 'Nobody spoke for four minutes.',
+      busy: 'The model was needed for something else.',
+      language: 'There is no voice for the language of this answer.',
+      voiceless: 'Windows has no voice to read the answers. Add one in the Windows settings, under Time & language, Speech.',
+      unread: 'Windows could not read a part of this answer.',
+    },
   },
   transcribe: {
     choose: 'Choose a recording', record: 'Record', stopRecording: 'Stop recording', recorded: 'My recording', noMicrophone: 'The microphone is not available. Check the Windows privacy settings.',

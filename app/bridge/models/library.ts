@@ -325,8 +325,13 @@ export class Library {
   }
 
   async #json(url: URL) {
-    const response = await fetch(url, { signal: AbortSignal.timeout(20_000) }).catch(() => { throw new Error('Cannot reach Hugging Face. Check your internet connection.'); });
+    const response = await fetch(url, { signal: AbortSignal.timeout(20_000) }).catch(unreachable);
     if (!response.ok) throw new Error(`Hugging Face answered with status ${response.status}.`);
-    return response.json();
+    // The answer itself can be slow or break off too.
+    return response.json().catch(unreachable);
   }
+}
+
+function unreachable(error: Error): never {
+  throw new Error(error.name === 'TimeoutError' ? 'Hugging Face took too long to answer. Try again.' : 'Cannot reach Hugging Face. Check your internet connection.');
 }

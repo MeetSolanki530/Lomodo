@@ -1,3 +1,4 @@
+import { readWav, wavBytes } from '../../src/lib/wav.ts';
 import { RATE, decode, tooLarge } from './decode.ts';
 import { ApiError } from './errors.ts';
 
@@ -47,6 +48,16 @@ export async function readable(data: Buffer, given: string, most: number): Promi
   throw bad('This could not be read as sound. Use WAV, MP3, FLAC, M4A, WebM or OGG.');
 }
 
+/** Chat models that hear, such as LFM3 Omni, misunderstand telephone sound (8 kHz) unless it is doubled to the rate they expect. */
+const LOWEST = 11_025;
+const isLow = (data: Buffer) => sniff(data) === 'audio/wav' && data.length >= 28 && data.readUInt32LE(24) < LOWEST;
+function lifted(data: Buffer): Buffer {
+  const sound = isLow(data) ? readWav(new Uint8Array(data).buffer) : null;
+  if (!sound) return data;
+  const { samples, rate } = sound;
+  return Buffer.from(wavBytes(Float32Array.from({ length: samples.length * 2 }, (_, i) => (i % 2 ? (samples[(i - 1) / 2]! + (samples[(i + 1) / 2] ?? 0)) / 2 : samples[i / 2]!)), rate * 2));
+}
+
 /** The sound of one 'input_audio' part, in any of the forms that OpenAI describes. */
 async function take(part: Item, shelf: Shelf, most: number): Promise<{ data: Buffer; type: string }> {
   const { data, format, audio_url: address, file_id: id } = { ...part, ...(part.input_audio as Item | undefined) };
@@ -87,7 +98,7 @@ async function eachSound(items: Item[], hears: boolean, change: (sound: { data: 
       found = true;
       const sound = await take(part, shelf, left).catch((error) => { throw error.code === 'audio_too_large' && !String(error.message).includes('/v1/files') ? tooLarge(UNPACKED) : error; });
       left -= sound.data.length;
-      parts.push(change(sound));
+      parts.push(change({ ...sound, data: lifted(sound.data) }));
     }
     return parts;
   };
@@ -109,4 +120,7 @@ export const withSound = (items: Item[], hears: boolean, shelf: Shelf = () => nu
 /** Chat completions take WAV and MP3 as they are. Other sounds are changed to WAV. */
 export const withChatSound = (messages: Item[], hears: boolean, shelf: Shelf = () => null) =>
   eachSound(messages, hears, ({ data, type }) => ({ type: 'input_audio', input_audio: { data: data.toString('base64'), format: type === 'audio/mpeg' ? 'mp3' : 'wav' } }), shelf,
-    (part) => !['wav', 'mp3'].includes(String((part.input_audio as Item | undefined)?.format)));
+    (part) => {
+      const { format, data } = (part.input_audio ?? {}) as Item;
+      return !['wav', 'mp3'].includes(String(format)) || isLow(Buffer.from(String(data).slice(0, 64), 'base64'));
+    });

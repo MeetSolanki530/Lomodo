@@ -3,6 +3,18 @@ export interface Release { version: string; date: string; changes: string[] }
 /** Newest first. The first entry is the version of the app; a test compares it with package.json. */
 export const releases: Release[] = [
   {
+    version: '1.4.0', date: '2026-12-28', changes: [
+      'Talk page: call a model and speak with it. It answers about a second after your last word, and remembers what was said during the call. The bars move with your voice and with that of the model, and the text follows word by word.',
+      'Speak while it talks, or press Interrupt, and it stops at once. You can mute yourself, open other pages during a call, and save the call as a chat.',
+      'Models with a voice of their own, such as LFM3 Omni, use it. For models that only hear, such as Gemma 4, Windows reads the answers.',
+      'The page tells you what is wrong: no microphone, a blocked or silent one, no fitting model, a language without a voice, or a call that is longer than the model can remember.',
+      'The window no longer asks for the microphone, so it cannot be blocked by a wrong click. The switch in the Windows privacy settings decides.',
+      'Live voice in the API: the engine stops working on an answer when the caller leaves.',
+      'Chat models understand recordings from a telephone (8 kHz) in the API.',
+      'A slow answer from Hugging Face is explained in plain words.',
+    ],
+  },
+  {
     version: '1.3.0', date: '2026-12-28', changes: [
       'Whisper: the speech models of OpenAI run here now, on the graphics card, or on the processor when there is none or it is full. The smallest one is a download of 32 MB.',
       'Whisper tells when each word was said, so the API also gives subtitles (srt, vtt) and times. Apps that ask for "whisper-1" get your Whisper model.',

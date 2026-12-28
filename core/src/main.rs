@@ -14,7 +14,7 @@ use std::{
 };
 use tauri::{
     AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder,
-    webview::{NewWindowResponse, PageLoadEvent},
+    webview::{NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse},
 };
 
 const NAME: &str = "Lomodo";
@@ -139,6 +139,12 @@ fn build(app: &AppHandle, home: &Url) -> tauri::Result<()> {
             }
         })
         .data_directory(service::home().join("window"))
+        // Only our own page is ever shown here, and it asks when a call or a recording is started. Windows has its own switch
+        // for the microphone. Without this, one wrong click would block it for good, with no way back in this window.
+        .on_permission_request(|_, kind| match kind {
+            PermissionKind::Microphone => PermissionResponse::Allow,
+            _ => PermissionResponse::Default,
+        })
         // Links in answers open in the normal browser, never in this window.
         .on_navigation(move |url| {
             let inside = is_own(&own, url);

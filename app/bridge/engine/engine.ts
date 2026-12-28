@@ -30,7 +30,7 @@ const LONGEST_CASE = 16_384;
 /** Runs one engine process for the model in use: llama.cpp, or whisper.cpp for its own models. Loading another model always unloads the first. */
 export class Engine {
   status: Status = {
-    state: 'stopped', modelId: null, address: '', device: '', memoryUsed: 0, memoryTotal: 0, ramUsed: 0, ramTotal: totalmem(), gpuLoad: 0, cpuLoad: 0, engine: '', voices: [], stale: false,
+    state: 'stopped', modelId: null, address: '', device: '', memoryUsed: 0, memoryTotal: 0, ramUsed: 0, ramTotal: totalmem(), gpuLoad: 0, cpuLoad: 0, engine: '', voices: [], stale: false, context: 0,
   };
   #child: ChildProcess | null = null;
   #launched: Settings | null = null;
@@ -279,7 +279,8 @@ export class Engine {
     const voices: string[] = Array.isArray(props.voices) ? props.voices.map((v: string | { id: string }) => (typeof v === 'string' ? v : v.id)) : [];
     this.gateway.target = { ...inner, id: model.id, voices, hears: model.audioIn, speaks: model.audioOut, embeds: model.embeds, decides: model.decides, chats: model.chats, whisper: model.whisper };
     this.gateway.lastWritten = Date.now();
-    this.#set({ state: 'running', voices });
+    const asked = this.#launched?.context ?? 0;
+    this.#set({ state: 'running', voices, context: Math.min(asked, model.contextMax || asked) });
     await this.measure();
   }
 

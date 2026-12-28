@@ -1,12 +1,13 @@
-import type { Backend, Chat, ChatSummary, Decision, Download, Message, Model, Repo, Settings, Status } from './backend/types.ts';
+import type { Backend, Chat, ChatSummary, Decision, Download, Message, Model, Repo, Settings, Status, WindowsVoice } from './backend/types.ts';
 import { RATE, playParts, samplesOf, spokenParts, toWav } from './audio.ts';
+import { Call } from './call/call.svelte.ts';
 import { type Kind, questionFrom } from './decisions.ts';
 import { titleFrom } from './format.ts';
 import { strings } from './strings.ts';
 import { type Comparison, compare, linesOf } from './similarity.ts';
 import { type Transcript, isSilent, joinText, splitSpeech } from './transcript.ts';
 
-export type Screen = 'chat' | 'transcribe' | 'embeddings' | 'decisions' | 'models' | 'downloads' | 'api' | 'settings';
+export type Screen = 'chat' | 'talk' | 'transcribe' | 'embeddings' | 'decisions' | 'models' | 'downloads' | 'api' | 'settings';
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** State shared by the screens. It only talks to the Backend interface. */
@@ -39,9 +40,17 @@ export class App {
   transcript = $state<Transcript | null>(null);
   transcribing = $state(false);
 
+  /** The Talk page: the call that goes on, or the last one. */
+  call = $state.raw<Call | null>(null);
+
   model = $derived(this.models.find((m) => m.id === this.status?.modelId) ?? null);
   ready = $derived(this.status?.state === 'running' && this.model !== null);
   canChat = $derived(this.ready && this.model!.chats);
+
+  canTalk = $derived(this.canChat && this.model!.audioIn);
+  /** Read answers aloud on the Talk page for models without a voice. */
+  windowsVoices = $state.raw<WindowsVoice[] | null>(null);
+  talking = $derived(this.call !== null && this.call.state !== 'ended');
 
   running = $derived(this.downloads.filter((d) => d.state === 'downloading' || d.state === 'checking').length);
 
@@ -67,9 +76,36 @@ export class App {
 
   close() {
     this.#off();
+    this.call?.hangUp();
     this.stopTranscribing();
     this.silence();
     this.stop();
+  }
+
+  async findVoices() {
+    this.windowsVoices ??= await this.backend.windowsVoices().catch(() => []);
+  }
+
+  async startCall() {
+    if (!this.canTalk || this.talking) return;
+    this.stop();
+    this.stopTranscribing();
+    this.silence();
+    const before = this.call;
+    this.call = new Call(this.backend, this.model!, this.status!.context);
+    this.call.voiceStops = before?.voiceStops ?? true;
+    await this.call.start();
+  }
+
+  /** Keeps the last call as a chat, where it can go on in writing. */
+  async saveCall() {
+    const messages = this.call?.messages() ?? [];
+    if (!messages.length || this.talking) return;
+    const title = titleFrom(messages.find((m) => m.role === 'assistant')!.text);
+    const chat: Chat = { id: crypto.randomUUID(), title, updated: Date.now(), messages };
+    if (!(await this.attempt(() => this.#save(chat)))) return;
+    this.call = null;
+    await this.openChat(chat.id);
   }
 
   async openChat(id: string | null) {
@@ -117,6 +153,7 @@ export class App {
 
   /** Reads an answer aloud with the voice of the model in use. */
   async speak(message: Message) {
+    this.call?.hangUp('busy');
     this.silence();
     const control = new AbortController();
     this.#voice = control;
@@ -148,6 +185,8 @@ export class App {
   }
 
   async #answer(chat: Chat) {
+    // The engine does one thing at a time.
+    this.call?.hangUp('busy');
     this.silence();
     const control = new AbortController();
     this.#reply = control;
@@ -218,6 +257,7 @@ export class App {
   async transcribe(file: Blob, name: string) {
     if (!this.ready || !this.model!.audioIn || this.transcribing) return;
     const control = new AbortController();
+    this.call?.hangUp('busy');
     this.#listening = control;
     this.transcribing = true;
     if (this.transcript) URL.revokeObjectURL(this.transcript.sound);
@@ -267,6 +307,7 @@ export class App {
   }
 
   async load(id: string) {
+    this.call?.hangUp('busy');
     this.stop();
     this.stopTranscribing();
     this.silence();
@@ -282,6 +323,7 @@ export class App {
   }
 
   async unload() {
+    this.call?.hangUp('busy');
     this.stop();
     this.stopTranscribing();
     this.silence();

@@ -1,13 +1,13 @@
 <script lang="ts">
   import type { App, Screen } from '../lib/app.svelte.ts';
-  import { memoryGb } from '../lib/format.ts';
+  import { clock, memoryGb } from '../lib/format.ts';
   import { identity } from '../lib/identity.ts';
   import { strings } from '../lib/strings.ts';
   import Icon from './Icon.svelte';
 
   let { app }: { app: App } = $props();
   const text = strings.memory;
-  const screens: Screen[] = ['chat', 'transcribe', 'embeddings', 'decisions', 'models', 'downloads', 'api', 'settings'];
+  const screens: Screen[] = ['chat', 'talk', 'transcribe', 'embeddings', 'decisions', 'models', 'downloads', 'api', 'settings'];
   const status = $derived(app.status);
   const label = $derived(
     status?.state === 'loading' ? text.loading(app.model?.name ?? '') : status?.state === 'failed' ? text.failed : (app.model?.name ?? text.choose),
@@ -24,7 +24,7 @@
   <img src="/icon.svg" alt={identity.name} width="26" height="26" />
   <nav aria-label={strings.nav.label}>
     {#each screens as screen}
-      <button aria-current={app.screen === screen ? 'page' : undefined} onclick={() => (app.screen = screen)}>{screen === 'downloads' && app.running ? strings.running(app.running) : strings.nav[screen]}</button>
+      <button aria-current={app.screen === screen ? 'page' : undefined} onclick={() => (app.screen = screen)}>{screen === 'downloads' && app.running ? strings.running(app.running) : screen === 'talk' && app.talking && app.screen !== 'talk' ? strings.talk.going(clock(app.call!.seconds)) : strings.nav[screen]}</button>
     {/each}
   </nav>
   <button class="model" popovertarget="model-menu">

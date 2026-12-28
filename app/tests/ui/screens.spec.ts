@@ -26,7 +26,7 @@ for (const theme of ['light', 'dark'] as const) {
     await load(page);
     await ask(page, 'What does this test show?');
     await expect(button(page, 'Try again')).toBeVisible();
-    for (const screen of ['Chat', 'Transcribe', 'Embeddings', 'Decisions', 'Models', 'Downloads', 'API', 'Settings']) {
+    for (const screen of ['Chat', 'Talk', 'Transcribe', 'Embeddings', 'Decisions', 'Models', 'Downloads', 'API', 'Settings']) {
       await open(page, screen);
       if (screen === 'Models') {
         await button(page, /Beta-2B/).click();
@@ -375,6 +375,127 @@ test.describe('with an embedding model', () => {
   });
 });
 
+test.describe('Talk', () => {
+  test.use({ models: ['Omni LFM3 Omni', 'Alpha 1B'] });
+  /** A microphone that the test speaks into. */
+  const microphone = (page: Page) => page.evaluate(() => {
+    const context = new AudioContext();
+    const voice = context.createOscillator();
+    const volume = context.createGain();
+    const out = context.createMediaStreamDestination();
+    volume.gain.value = 0;
+    voice.frequency.value = 220;
+    voice.connect(volume).connect(out);
+    voice.start();
+    navigator.mediaDevices.getUserMedia = async () => out.stream.clone();
+    Object.assign(window, { speak: async (seconds: number) => { volume.gain.value = 0.3; await new Promise((r) => setTimeout(r, seconds * 1000)); volume.gain.value = 0; } });
+  });
+  const speak = (page: Page, seconds: number) => page.evaluate((s) => (window as unknown as { speak(s: number): Promise<void> }).speak(s), seconds);
+  const state = (page: Page, name: string) => expect(page.getByRole('heading', { name, exact: true })).toBeVisible({ timeout: 10_000 });
+
+  test('a call: answers, interruption, mute, and the talk as a chat', async ({ page }) => {
+    await open(page, 'Talk');
+    await expect(button(page, 'Start call')).toHaveCount(0);
+    // Only the model that hears and speaks is offered.
+    await button(page, 'Load Omni LFM3 Omni').click();
+    await expect(page.getByText('It speaks Arabic')).toBeVisible({ timeout: 15_000 });
+    await page.screenshot({ path: 'shots/talk-ready.png' });
+    await microphone(page);
+    await button(page, 'Start call').click();
+    await state(page, 'Listening');
+    const log = page.getByRole('log', { name: 'What was said' });
+    await speak(page, 1.2);
+    await expect(log.getByText(/^Question 1 had [12]\.\d seconds\.$/)).toBeVisible();
+    await expect(log.getByText(/^Answered after (6|7|8|9)\d\d ms$|^Answered after 1\.\d s$/)).toBeVisible();
+    await state(page, 'Listening');
+    // A click is no question.
+    await speak(page, 0.08);
+    await page.waitForTimeout(1200);
+    await expect(log.getByRole('listitem')).toHaveCount(2);
+    await speak(page, 0.8);
+    await expect(page.getByRole('alert')).toContainText('There is no voice for the language of this answer. It speaks Arabic');
+    await state(page, 'Listening');
+    // The third answer is long. Speaking stops it, and the next one comes.
+    await speak(page, 0.8);
+    await state(page, 'Speaking');
+    // The bars move with the voice: two pictures in a row are not the same.
+    const bars = () => page.locator('canvas').evaluate((c: HTMLCanvasElement) => c.toDataURL());
+    const before = await bars();
+    await expect.poll(bars).not.toBe(before);
+    await page.screenshot({ path: 'shots/talk-speaking.png' });
+    await speak(page, 1);
+    await expect(log.getByText('Interrupted')).toBeVisible();
+    await expect(log.getByText(/^Question 4 had/)).toBeVisible();
+    await state(page, 'Listening');
+    await button(page, 'Mute').click();
+    await state(page, 'You are muted');
+    await speak(page, 0.8);
+    await page.waitForTimeout(800);
+    await expect(log.getByRole('listitem')).toHaveCount(8);
+    // The call goes on while another page is open.
+    await open(page, 'Models');
+    await page.getByRole('navigation').getByRole('button', { name: /^Talk 0:\d\d$/ }).click();
+    await button(page, 'Hang up').click();
+    await state(page, 'Call ended');
+    await page.screenshot({ path: 'shots/talk-ended.png' });
+    await button(page, 'Save as chat').click();
+    await expect(page.getByLabel('Message')).toBeVisible();
+    await expect(page.getByText(/^Question 4 had/)).toBeVisible();
+    await expect(page.getByLabel('Attached sound')).toHaveCount(4);
+  });
+
+  test.describe('with a model that only writes', () => {
+    test.use({ models: ['Hears'] });
+    test('Windows reads its answers', async ({ page }) => {
+      await open(page, 'Talk');
+      await button(page, 'Load Hears').click();
+      await expect(page.getByText(/^This model has no voice of its own, so Windows reads its answers with the voice \w+/)).toBeVisible({ timeout: 15_000 });
+      await microphone(page);
+      await button(page, 'Start call').click();
+      await state(page, 'Listening');
+      await speak(page, 1);
+      await state(page, 'Speaking');
+      await expect(page.getByText(/^Question 1 had/)).toBeVisible();
+      await state(page, 'Listening');
+      await expect(page.getByText(/^Answered after/)).toBeVisible();
+      await speak(page, 1);
+      await expect(page.getByRole('alert')).toContainText('There is no voice for the language of this answer.');
+      await button(page, 'Hang up').click();
+    });
+  });
+
+  test('says what is wrong, and ends a call that cannot go on', async ({ page }) => {
+    await open(page, 'Talk');
+    await button(page, 'Load Omni LFM3 Omni').click();
+    const refuse = (name: string) => page.evaluate((n) => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('no', n); }; }, name);
+    await refuse('NotAllowedError');
+    await button(page, 'Start call').click();
+    await expect(page.getByRole('alert')).toContainText('blocks the microphone');
+    await refuse('NotFoundError');
+    await button(page, 'Start call').click();
+    await expect(page.getByRole('alert')).toContainText('No microphone was found');
+    await microphone(page);
+    await button(page, 'Start call').click();
+    await state(page, 'Listening');
+    await expect(button(page, 'Interrupt')).toBeDisabled();
+    // Another model takes its place.
+    await page.locator('[popovertarget]').click();
+    await page.getByRole('listitem').filter({ hasText: 'Alpha 1B' }).getByRole('button', { name: 'Load' }).click();
+    await state(page, 'Call ended');
+    await expect(page.getByRole('alert')).toHaveText('The model was needed for something else.');
+    await expect(button(page, 'Start call')).toBeDisabled();
+    await expect(button(page, 'Load Omni LFM3 Omni')).toBeVisible();
+  });
+});
+
+test('Talk without such a model leads to the search', async ({ page }) => {
+  await load(page);
+  await open(page, 'Talk');
+  await expect(page.getByRole('heading', { name: 'There is no model on this PC yet that hears you' })).toBeVisible();
+  await button(page, 'Find one').click();
+  await expect(page.getByLabel('Kind of model')).toHaveValue('omni');
+});
+
 test('Embeddings without such a model leads to the search', async ({ page }) => {
   await open(page, 'Embeddings');
   await page.screenshot({ path: 'shots/embeddings-none.png' });
@@ -614,7 +735,7 @@ test('settings stay after a restart of the page', async ({ page }) => {
   await page.getByRole('radio', { name: 'Dark' }).check();
   await page.getByLabel('Context length').selectOption('16384');
   await expect(page.getByText('llama.cpp 9.9.9 (b999)')).toBeVisible();
-  await expect(page.getByText(/^Whisper: the speech/)).toBeVisible();
+  await expect(page.getByText(/^Talk page: call a model/)).toBeVisible();
   await page.getByText(/^1\.0\.0,/).click();
   await expect(page.getByText('Record your voice, and hear answers read aloud, for models that can.')).toBeVisible();
   await expect(button(page, 'Reload model')).toHaveCount(0);
@@ -665,7 +786,7 @@ test('stays centred on a wide screen', async ({ page }) => {
 
 test('works in a small window', async ({ page }) => {
   await page.setViewportSize({ width: 680, height: 480 });
-  for (const screen of ['Chat', 'Transcribe', 'Embeddings', 'Decisions', 'Models', 'Downloads', 'API', 'Settings']) {
+  for (const screen of ['Chat', 'Talk', 'Transcribe', 'Embeddings', 'Decisions', 'Models', 'Downloads', 'API', 'Settings']) {
     await open(page, screen);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), screen).toBe(true);
     await page.screenshot({ path: `shots/small-${screen.toLowerCase()}.png` });

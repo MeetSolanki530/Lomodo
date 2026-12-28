@@ -41,9 +41,9 @@ function writeLine(file: string, line: string) {
   }
 }
 
-export function servePage(page: string, service: Pick<Service, 'handle'>): Server {
+export function servePage(page: string, service: Pick<Service, 'handle' | 'upgrade'>): Server {
   const root = resolve(page) + sep;
-  return createServer((request, response) => {
+  const server = createServer((request, response) => {
     const { pathname } = new URL(request.url ?? '/', 'http://app');
     if (pathname.startsWith('/app/')) {
       request.url = request.url!.slice('/app'.length);
@@ -58,6 +58,10 @@ export function servePage(page: string, service: Pick<Service, 'handle'>): Serve
       'Content-Type': types[extname(file)] ?? 'application/octet-stream', 'Cache-Control': pathname.startsWith('/assets/') ? 'max-age=31536000, immutable' : 'no-cache',
       'Content-Security-Policy': rules, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
     }).end(readFileSync(file));
+  });
+  return server.on('upgrade', (request, socket, head) => {
+    request.url = request.url!.replace(/^\/app(?=\/)/, '');
+    service.upgrade(request, socket, head);
   });
 }
 

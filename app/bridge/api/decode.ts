@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { ApiError } from './errors.ts';
 
 export const RATE = 16_000;
-/** "lomodo --decode" (core/cli/src/sound.rs) next to the service, or the one that was built last. */
-const program = () => process.env.APP_DECODER ?? [join(import.meta.dirname, 'cli/lomodo.exe'), join(import.meta.dirname, '../../../core/target/debug/cli.exe'), join(import.meta.dirname, '../../../core/target/release/cli.exe')].find(existsSync) ?? '';
+/** The helper of the app (core/cli) next to the service, or the one that was built last. */
+export const program = () => process.env.APP_DECODER ?? [join(import.meta.dirname, 'cli/lomodo.exe'), join(import.meta.dirname, '../../../core/target/debug/cli.exe'), join(import.meta.dirname, '../../../core/target/release/cli.exe')].find(existsSync) ?? '';
 
 /** Samples of a sound that Windows can play: 16 kHz, one channel, 16 bits. Null when it cannot. */
 export function decode(sound: Buffer, type: string, most: number): Promise<Buffer | null> {

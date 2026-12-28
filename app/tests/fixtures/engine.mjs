@@ -1,5 +1,6 @@
 // Answers like llama-server, without a model. Used by the tests only.
 import { createServer } from 'node:http';
+import { live } from './live.mjs';
 
 const option = (name) => process.argv[process.argv.indexOf(name) + 1];
 if (process.argv.includes('--version')) {
@@ -169,6 +170,7 @@ createServer(async (request, response) => {
   response.end('data: [DONE]\n\n');
 }).on('upgrade', (request, socket) => {
   if (request.headers.authorization !== `Bearer ${process.env.LLAMA_API_KEY}`) return socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
+  if (request.headers.upgrade === 'websocket') return live(request, socket);
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: test\r\nConnection: Upgrade\r\n\r\n');
   socket.on('data', (data) => socket.write(`echo ${data}`));
   socket.on('error', () => {});

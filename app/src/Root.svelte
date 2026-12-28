@@ -13,9 +13,10 @@
   import ModelsScreen from './screens/ModelsScreen.svelte';
   import EmbeddingsScreen from './screens/EmbeddingsScreen.svelte';
   import TranscribeScreen from './screens/TranscribeScreen.svelte';
+  import TalkScreen from './screens/TalkScreen.svelte';
   import SettingsScreen from './screens/SettingsScreen.svelte';
 
-  const screens = ['chat', 'transcribe', 'embeddings', 'decisions', 'models', 'downloads', 'api', 'settings'] as const;
+  const screens = ['chat', 'talk', 'transcribe', 'embeddings', 'decisions', 'models', 'downloads', 'api', 'settings'] as const;
   const app = new App(createBackend());
   // Each screen has its own address, so reload, Back and Forward work.
   const fromAddress = () => (app.screen = screens.find((name) => location.pathname === `/${name}`) ?? 'chat');
@@ -72,6 +73,7 @@
   {/if}
   <main aria-label={strings.nav[app.screen]}>
     {#if app.screen === 'chat'}<ChatScreen {app} />
+    {:else if app.screen === 'talk'}<TalkScreen {app} />
     {:else if app.screen === 'transcribe'}<TranscribeScreen {app} />
     {:else if app.screen === 'embeddings'}<EmbeddingsScreen {app} />
     {:else if app.screen === 'decisions'}<DecisionsScreen {app} />

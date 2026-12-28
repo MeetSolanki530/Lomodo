@@ -1,3 +1,4 @@
+import { readWav, wavBytes } from '../../src/lib/wav.ts';
 // @vitest-environment node
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -198,6 +199,16 @@ describe('sound in a conversation', () => {
     const part = (input_audio: object) => [{ role: 'user', content: [{ type: 'input_audio', input_audio }] }];
     expect(await withChatSound(part({ data: 'QUJD', format: 'mp3' }), true)).toBeNull();
     expect(await withChatSound(part({ audio_url: link('audio/wav', wav) }), true)).toEqual(part({ data: wav.toString('base64'), format: 'wav' }));
+  });
+  it('is doubled in rate when it comes from a telephone', async () => {
+    const low = (rate: number) => Buffer.from(wavBytes(new Float32Array([0, 0.5, -0.5]), rate)).toString('base64');
+    const sent = async (rate: number) => withChatSound([{ role: 'user', content: [{ type: 'input_audio', input_audio: { data: low(rate), format: 'wav' } }] }], true);
+    const [message] = (await sent(8000))!;
+    const { data } = (message!.content as { input_audio: { data: string } }[])[0]!.input_audio;
+    const sound = readWav(new Uint8Array(Buffer.from(data, 'base64')).buffer)!;
+    expect(sound.rate).toBe(16_000);
+    [0, 0.25, 0.5, 0, -0.5, -0.25].forEach((v, i) => expect(sound.samples[i]).toBeCloseTo(v, 3));
+    expect(await sent(16_000)).toBeNull();
   });
 
   const program = ['debug', 'release'].map((kind) => join(import.meta.dirname, '../../../core/target', kind, 'cli.exe')).find(existsSync);

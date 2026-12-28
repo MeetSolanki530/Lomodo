@@ -21,7 +21,7 @@ You need Windows 10 or 11 (64-bit). An NVIDIA card is recommended. Without one, 
 
 1. Open Lomodo from the Start menu.
 2. Go to **Models**, search for a model, choose a size and click **Download**.
-3. Click **Choose a model** at the top right and pick it. When it has loaded, start chatting. The **Transcribe**, **Embeddings** and **Decisions** pages list the models that fit them, so you can also load one there.
+3. Click **Choose a model** at the top right and pick it. When it has loaded, start chatting. The **Talk**, **Transcribe**, **Embeddings** and **Decisions** pages list the models that fit them, so you can also load one there.
 
 ## Features
 
@@ -30,6 +30,14 @@ You need Windows 10 or 11 (64-bit). An NVIDIA card is recommended. Without one, 
 Paste a picture, attach a recording or talk into the microphone, if the model can use them. You see the model's thinking, its speed, and how much of your GPU and memory is in use. Formulas, tables and code are formatted.
 
 ![Reading a receipt from a photo with a local vision model](docs/picture.png)
+
+### Talk to a model
+
+Call a model on the **Talk** page and speak with it. It answers about a second after your last word, and you can interrupt it by speaking. After the call you can save it as a chat and go on in writing.
+
+LFM3 Omni answers with its own voice, in 18 languages such as English, Spanish and Arabic. For models that only hear, such as Gemma 4, Windows reads the answers aloud.
+
+![Voice call with LFM3 Omni running on a local GPU](docs/talk.png)
 
 ### Find GGUF models on Hugging Face
 

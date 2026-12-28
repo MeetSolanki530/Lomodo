@@ -1,6 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { type IncomingMessage, type Server, type ServerResponse, createServer, request as httpRequest } from 'node:http';
-import { connect } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { LONGEST, isSilent, joinText, splitSpeech } from '../../src/lib/transcript.ts';
@@ -8,6 +7,7 @@ import { readWav, wavBytes } from '../../src/lib/wav.ts';
 import { EventOrder, fromEngine, toEngine } from './anthropic.ts';
 import { ResponseEvents, Unsupported, callsTool, chatRequest, customCalls, customNames, inTwoSteps, responsesRequest } from './openai.ts';
 import { ANTHROPIC_ERRORS, ApiError, refusal, refused } from './errors.ts';
+import { join, refuse } from './live.ts';
 import { json, parse, readAll, readJson } from './http.ts';
 import { Files } from './files.ts';
 import { readable, typeOf, withChatSound, withSound } from './sound.ts';
@@ -434,14 +434,11 @@ export class Gateway {
 
   /** Live voice (/v1/realtime) is a WebSocket. After the checks both sides are joined. */
   async #upgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
-    const refuse = (status: string) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
     socket.on('error', () => socket.destroy());
-    // Once one side has said its last, the connection is over.
-    socket.on('finish', () => socket.destroy());
     const { origin } = request.headers;
-    if (origin && !localPage.test(origin)) return refuse('403 Forbidden');
-    if (!request.url?.startsWith('/v1/realtime')) return refuse('404 Not Found');
-    if (!this.#allowed(request.headers)) return refuse('401 Unauthorized');
+    if (origin && !localPage.test(origin)) return refuse(socket, '403 Forbidden');
+    if (!request.url?.startsWith('/v1/realtime')) return refuse(socket, '404 Not Found');
+    if (!this.#allowed(request.headers)) return refuse(socket, '401 Unauthorized');
     // Loads the named model like any other request. A model that is on this PC only under another name is no reason to refuse.
     const wanted = new URL(request.url, 'http://gateway').searchParams.get('model') ?? undefined;
     const ready = await this.turns.enter(async (alone) => {
@@ -452,23 +449,25 @@ export class Gateway {
       if (!socket.destroyed) await load(model.id);
     }).then((done) => { done(); return true; }, () => false);
     if (socket.destroyed) return;
-    if (!ready || !this.target) return refuse('503 Service Unavailable');
-    if (!this.target.chats) return refuse('400 Bad Request');
+    if (!ready || !this.target) return refuse(socket, '503 Service Unavailable');
+    if (!this.target.chats) return refuse(socket, '400 Bad Request');
+    this.#join(request, socket, head, request.url);
+  }
+
+  /** A call from the page of the app, which needs no key. */
+  call(request: IncomingMessage, socket: Duplex, head: Buffer) {
+    socket.on('error', () => socket.destroy());
+    if (!this.target) return refuse(socket, '503 Service Unavailable');
+    if (!this.target.chats || !this.target.hears) return refuse(socket, '400 Bad Request');
+    this.#join(request, socket, head, '/v1/realtime');
+  }
+
+  #join(request: IncomingMessage, socket: Duplex, head: Buffer, path: string) {
+    // Once one side has said its last, the connection is over.
+    socket.on('finish', () => socket.destroy());
     this.#live.add(socket);
     socket.on('close', () => this.#live.delete(socket));
-    const { url, key } = this.target;
-    const { hostname, port, host } = new URL(url);
-    const inner = connect(Number(port), hostname, () => {
-      const { origin: _, 'x-api-key': __, ...headers } = request.headers;
-      const lines = Object.entries({ ...headers, host, authorization: `Bearer ${key}` }).map(([name, value]) => `${name}: ${value}`);
-      inner.write(`${request.method} ${request.url} HTTP/1.1\r\n${lines.join('\r\n')}\r\n\r\n`);
-      inner.write(head);
-      inner.pipe(socket).pipe(inner);
-    });
-    inner.on('error', () => socket.destroy());
-    inner.on('finish', () => inner.destroy());
-    inner.on('close', () => socket.end());
-    socket.on('close', () => inner.destroy());
+    join(request, socket, head, this.target!, path);
   }
 
   /** Anthropic's Messages API, and the token count that belongs to it. */

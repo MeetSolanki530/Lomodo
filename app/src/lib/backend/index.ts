@@ -12,13 +12,30 @@ export function createBackend(): Backend {
     return body.result;
   };
   const calls = new Proxy({} as Calls, { get: (_, name) => call(String(name)) });
-  const own: Pick<Backend, 'onEvent' | 'streamChat' | 'speak' | 'tryApi' | 'transcribe'> = {
+  const own: Pick<Backend, 'onEvent' | 'streamChat' | 'speak' | 'tryApi' | 'transcribe' | 'openLine' | 'readAloud'> = {
     onEvent(listener) {
       const source = new EventSource('/app/events');
       source.onmessage = (message) => listener(JSON.parse(message.data));
       return () => source.close();
     },
     streamChat: httpChat('/app/chat'),
+    openLine(onEvent, onLost) {
+      const socket = new WebSocket(`${location.origin.replace('http', 'ws')}/app/live`);
+      let open = true;
+      const lost = () => { if (open) { open = false; onLost(); } };
+      socket.onopen = () => onEvent({ type: 'open' });
+      socket.onmessage = ({ data }) => { if (open) onEvent(JSON.parse(data)); };
+      socket.onclose = lost;
+      return {
+        send(event) { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event)); },
+        close() { open = false; socket.close(); },
+      };
+    },
+    async readAloud(text, voice) {
+      const response = await fetch('/app/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, voice }) });
+      if (!response.ok) throw new Error((await response.json().catch(() => null))?.error?.message ?? `The app service answered with status ${response.status}.`);
+      return response.arrayBuffer();
+    },
     async speak(input) {
       const response = await fetch('/app/speech', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input }) });
       if (response.ok) return response.blob();

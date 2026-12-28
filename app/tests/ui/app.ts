@@ -27,7 +27,7 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
       const embeds = name.startsWith('Embed');
       writeFileSync(join(folder, 'model-Q4_K_M.gguf'), embeds ? testEmbedder(name) : name.startsWith('Ears') ? testEars(name) : name.startsWith('Judge') ? testDecider(name, 'laya') : testModel(name));
       if (embeds) continue;
-      writeFileSync(join(folder, 'mmproj.gguf'), testHelper(name.startsWith('Omni') ? ['vision', 'audio', 'gen_audio'] : name.startsWith('Ears') ? ['audio'] : ['vision']));
+      writeFileSync(join(folder, 'mmproj.gguf'), testHelper(name.startsWith('Omni') ? ['vision', 'audio', 'gen_audio'] : /^(Ears|Hears)/.test(name) ? ['audio'] : ['vision']));
     }
     mkdirSync(join(home, 'data'), { recursive: true });
     const store = new Store(join(home, 'data', 'app.db'), { folder: join(home, 'models') });

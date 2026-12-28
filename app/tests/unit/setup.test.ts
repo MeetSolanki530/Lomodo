@@ -145,7 +145,7 @@ it('serves the page and nothing outside it', async () => {
   writeFileSync(join(page, 'assets', 'a.js'), 'code');
   writeFileSync(join(home, 'secret.txt'), 'secret');
   const calls: string[] = [];
-  const server = servePage(page, { async handle(request, response) { calls.push(request.url!); response.end('service'); } });
+  const server = servePage(page, { async handle(request, response) { calls.push(request.url!); response.end('service'); }, upgrade(request, socket) { calls.push(`join ${request.url}`); socket.end(); } });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   closers.push(() => { server.closeAllConnections(); server.close(); });
   const get = async (path: string) => { const r = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`); return [r.status, await r.text(), r.headers.get('content-type')]; };
