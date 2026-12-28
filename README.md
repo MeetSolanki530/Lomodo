@@ -21,7 +21,7 @@ You need Windows 10 or 11 (64-bit). An NVIDIA card is recommended. Without one, 
 
 1. Open Lomodo from the Start menu.
 2. Go to **Models**, search for a model, choose a size and click **Download**.
-3. Click **Choose a model** at the top right and pick it. When it has loaded, start chatting.
+3. Click **Choose a model** at the top right and pick it. When it has loaded, start chatting. The **Transcribe**, **Embeddings** and **Decisions** pages list the models that fit them, so you can also load one there.
 
 ## Features
 
