@@ -9,6 +9,7 @@ export const releases: Release[] = [
       'Sound in the Responses API as OpenAI describes it: as a data URL, as plain samples, or uploaded first at /v1/files. Later questions can go on about the same recording.',
       'Recordings in M4A, WebM and OGG work in the API too, and long MP3 and FLAC files with every speech model.',
       'The search for speech models only shows pages with a file that runs here. A few listed pages had none, and some models came without the part that hears.',
+      'Transcribe, Embeddings and Decisions show their whole page at once, with your models to load in it, as the chat does. The chat offers your chat models when the loaded one cannot chat.',
       'The API page shows formatted answers.',
       'With several models to choose from, the hint stands above the list.',
     ],

@@ -42,24 +42,13 @@
       </div>
     {:else if app.status && app.status.state !== 'loading'}
       <div class="column empty">
-        {#if app.model?.embeds}
-          <h1>{text.cannot(app.model.name)}</h1>
-          <button class="primary" onclick={() => (app.screen = 'embeddings')}>{text.toEmbeddings}</button>
-        {:else if app.model?.transcribes}
-          <h1>{text.onlyHears(app.model.name)}</h1>
-          <button class="primary" onclick={() => (app.screen = 'transcribe')}>{text.toTranscribe}</button>
-        {:else if app.model && !app.model.chats}
-          <h1>{text.onlyDecides(app.model.name)}</h1>
-          <button class="primary" onclick={() => (app.screen = 'decisions')}>{text.toDecisions}</button>
-        {:else if app.model}
+        {#if app.model?.chats}
           <h1>{text.ready(app.model.name)}</h1>
           <p class="muted">{text.private}</p>
-        {:else if chatty.length}
-          <h1>{text.idle}</h1>
-          <ModelChoice models={chatty} label={text.load} hint={text.pick} onpick={(id) => app.load(id)} />
         {:else}
-          <h1>{text.none}</h1>
-          <button class="primary" onclick={() => (app.screen = 'models')}>{text.find}</button>
+          <h1>{app.model ? text.cannot[app.model.embeds ? 'embeds' : app.model.transcribes ? 'transcribes' : 'decides'](app.model.name) : chatty.length ? text.idle : text.none}</h1>
+          {#if chatty.length}<ModelChoice models={chatty} label={text.load} hint={text.pick} onpick={(id) => app.load(id)} />
+          {:else}<button class="primary" onclick={() => (app.screen = 'models')}>{text.find}</button>{/if}
         {/if}
       </div>
     {/if}

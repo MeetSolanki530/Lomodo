@@ -35,8 +35,11 @@ export const strings = {
     idle: 'No model is loaded', pick: 'Choose the one to use now.', none: 'There is no model on this PC yet', find: 'Find one',
     ready: (name: string) => `${name} is ready`, load: (name: string) => `Load ${name}`,
     private: 'Chats are saved on this PC only.',
-    cannot: (name: string) => `${name} makes embeddings and cannot chat`, toEmbeddings: 'Try it with your texts',
-    onlyHears: (name: string) => `${name} writes down speech and cannot chat`, toTranscribe: 'Try it with a recording', onlyDecides: (name: string) => `${name} answers typed questions and cannot chat`, toDecisions: 'Ask it about a text', needsChat: 'Load a chat model to go on',
+    cannot: {
+      embeds: (name: string) => `${name} makes embeddings and cannot chat`, transcribes: (name: string) => `${name} writes down speech and cannot chat`,
+      decides: (name: string) => `${name} answers typed questions and cannot chat`,
+    },
+    needsChat: 'Load a chat model to go on',
   },
   transcribe: {
     choose: 'Choose a recording', record: 'Record', stopRecording: 'Stop recording', recorded: 'My recording', noMicrophone: 'The microphone is not available. Check the Windows privacy settings.',

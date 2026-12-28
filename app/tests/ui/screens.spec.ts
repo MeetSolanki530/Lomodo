@@ -316,9 +316,16 @@ test.describe('with an embedding model', () => {
     await open(page, 'Embeddings');
     await expect(page.getByRole('heading', { name: 'No embedding model is loaded' })).toBeVisible();
     await expect(button(page, 'Load Alpha 1B')).toHaveCount(0);
+    // The page can be filled in before its model is loaded.
+    await page.getByLabel('Texts to search').fill('warm coats');
+    await page.getByLabel('What are you looking for?').fill('a coat');
+    await expect(button(page, 'Compare')).toBeDisabled();
+    await page.screenshot({ path: 'shots/embeddings-idle.png' });
     await button(page, 'Load Embed Small').click();
     await expect(page.getByRole('heading', { name: 'Embed Small is ready' })).toBeVisible();
     // Without texts it still shows the numbers.
+    await expect(page.getByLabel('Texts to search')).toHaveValue('warm coats');
+    await page.getByLabel('Texts to search').fill('');
     const search = page.getByLabel('What are you looking for?');
     await search.fill('a warm coat');
     await page.keyboard.press('Enter');
@@ -358,8 +365,13 @@ test.describe('with an embedding model', () => {
     await expect(page.getByLabel('Message')).toBeDisabled();
     await expect(page.getByPlaceholder('Load a chat model to go on')).toBeVisible();
     await page.screenshot({ path: 'shots/embeddings-chat.png' });
-    await button(page, 'Try it with your texts').click();
-    await expect(rows).toHaveCount(2);
+    // Another model is loaded right here.
+    await button(page, 'Load Alpha 1B').click();
+    await expect(page.getByRole('heading', { name: 'Alpha 1B is ready' })).toBeVisible();
+    await expect(page.getByLabel('Message')).toBeEnabled();
+    await open(page, 'Embeddings');
+    await button(page, 'Load Embed Small').click();
+    await expect(page.getByRole('heading', { name: 'Embed Small is ready' })).toBeVisible();
   });
 });
 
@@ -376,6 +388,8 @@ test.describe('with a decision model', () => {
     await expect(button(page, 'Load Judge Small')).toHaveCount(0);
     await open(page, 'Decisions');
     await expect(page.getByRole('heading', { name: 'No decision model is loaded' })).toBeVisible();
+    await expect(page.getByLabel('Text to decide about')).toBeEditable();
+    await page.screenshot({ path: 'shots/decisions-idle.png' });
     await button(page, 'Load Judge Small').click();
     await expect(page.getByRole('heading', { name: 'Judge Small is ready' })).toBeVisible({ timeout: 15_000 });
     const decide = button(page, 'Decide');
@@ -423,7 +437,8 @@ test.describe('with a decision model', () => {
     await open(page, 'Chat');
     await expect(page.getByLabel('Message')).toBeDisabled();
     await expect(page.getByRole('heading', { name: 'Judge Small answers typed questions and cannot chat' })).toBeVisible();
-    await button(page, 'Ask it about a text').click();
+    await expect(button(page, 'Load Alpha 1B')).toBeEnabled();
+    await open(page, 'Decisions');
     await expect(rows).toHaveCount(2);
   });
 });
@@ -442,6 +457,9 @@ test.describe('with a speech model', () => {
   test('writes down a long recording, can be stopped, and says why it cannot chat', async ({ page }) => {
     await expect(button(page, 'Load Ears Small')).toHaveCount(0);
     await open(page, 'Transcribe');
+    await expect(button(page, 'Choose a recording')).toBeDisabled();
+    await expect(button(page, 'Record')).toBeDisabled();
+    await page.screenshot({ path: 'shots/transcribe-idle.png' });
     await button(page, 'Load Ears Small').click();
     await expect(page.getByRole('heading', { name: 'Ears Small is ready' })).toBeVisible();
     await page.screenshot({ path: 'shots/transcribe-ready.png' });

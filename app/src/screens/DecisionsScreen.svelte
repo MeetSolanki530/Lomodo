@@ -1,5 +1,5 @@
 <script lang="ts">
-  import ModelChoice from '../components/ModelChoice.svelte';
+  import ModelStart from '../components/ModelStart.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import { bestOf, kinds, questionFrom, sharesOf } from '../lib/decisions.ts';
   import { strings } from '../lib/strings.ts';
@@ -9,6 +9,8 @@
   const found = $derived(app.decision);
   const shares = $derived(found ? sharesOf(found.answer, text) : []);
   const own = $derived(app.models.filter((m) => m.decides));
+  const fits = $derived(Boolean(app.model?.decides));
+  const canUse = $derived(app.ready && fits);
   const draft = $derived(app.deciding);
   const question = $derived(questionFrom(draft.kind, draft.question, draft.answers));
   const percent = (share: number) => `${(share * 100).toFixed(share > 0.0995 && share < 0.9995 ? 0 : 1)}%`;
@@ -20,52 +22,40 @@
   }
 </script>
 
-{#if app.model?.decides}
-  <div class="about">
-    <label for="state">{text.state}</label>
-    <textarea id="state" class="scroll" bind:value={draft.state} placeholder={text.example} spellcheck="false"></textarea>
-  </div>
-  <section>
-    <div class="view scroll"><div class="column" role="status" aria-busy={app.busyDeciding}>
-      {#if found}
-        <h1 data-content>{found.question}</h1>
-        <p class="muted" data-content>{text.facts(found.tokens, Math.max(1, Math.round(found.ms)))}</p>
-        <p class="best" data-content>{bestOf(shares).name}</p>
-        <ol data-content>
-          {#each shares as { name, share } (name)}
-            <li>
-              <p>{name}</p><span class="score">{percent(share)}</span>
-              <span class="bar" aria-hidden="true"><span style:width={`${share * 100}%`}></span></span>
-            </li>
-          {/each}
-        </ol>
-      {:else}
-        <h1>{app.ready ? text.ready(app.model.name) : text.loading(app.model.name)}</h1>
-        <p class="muted">{text.how}</p>
-      {/if}
-    </div></div>
-    <form onsubmit={(e) => { e.preventDefault(); app.decide(); }}>
-      <div class="kind" role="radiogroup" aria-label={text.kind}>
-        {#each kinds as kind}<label><input type="radio" name="kind" value={kind} bind:group={draft.kind} />{text.kinds[kind]}</label>{/each}
-      </div>
-      {#if draft.kind !== 'noul'}<textarea bind:value={draft.answers} rows="3" aria-label={text.answers} placeholder={text.each[draft.kind]} spellcheck="false"></textarea>{/if}
-      <div class="line">
-        <!-- svelte-ignore a11y_autofocus -->
-        <textarea bind:value={draft.question} rows="2" aria-label={text.question} placeholder={text.question} autofocus onkeydown={key}></textarea>
-        <button class="primary" disabled={!app.ready || app.busyDeciding || !question || !draft.state.trim()}>{text.decide}</button>
-      </div>
-    </form>
-  </section>
-{:else if app.status}
-  <div class="start">
-    <h1>{own.length ? text.idle : text.none}</h1>
-    <p class="muted">{text.what}</p>
-    <div class="choices">
-      {#if own.length}<ModelChoice models={own} label={text.load} hint={text.pick} disabled={app.status.state === 'loading'} onpick={(id) => app.load(id)} />
-      {:else}<button class="primary" onclick={() => { app.findModels('decisions'); }}>{text.find}</button>{/if}
+<div class="about">
+  <label for="state">{text.state}</label>
+  <textarea id="state" class="scroll" bind:value={draft.state} placeholder={text.example} spellcheck="false"></textarea>
+</div>
+<section>
+  <div class="view scroll"><div class="column" role="status" aria-busy={app.busyDeciding}>
+    {#if fits && found}
+      <h1 data-content>{found.question}</h1>
+      <p class="muted" data-content>{text.facts(found.tokens, Math.max(1, Math.round(found.ms)))}</p>
+      <p class="best" data-content>{bestOf(shares).name}</p>
+      <ol data-content>
+        {#each shares as { name, share } (name)}
+          <li>
+            <p>{name}</p><span class="score">{percent(share)}</span>
+            <span class="bar" aria-hidden="true"><span style:width={`${share * 100}%`}></span></span>
+          </li>
+        {/each}
+      </ol>
+    {:else}
+      <ModelStart {app} {text} models={own} kind="decisions" />
+    {/if}
+  </div></div>
+  <form onsubmit={(e) => { e.preventDefault(); app.decide(); }}>
+    <div class="kind" role="radiogroup" aria-label={text.kind}>
+      {#each kinds as kind}<label><input type="radio" name="kind" value={kind} bind:group={draft.kind} />{text.kinds[kind]}</label>{/each}
     </div>
-  </div>
-{/if}
+    {#if draft.kind !== 'noul'}<textarea bind:value={draft.answers} rows="3" aria-label={text.answers} placeholder={text.each[draft.kind]} spellcheck="false"></textarea>{/if}
+    <div class="line">
+      <!-- svelte-ignore a11y_autofocus -->
+      <textarea bind:value={draft.question} rows="2" aria-label={text.question} placeholder={text.question} autofocus onkeydown={key}></textarea>
+      <button class="primary" disabled={!canUse || app.busyDeciding || !question || !draft.state.trim()}>{text.decide}</button>
+    </div>
+  </form>
+</section>
 
 <style>
   .about { width: 320px; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 18px 14px 18px 20px; background: var(--ground); }
@@ -90,7 +80,5 @@
   .kind { display: flex; flex-wrap: wrap; gap: 6px 20px; }
   .line { display: flex; align-items: flex-end; gap: 10px; }
   .line textarea { flex: 1; min-width: 0; min-height: 52px; font-size: 16px; }
-  .start { width: 100%; max-width: 740px; margin: auto; padding: 24px; display: grid; gap: 12px; }
-  .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
   @media (max-width: 760px) { .about { width: 230px; padding: 14px 10px; } }
 </style>
