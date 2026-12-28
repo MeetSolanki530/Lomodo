@@ -221,6 +221,22 @@ describe('Library', () => {
     await l.download('a/Ears-GGUF', 'm-Q8_0.gguf', false);
     await vi.waitFor(() => expect(l.models()).toMatchObject([{ name: 'Ears', transcribes: true, audioIn: true, vision: false, thinking: false }]));
   });
+  it('says how large models are, leaves out what does not fit, and patches for other models', async () => {
+    const file = [{ path: 'm-Q4_K_M.gguf', data: testModel('x') }];
+    const hub = await startHub('a/Small-2B-GGUF', [...file, { path: 'm-LoRA.gguf', data: testModel('x') }, { path: 'patch-F16.gguf', data: makeGguf({ 'general.architecture': 'llama', 'general.type': 'adapter' }) }], 0, [
+      // The page describes a small extra file, so the name tells.
+      { id: 'a/Big-35B-A3B-GGUF', kind: 'llama', parameters: 27_000_000, updated: '2026-12-02T10:00:00Z', files: file },
+      { id: 'a/Gem-E2B-GGUF', kind: 'llama', parameters: 4_600_000_000, updated: '2026-12-01T10:00:00Z', files: file },
+      { id: 'a/Only-LoRA-GGUF', kind: 'llama', files: [{ path: 'x-lora-r2-F16.gguf', data: testModel('x') }] },
+    ]);
+    closers.push(hub.close);
+    const l = library(hub.url);
+    expect((await l.search('')).map((r) => [r.name, r.parameters])).toEqual([['Small-2B', 2e9], ['Big-35B-A3B', 35e9], ['Gem-E2B', 4.6e9]]);
+    expect((await l.search('', undefined, { room: (bytes) => bytes < 5e9 })).map((r) => r.name)).toEqual(['Small-2B', 'Gem-E2B']);
+    expect((await l.search('', undefined, { sort: 'updated' })).map((r) => r.name)).toEqual(['Big-35B-A3B', 'Gem-E2B', 'Small-2B']);
+    expect(hub.requests.some((r) => r.includes('sort=lastModified'))).toBe(true);
+    expect((await l.repoFiles('a/Small-2B-GGUF')).files.map((f) => f.path)).toEqual(['m-Q4_K_M.gguf']);
+  });
   it('knows the model types of the engine in the installer', () => expect(listedFor, 'run node scripts/supported.mjs').toBe(RELEASE));
 
   it('refuses names that leave the model folder', async () => {
@@ -232,7 +248,7 @@ describe('Library', () => {
 const setup = (port: number) => {
   vi.stubEnv('ENGINE_COMMAND', JSON.stringify([process.execPath, join(import.meta.dirname, '../fixtures/engine.mjs')]));
   vi.stubEnv('GPU_INFO', 'NVIDIA GeForce RTX 3050 Ti Laptop GPU, 4096, 1000, 92');
-  let settings = { port, network: false, key: 'sk-test', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 1024, voice: 'male', readAloud: false, theme: 'system' as const, autoLoad: false, tray: false };
+  let settings = { port, network: false, key: 'sk-test', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 1024, efforts: {}, hearing: 'normal' as const, voice: 'male', readAloud: false, theme: 'system' as const, sidebar: true, autoLoad: false, tray: false };
   const store = new Store(join(home, 'api.db'), { folder: home });
   closers.push(() => store.close());
   const engine = new Engine(() => home, home, join(home, 'engine.log'), () => settings, new Gateway(store, () => settings.key, () => [model('good'), model('spare')]), () => {});

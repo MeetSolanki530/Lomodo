@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, rmdirSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import type { Download, Model, Repo, RepoFile, RepoFiles } from '../../src/lib/backend/types.ts';
+import { roughBytes } from '../../src/lib/format.ts';
 import { fetchFile } from './fetch.ts';
 import { readGguf, readRemoteGguf } from './gguf.ts';
 import { memoryBook, type NameBook, shortName, tidy } from './names.ts';
@@ -13,6 +14,8 @@ export const LAST_TOKEN = 3;
 export const RANK = 4;
 
 const isVision = (name: string) => /mmproj/i.test(name);
+/** A patch for another model. It cannot run by itself. */
+const isPatch = (name: string) => /(^|[-_.])lora([-_.]|$)/i.test(name);
 const isPiece = (name: string) => /-\d{5}-of-\d{5}\.gguf$/i.test(name);
 export const quantOf = (name: string) =>
   /(?:^|[-._])((?:UD-)?(?:I?Q\d+(?:_[A-Z0-9]+)*|BF16|F16|F32))(?=\.gguf$)/i.exec(name)?.[1]?.toUpperCase() ?? '';
@@ -20,7 +23,7 @@ export const quantOf = (name: string) =>
 const GLANCE = 32;
 type Facts = Record<string, unknown>;
 /** How a page is listed on Hugging Face. */
-interface Listed { id: string; downloads?: number; pipeline_tag?: string; tags?: string[]; gguf?: { architecture?: string }; siblings?: { rfilename: string }[] }
+interface Listed { id: string; downloads?: number; lastModified?: string; pipeline_tag?: string; tags?: string[]; gguf?: { architecture?: string; total?: number }; siblings?: { rfilename: string }[] }
 
 const has = (facts: Facts, tag: string) => Array.isArray(facts['general.tags']) && facts['general.tags'].includes(tag);
 function poolingOf(facts: Facts): number {
@@ -32,7 +35,7 @@ function poolingOf(facts: Facts): number {
 const canUse = (facts: Facts) => {
   const decision = decisionOf(facts);
   // The engine loads other kinds too, but then answers nothing.
-  return runs(String(facts['general.architecture'])) && (decision ? decides(decision) : poolingOf(facts) !== RANK && !has(facts, 'text-to-speech'));
+  return facts['general.type'] !== 'adapter' && runs(String(facts['general.architecture'])) && (decision ? decides(decision) : poolingOf(facts) !== RANK && !has(facts, 'text-to-speech'));
 };
 /** What the second file adds to a model. */
 const abilities = (helper: Facts) => ({
@@ -50,6 +53,13 @@ const whisperModel = (name: string, file: string, bytes: number, changed: number
   chats: false, transcribes: true, embeds: false, decides: false, decision: '', vision: false, visionFile: null, audioIn: true, audioOut: false, thinking: false, kind: '', pooling: 0, contextMax: 0, licence: 'mit',
 });
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** From the page, or from a name such as 35B. The larger counts, because some pages describe a small extra file. */
+export function parametersOf({ id, gguf }: Pick<Listed, 'id' | 'gguf'>): number | undefined {
+  const [, count, unit] = /[-_](\d+(?:\.\d+)?)([BM])(?=[-_.]|$)/i.exec(id.split('/')[1] ?? '') ?? [];
+  const named = count ? Number(count) * (unit!.toUpperCase() === 'B' ? 1e9 : 1e6) : undefined;
+  return Math.max(gguf?.total ?? 0, named ?? 0) || undefined;
+}
 
 export class Library {
   #known = new Map<string, { stamp: string; model: LocalModel }>();
@@ -152,23 +162,27 @@ export class Library {
     this.changed('models');
   }
 
-  /** The most downloaded models that the engine can run. Hugging Face also lists GGUF files made for other programs. */
-  async search(query: string, kind?: Kind): Promise<Repo[]> {
+  /** Models that the engine can run. Hugging Face also lists GGUF files made for other programs. 'room' tells whether so many bytes fit this PC. */
+  async search(query: string, kind?: Kind, { sort = 'downloads', room }: { sort?: 'downloads' | 'updated'; room?: (bytes: number) => boolean } = {}): Promise<Repo[]> {
     const lists = await Promise.all((kind && TASKS[kind].length ? TASKS[kind] : ['']).map(async (task) => {
       const url = new URL('/api/models', this.hub);
-      url.search = new URLSearchParams([['filter', 'gguf'], ['search', query.trim()], ['sort', 'downloads'], ['limit', kind === 'speech' ? '100' : kind ? '60' : '40'], ...(task ? [['pipeline_tag', task]] : []), ...(kind === 'decisions' ? [['filter', DECISION_TAG]] : []),
-        ...['gguf', 'siblings', 'downloads', 'pipeline_tag', 'tags'].map((field) => ['expand[]', field])] as string[][]).toString();
+      url.search = new URLSearchParams([['filter', 'gguf'], ['search', query.trim()], ['sort', sort === 'updated' ? 'lastModified' : 'downloads'], ['limit', kind === 'speech' || room ? '100' : kind ? '60' : '40'], ...(task ? [['pipeline_tag', task]] : []), ...(kind === 'decisions' ? [['filter', DECISION_TAG]] : []),
+        ...['gguf', 'siblings', 'downloads', 'lastModified', 'pipeline_tag', 'tags'].map((field) => ['expand[]', field])] as string[][]).toString();
       return (await this.#json(url)) as Listed[];
     }));
     // Files with random weights, which engine developers use for their own tests.
     const useful = lists.flat().filter(({ id }) => /testing/i.test(query) || !/-for-testing\b/i.test(id));
-    const found = useful.sort((a, b) => (b.downloads ?? 0) - (a.downloads ?? 0));
+    const rank = (repo: Listed) => (sort === 'updated' ? Date.parse(repo.lastModified ?? '') || 0 : (repo.downloads ?? 0));
+    // Looking into files takes time, so only as many as can be shown.
+    const found = useful.filter((repo) => !room || room(roughBytes(parametersOf(repo) ?? 0))).sort((a, b) => rank(b) - rank(a)).slice(0, 60);
     // Its files have another format, so the site does not list it with the others.
     const whisper = !kind || kind === 'speech' ? await this.#whisper(query, kind) : [];
     const suitable = await Promise.all(found.map((repo) => this.#suits(repo).catch(() => false)));
-    return [...whisper, ...found.filter((_, i) => suitable[i]).slice(0, 25).map(({ id, downloads = 0, pipeline_tag, tags }) => {
+    return [...whisper, ...found.filter((_, i) => suitable[i]).slice(0, 40).map((repo) => {
+      const { id, downloads = 0, pipeline_tag, tags, lastModified } = repo;
+      const parameters = parametersOf(repo);
       const label = tags?.includes(DECISION_TAG) ? 'decisions' : kindOf(pipeline_tag);
-      return { id, downloads, publisher: id.split('/')[0] ?? '', name: (id.split('/')[1] ?? id).replace(/[-_]GGUF$/i, ''), ...(label ? { kind: label } : {}) };
+      return { id, downloads, publisher: id.split('/')[0] ?? '', name: (id.split('/')[1] ?? id).replace(/[-_]GGUF$/i, ''), ...(label ? { kind: label } : {}), ...(parameters ? { parameters } : {}), ...(lastModified ? { updated: Date.parse(lastModified) } : {}) };
     })];
   }
 
@@ -178,13 +192,13 @@ export class Library {
     const fits = wanted ? `openai whisper ${WHISPER_PAGE}`.includes(wanted) || /\bwhisper\b/.test(wanted) : kind === 'speech';
     if (!fits) return [];
     const page = await this.#json(new URL(`/api/models/${WHISPER_PAGE}`, this.hub)).catch(() => null) as Listed | null;
-    return page ? [{ id: WHISPER_PAGE, name: 'Whisper', publisher: 'OpenAI, whisper.cpp', downloads: page.downloads ?? 0, kind: 'speech' }] : [];
+    return page ? [{ id: WHISPER_PAGE, name: 'Whisper', publisher: 'OpenAI, whisper.cpp', downloads: page.downloads ?? 0, kind: 'speech', parameters: 37_800_000, ...(page.lastModified ? { updated: Date.parse(page.lastModified) } : {}) }] : [];
   }
 
   async #suits({ id, gguf, siblings = [], pipeline_tag: task, tags = [] }: Listed): Promise<boolean> {
     if (isForeign(task)) return false;
     const files = siblings.map((f) => f.rfilename).filter((n) => n.toLowerCase().endsWith('.gguf') && !n.includes('/') && !isPiece(n));
-    const main = files.filter((n) => !isVision(n));
+    const main = files.filter((n) => !isVision(n) && !isPatch(n));
     const helper = files.find(isVision);
     if (!main.length) return false;
     const speech = kindOf(task) === 'speech' && !tags.includes(DECISION_TAG);
@@ -236,7 +250,7 @@ export class Library {
       .sort((a, b) => a.bytes - b.bytes);
     // Files that differ only in compression are the same model, so one of each is read.
     const stem = (path: string) => path.slice(0, path.length - '.gguf'.length - quantOf(path).length);
-    const main = all.filter((f) => !isVision(f.path));
+    const main = all.filter((f) => !isVision(f.path) && !isPatch(f.path));
     const stems = new Map(main.toReversed().map((f) => [stem(f.path), f.path]));
     let problem: unknown;
     const facts = new Map(await Promise.all([...stems].map(async ([name, path]) => [name, await this.#facts(repo, path).catch((error) => { problem = error; return {} as Facts; })] as const)));

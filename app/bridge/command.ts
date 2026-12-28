@@ -64,13 +64,13 @@ export function modelDetails(m: Model): string {
 }
 
 export function statusText(status: Status, settings: Settings, models: Model[], downloads: Download[] = []): string {
-  const model = models.find((m) => m.id === status.modelId);
+  const model = models.find((m) => m.id === (status.modelId ?? status.resting));
   const named = model ? `${model.short} (${gigabytes(model.bytes)} GB)` : '';
-  const state = { running: named, loading: `${named}, still loading`, failed: `none. ${status.error ?? ''}`, stopped: settings.autoLoad ? 'none, a request can load one' : 'none' }[status.state];
+  const state = { running: named, loading: `${named}, still loading`, failed: `none. ${status.error ?? ''}`, stopped: model ? `${named}, unloaded until it is needed` : settings.autoLoad ? 'none, a request can load one' : 'none' }[status.state];
   const memory = (used: number, all: number) => `${memoryGb(used)} of ${memoryGb(all)} GB in use`;
   return rows([
     ['Model', state], ['API', `${status.address}/v1`],
-    ['Idle', status.state === 'running' && (settings.idleMinutes ? `frees the memory after ${settings.idleMinutes} minutes without a request` : 'stays in memory')],
+    ['Idle', status.state === 'running' && (settings.idleMinutes ? `unloads after ${settings.idleMinutes} min without use` : 'stays in memory')],
     ['GPU', status.memoryTotal > 0 && `${status.device}, ${memory(status.memoryUsed, status.memoryTotal)}`], ['RAM', memory(status.ramUsed, status.ramTotal)],
     ['Engine', status.setup ? 'not installed yet' : status.engine],
     ...downloads.filter((d) => d.state === 'downloading' || d.state === 'checking').map((d): [string, string] => ['Download', `${d.name}, ${Math.floor((100 * d.done) / d.total)}%`]),

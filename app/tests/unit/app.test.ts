@@ -5,7 +5,7 @@ import type { AppEvent, Backend, Chat, Settings } from '../../src/lib/backend/ty
 const model = { id: 'm', name: 'Test', short: 'test', chats: true, transcribes: false, whisper: false, decides: false, bytes: 1, quant: '', contextMax: 0, vision: true, audioIn: true, audioOut: false, thinking: true, embeds: false, licence: '' };
 const status = (modelId: string | null): AppEvent => ({
   type: 'status',
-  status: { state: modelId ? 'running' : 'stopped', modelId, address: '', device: '', memoryUsed: 0, memoryTotal: 0, ramUsed: 0, ramTotal: 0, gpuLoad: 0, cpuLoad: 0, engine: '', voices: [], stale: false, context: 8192 },
+  status: { state: modelId ? 'running' : 'stopped', modelId, resting: null, address: '', device: '', memoryUsed: 0, memoryTotal: 0, ramUsed: 0, ramTotal: 0, gpuLoad: 0, cpuLoad: 0, engine: '', voices: [], levels: [], stale: false, context: 8192 },
 });
 
 let saved: Map<string, Chat>;
@@ -14,7 +14,7 @@ let app: App;
 beforeEach(async () => {
   saved = new Map();
   let emit: (event: AppEvent) => void = () => {};
-  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 0, voice: '', readAloud: false, theme: 'system', autoLoad: true, tray: false };
+  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 0, efforts: {}, hearing: 'normal' as const, voice: '', readAloud: false, theme: 'system', sidebar: true, autoLoad: true, tray: false };
   backend = {
     onEvent(listener) { emit = listener; return () => {}; },
     chats: async () => [...saved.values()].map(({ messages: _, ...rest }) => rest),

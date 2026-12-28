@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 
 const [address, model, ...files] = process.argv.slice(2);
 const own = process.env.WINDOW;
-const browser = own ? await chromium.connectOverCDP(`http://127.0.0.1:${own}`) : await chromium.launch({ channel: 'msedge', args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
+const browser = own ? await chromium.connectOverCDP(`http://127.0.0.1:${own}`) : await chromium.launch({ channel: 'msedge', args: ['--disable-audio-output', '--autoplay-policy=no-user-gesture-required'] });
 const page = own ? browser.contexts()[0].pages().find((p) => p.url().startsWith('http://127.0.0.1')) : await browser.newPage();
 page.on('pageerror', (e) => console.log('ERROR', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.log('ERROR', m.text()); });
@@ -37,10 +37,10 @@ try {
     };
   });
   const speak = (file) => page.evaluate((text) => window.speak(text), readFileSync(file).toString('base64'));
-  await page.locator('[popovertarget]').click();
+  await page.locator('footer [popovertarget=model-menu]').click();
   const row = page.locator('#model-menu').getByRole('listitem').filter({ hasText: model });
-  await row.getByRole('button').waitFor();
-  const load = row.getByRole('button', { name: 'Load', exact: true });
+  await row.getByRole('button').first().waitFor();
+  const load = row.getByRole('button', { name: `Load ${model}`, exact: true });
   if (await load.count()) await load.click();
   else await page.keyboard.press('Escape');
   await page.getByRole('heading', { name: `${model} is ready` }).waitFor({ timeout: 90_000 });

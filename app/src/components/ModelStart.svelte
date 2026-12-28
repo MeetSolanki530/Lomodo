@@ -15,7 +15,7 @@
 <!-- The empty state of a page: its model is ready, or can be loaded right here. -->
 <div>
   {#if fits}
-    <h1>{app.ready ? text.ready(app.model!.name) : text.loading(app.model!.name)}</h1>
+    <h1>{app.usable ? text.ready(app.model!.name) : text.loading(app.model!.name)}</h1>
     <p class="muted">{text.how}</p>
   {:else if app.status}
     <h1>{models.length ? text.idle : text.none}</h1>

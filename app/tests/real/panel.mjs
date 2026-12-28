@@ -30,24 +30,24 @@ try {
     const thought = await result.locator('.read.muted').count() > 0;
     const answer = parts.slice(thought ? 1 : 0).join(' | ');
     const problems = [
-      !/Answer 200/.test(head) && 'status', !wanted(answer) && 'answer', streamed && !/first words after/.test(head) && 'not streamed',
+      !/Answer: 200/.test(head) && 'status', !wanted(answer) && 'answer', streamed && !/first words after/.test(head) && 'not streamed',
       streamed && thinks && sizes.size < 3 && `did not grow (${sizes.size})`, thinks !== undefined && thought !== thinks && (thinks ? 'no thinking shown' : 'thinks although off'),
     ].filter(Boolean);
     if (problems.length) bad++;
     console.log(problems.length ? 'FAIL' : 'ok  ', name, '|', head, '|', answer.replace(/\s+/g, ' ').slice(0, 110), problems.join(', '));
     if (problems.length) console.log('     ', (await result.innerText()).slice(0, 600));
   }
-  const json = (text) => { try { const { city, country } = JSON.parse(text); return /paris/i.test(city) && /france/i.test(country); } catch { return false; } };
-  const wanted = { 'Plain text': (t) => /scatter|light|wave/i.test(t), 'JSON by schema': json, 'Tool call': (t) => /get_weather\(.*oslo.*\)/is.test(t), Picture: (t) => /blue/i.test(t),
-    'Typed question': (t) => /paris/i.test(t), 'Spoken question': (t) => t.trim().length > 3 };
+  const json = (text) => { try { const { day, bring } = JSON.parse(text); return /thursday/i.test(day) && /ray/i.test(bring); } catch { return false; } };
+  const wanted = { 'Plain text': (t) => /yeast|proof|rise|rose|ferment/i.test(t), 'JSON by schema': json, 'Tool call': (t) => /track_parcel\(.*2218.*\)/is.test(t), Picture: (t) => /blue/i.test(t),
+    'Typed question': (t) => /egg|onion|bread|toast/i.test(t), 'Spoken question': (t) => t.trim().length > 3 };
 
   for (const endpoint of ['Chat completions', 'Responses', 'Messages', 'Text to speech', 'Speech to text', 'Live voice'].filter((e) => e.includes(only))) {
-    const row = page.getByRole('button', { name: new RegExp(`/\\S+ ${endpoint}$`) });
-    if (await row.getAttribute('aria-expanded') !== 'true') await row.click();
+    const row = page.getByRole('button', { name: new RegExp(`${endpoint}$`) });
+    await row.click();
     if (await send.isDisabled()) { console.log('--  ', endpoint, 'needs another model'); continue; }
     const test = page.getByLabel('Test', { exact: true });
     const kinds = await test.count() ? await test.locator('option').allInnerTexts() : [''];
-    const [stream, think] = [page.getByLabel('Stream', { exact: true }), page.getByLabel('Think first', { exact: true })];
+    const [stream, think] = [page.getByLabel('Stream', { exact: true }), page.getByLabel('Thinking', { exact: true })];
     const [streams, thinks] = [await stream.count() ? [false, true] : [undefined], await think.count() ? [false, true] : [undefined]];
     for (const kind of kinds) {
       if (kind) await test.selectOption(kind);

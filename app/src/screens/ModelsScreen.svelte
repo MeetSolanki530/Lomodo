@@ -1,157 +1,124 @@
 <script lang="ts">
-  import FitBar from '../components/FitBar.svelte';
+  import ModelSizes from '../components/ModelSizes.svelte';
   import type { App } from '../lib/app.svelte.ts';
-  import type { Repo, RepoFiles } from '../lib/backend/types.ts';
-  import { count, fitOf, gigabytes } from '../lib/format.ts';
+  import type { Repo } from '../lib/backend/types.ts';
+  import { count, date, fitOf, roughBytes } from '../lib/format.ts';
   import { strings } from '../lib/strings.ts';
 
   let { app }: { app: App } = $props();
   const text = strings.models;
   const kinds = ['chat', 'images', 'speech', 'omni', 'embeddings', 'decisions'] as const;
-  const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
   let repos = $state<Repo[]>([]);
   let searching = $state(true);
-  let searchError = $state('');
-  let repo = $state<Repo | null>(null);
-  let details = $state<RepoFiles | null>(null);
-  let detailsError = $state('');
-  let path = $state('');
-  let withHelper = $state(true);
+  let problem = $state('');
+  let sort = $state<'downloads' | 'updated'>('downloads');
+  let fits = $state(true);
+  let chosen = $state('');
+  const selected = $derived(repos.find((r) => r.id === chosen));
+  const choose = (id: string) => (chosen = chosen === id ? '' : id);
 
-  const status = $derived(app.status);
-  const gpu = $derived(status?.memoryTotal ?? 0);
-  const ram = $derived(status?.ramTotal ?? 0);
-  const extra = $derived(withHelper || details?.transcribes ? (details?.helper?.bytes ?? 0) : 0);
-  // Files far above this PC's memory would make every useful bar tiny.
-  const scale = $derived(Math.max(gpu * 2, ...(details?.files ?? []).map((f) => f.bytes + extra).filter((b) => fitOf(b, gpu, ram) !== 'none')) || 1);
-  const file = $derived(details?.files.find((f) => f.path === path));
-  const fit = $derived(file ? fitOf(file.bytes + extra, gpu, ram) : null);
-  const download = $derived(repo && app.downloads.find((d) => d.id === `${repo!.id}/${path}`));
+  const gpu = $derived(app.status?.memoryTotal ?? 0);
+  function runs({ parameters }: Repo) {
+    if (!parameters || !app.status) return '';
+    const fit = fitOf(roughBytes(parameters), gpu, app.status.ramTotal);
+    return text.runs[fit === 'split' && !gpu ? 'cpu' : fit];
+  }
 
   $effect(() => {
     const wanted = app.query;
     const kind = app.kind;
+    const how = { sort, fits };
     let current = true;
     searching = true;
     const timer = setTimeout(async () => {
       try {
-        const found = await app.backend.search(wanted, kind || undefined);
-        if (current) { repos = found; searchError = ''; }
+        const found = await app.backend.search(wanted, kind || undefined, how);
+        if (current) { repos = found; problem = ''; }
       } catch (error) {
-        if (current) { repos = []; searchError = reason(error); }
+        if (current) { repos = []; problem = error instanceof Error ? error.message : String(error); }
       } finally {
         if (current) searching = false;
       }
     }, wanted ? 300 : 0);
     return () => { current = false; clearTimeout(timer); };
   });
-
-  async function openRepo(chosen: Repo) {
-    const { id } = chosen;
-    repo = chosen;
-    details = null;
-    detailsError = '';
-    try {
-      const found = await app.backend.repoFiles(id);
-      if (repo?.id !== id) return;
-      details = found;
-      // Start with the largest file that fits the GPU: the best answers at full speed.
-      const visual = found.helper?.bytes ?? 0;
-      // When none fits, very small files answer badly, so take the usual middle size.
-      const runs = found.files.filter((f) => !gpu || fitOf(f.bytes + visual, gpu, ram) !== 'none');
-      path = (runs.filter((f) => gpu && fitOf(f.bytes + visual, gpu, ram) === 'gpu').at(-1) ?? runs.find((f) => f.quant === 'Q4_K_M') ?? runs[0])?.path ?? '';
-    } catch (error) {
-      if (repo?.id === id) detailsError = reason(error);
-    }
-  }
 </script>
 
-<div class="list scroll">
-  <div class="find">
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) chosen = ''; }} />
+<div class="page">
+  <header>
     <input type="search" bind:value={app.query} aria-label={text.search} placeholder={text.search} />
     <select bind:value={app.kind} aria-label={text.kind}>
       <option value="">{text.kinds.all}</option>
       {#each kinds as name}<option value={name}>{text.kinds[name]}</option>{/each}
     </select>
+    <select bind:value={sort} aria-label={text.order}>
+      {#each ['downloads', 'updated'] as const as name}<option value={name}>{text.orders[name]}</option>{/each}
+    </select>
+    <label><input type="checkbox" bind:checked={fits} />{text.fits}</label>
+  </header>
+  <div class="work">
+    <section class="scroll">
+      {#if problem}<p class="error note" role="alert">{problem}</p>
+      {:else if searching && !repos.length}<p class="muted note" role="status">{text.searching}</p>
+      {:else if !repos.length}<div class="note"><p class="muted">{fits ? text.noneFits : text.none}</p>{#if fits}<button onclick={() => (fits = false)}>{text.larger}</button>{/if}</div>
+      {:else}
+        <table aria-busy={searching}>
+          <thead><tr>
+            {#each ['name', 'use', 'runs', 'downloads', 'updated'] as const as column (column)}<th class={column}>{text.columns[column]}</th>{/each}
+          </tr></thead>
+          <tbody data-content>
+            {#each repos as item (item.id)}
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (the button with the name does the same) -->
+              <tr class={{ selected: chosen === item.id }} onclick={() => choose(item.id)}>
+                <td class="name"><button class="plain" aria-expanded={chosen === item.id} onclick={(e) => { e.stopPropagation(); choose(item.id); }}>{item.name}</button><span class="publisher">{item.publisher}</span></td>
+                <td class="use">{item.kind ? text.kinds[item.kind] : ''}</td>
+                <td class="runs">{runs(item)}</td>
+                <td class="downloads">{item.downloads ? count(item.downloads) : ''}</td>
+                <td class="updated">{item.updated ? date(item.updated) : ''}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {/if}
+    </section>
+    {#if selected}{#key selected.id}<ModelSizes {app} repo={selected} onclose={() => (chosen = '')} />{/key}{/if}
   </div>
-  <h2 class="second">{app.query.trim() ? text.results : text.online}</h2>
-  {#if searchError}<p class="error note" role="alert">{searchError}</p>
-  {:else if searching && !repos.length}<p class="muted note" role="status">{text.searching}</p>
-  {:else if !repos.length}<p class="muted note">{text.none}</p>{/if}
-  <ul data-content aria-busy={searching}>
-    {#each repos as item (item.id)}
-      <li><button class="plain row" aria-pressed={repo?.id === item.id} onclick={() => openRepo(item)}>
-        <span class="name">{item.name}</span><span class="side">{item.publisher}</span>
-      </button></li>
-    {/each}
-  </ul>
 </div>
 
-<section class="scroll"><div class="detail">
-  {#if repo}
-    <h1 data-content>{repo.name}</h1>
-    <p class="muted" data-content>{repo.publisher}{repo.downloads ? `, ${text.downloads(count(repo.downloads))}` : ''}</p>
-    {#if detailsError}<p class="error" role="alert">{detailsError}</p>
-    {:else if details && !details.files.length}<p>{text.noFiles}</p>
-    {:else if details}
-      <fieldset>
-        <legend>{text.versions}</legend>
-        {#if gpu}
-          <div class="key">
-            <span><i class="gpu"></i>{text.onGpu}</span><span><i class="spill"></i>{text.onCpu}</span>
-          </div>
-        {/if}
-        <div data-content style:--wide={`${Math.max(...details.files.map((f) => f.quant.length))}ch`}>
-          {#each details.files as option (option.path)}
-            <label class="option">
-              <input type="radio" bind:group={path} value={option.path} disabled={gpu > 0 && fitOf(option.bytes + extra, gpu, ram) === 'none'} />
-              <span class="quant">{option.quant}</span>
-              <span class="bytes">{gigabytes(option.bytes)} GB</span>
-              {#if gpu}<FitBar bytes={option.bytes + extra} {gpu} {scale} />{/if}
-            </label>
-          {/each}
-        </div>
-      </fieldset>
-      {#if details.helper && !details.transcribes}<label class="vision"><input type="checkbox" bind:checked={withHelper} />{text.helper(details.helper, gigabytes(details.helper.bytes))}</label>{/if}
-      {#if details.transcribes && !details.helper}<p class="muted hint">{text.whisper}</p>{/if}
-      <div class="actions">
-        {#if download?.state === 'downloading' || download?.state === 'checking'}<button onclick={() => (app.screen = 'downloads')}>{text.show}</button>
-        {:else}<button class="primary" disabled={!file || (gpu > 0 && fit === 'none')} onclick={() => app.download(repo!.id, path, withHelper)}>{text.download}</button>{/if}
-        {#if fit && gpu}<p class="muted">{text.fit[fit]}</p>{/if}
-      </div>
-    {:else}<p class="muted" role="status">{text.loading}</p>{/if}
-  {:else}<p class="muted">{text.pick}</p>{/if}
-</div></section>
-
 <style>
-  .list { width: 380px; flex: none; background: var(--ground); padding: 12px 10px 20px; }
-  .second { padding: 14px 10px 6px; }
-  .note { padding: 4px 10px; }
-  .find { padding: 4px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
-  .find input { flex: 1 1 180px; min-width: 0; }
-  .find select { flex: 0 1 auto; }
-  ul { list-style: none; margin: 0; padding: 0; }
-  .row { display: flex; align-items: baseline; gap: 12px; width: 100%; min-height: 34px; padding: 5px 10px; text-align: left; }
-  .row[aria-pressed='true'], .row[aria-pressed='true']:hover:not(:disabled) { background: var(--selected); }
-  .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .side { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  section { flex: 1; min-width: 0; padding: 24px 32px; }
-  .detail { max-width: 720px; margin: 0 auto; }
-  h1 { overflow-wrap: anywhere; }
-  .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 18px; }
-  .hint { margin-top: 12px; }
-  fieldset { margin-top: 24px; }
-  legend { font-weight: 650; padding: 0; float: left; }
-  .key { display: flex; justify-content: flex-end; gap: 16px; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
-  .key + div { clear: both; }
-  .key i { display: inline-block; width: 12px; height: 8px; margin-right: 6px; }
-  i.gpu { background: var(--gpu); }
-  i.spill { background: var(--spill); }
-  .option { display: grid !important; grid-template-columns: 17px max(104px, var(--wide)) 72px minmax(60px, 1fr); gap: 12px; padding: 7px 8px; margin: 0 -8px; border-radius: 5px; }
-  .option:hover { background: var(--ground); }
-  .option:has(:checked) { background: var(--selected); }
-  .option:has(:disabled) { opacity: 0.55; cursor: default; }
-  .bytes { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .vision { margin-top: 14px; }
-  @media (max-width: 900px) { .list { width: 270px; } section { padding: 20px; } }
+  .page { flex: 1; min-width: 0; display: flex; flex-direction: column; container-type: inline-size; }
+  header { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 56px; padding: 10px 20px; border-bottom: 1px solid var(--line); }
+  header input[type='search'] { flex: 1 1 220px; min-width: 0; }
+  header label { margin-left: 6px; }
+  .work { flex: 1; min-height: 0; display: flex; }
+  section { flex: 1; min-width: 0; }
+  .note { padding: 20px; }
+  .note button { margin-top: 12px; }
+
+  table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+  [aria-busy='true'] tbody { opacity: 0.6; }
+  th { position: sticky; top: 0; z-index: 1; height: 36px; padding: 0 10px; background: var(--surface); box-shadow: inset 0 -1px var(--line); text-align: left; font-size: 13px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+  th.use { width: 150px; }
+  th.runs { width: 124px; }
+  th.downloads { width: 116px; }
+  th.updated { width: 122px; }
+  :is(th, td).downloads { text-align: right; font-variant-numeric: tabular-nums; }
+  :is(th, td).name { padding-left: 20px; }
+  td { height: 40px; padding: 0 10px; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  tr:hover td { background: var(--ground); }
+  tr.selected td { background: var(--selected); }
+  td.name button { max-width: 100%; margin-left: -10px; padding: 0 10px; border: 0; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+  td.name button:hover:not(:disabled), td.name button:active:not(:disabled) { background: none; }
+  .publisher, td:not(.name) { color: var(--muted); }
+  .publisher { font-size: 13px; }
+
+  /* The details take room from the table, so it shows less. */
+  @container (max-width: 1100px) { .work:has(> :global(aside)) :is(.use, .updated) { display: none; } }
+  @container (max-width: 860px) { .updated { display: none; } }
+  @container (max-width: 700px) {
+    .use, .updated { display: none; }
+    .work { flex-direction: column; }
+    .work > :global(aside) { width: 100%; height: 62%; border-left: 0; border-top: 1px solid var(--line); }
+  }
 </style>

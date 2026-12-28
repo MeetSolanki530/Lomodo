@@ -5,10 +5,12 @@ import type { LiveEvent, Model } from '../../src/lib/backend/types.ts';
 import { Call } from '../../src/lib/call/call.svelte.ts';
 import { isForeign, spokenBy } from '../../src/lib/call/languages.ts';
 import { type CallSoundEvents, fromText, toText } from '../../src/lib/call/sound.ts';
-import { BLOCK, SpeechFinder } from '../../src/lib/call/speech.ts';
+import { BLOCK, RATE, SpeechFinder, isVoiced } from '../../src/lib/call/speech.ts';
 import { readWav, wavBytes } from '../../src/lib/wav.ts';
 
-const block = (level: number) => new Float32Array(BLOCK).fill(level);
+/** A deep tone, as a voice has. */
+const block = (level: number) => Float32Array.from({ length: BLOCK }, (_, i) => level * Math.SQRT2 * Math.sin((2 * Math.PI * 150 * i) / RATE));
+const knock = (level: number) => Float32Array.from({ length: BLOCK }, (_, i) => level * 2 * Math.sin(i * i * 12.9898) * Math.exp(-i / 400));
 const feed = (finder: SpeechFinder, level: number, count: number, playing = 0) =>
   Array.from({ length: count }, () => finder.hear(block(level), playing).type).filter((type) => type !== 'nothing');
 
@@ -28,6 +30,23 @@ describe('finding speech', () => {
     expect([...feed(finder, 0.1, 2), ...feed(finder, 0.002, 20)].at(-1)).toBe('noise');
     for (let level = 0.002; level < 0.011; level += 0.0002) expect(feed(finder, level, 10)).toEqual([]);
     expect(feed(new SpeechFinder(), 0.2, 610)).toContain('end');
+  });
+  it('knows the tone of a voice from knocks and hiss', () => {
+    expect([80, 150, 380].map((tone) => isVoiced(Float32Array.from({ length: BLOCK }, (_, i) => Math.sin((2 * Math.PI * tone * i) / RATE))))).toEqual([true, true, true]);
+    expect([isVoiced(knock(0.3)), isVoiced(new Float32Array(BLOCK)), isVoiced(Float32Array.from({ length: BLOCK }, (_, i) => Math.sin(i * i * 78.233)))]).toEqual([false, false, false]);
+    const finder = new SpeechFinder();
+    expect(Array.from({ length: 40 }, () => finder.hear(knock(0.3)).type)).not.toContain('speech');
+  });
+  it('hears less or more, as chosen, and leaves out others in the room', () => {
+    const begins = (level: number, hearing: 'low' | 'normal' | 'high') => { const finder = new SpeechFinder(hearing); feed(finder, 0.002, 20); return feed(finder, level, 10).length > 0; };
+    expect((['low', 'normal', 'high'] as const).map((h) => [0.012, 0.02, 0.04].map((level) => begins(level, h)))).toEqual([[false, false, true], [false, true, true], [true, true, true]]);
+    const finder = new SpeechFinder();
+    feed(finder, 0.002, 20);
+    expect(feed(finder, 0.2, 20)).toContain('speech');
+    expect(feed(finder, 0.002, 12)).toContain('end');
+    // A television, much quieter than the person at the microphone.
+    expect(feed(finder, 0.04, 40)).toEqual([]);
+    expect(feed(finder, 0.1, 10)).toContain('speech');
   });
   it('is not fooled by the voice of the model in the microphone', () => {
     const finder = new SpeechFinder();
@@ -62,10 +81,11 @@ describe('a call', () => {
   let lose: () => void;
   let sound: CallSoundEvents;
   let playing: boolean;
+  let soft: boolean;
   let closed: string[];
   const open = async (events: CallSoundEvents) => {
     sound = events;
-    return { play: () => { playing = true; }, silence: () => { playing = false; }, playing: () => playing, level: () => (playing ? 0.05 : 0), left: () => (playing ? 0.02 : 0), spectrum: () => new Float32Array(14), close: () => closed.push('sound') };
+    return { play: () => { playing = true; }, silence: () => { playing = false; }, playing: () => playing, soften: (on: boolean) => { soft = on; }, level: () => (playing ? 0.05 : 0), left: () => (playing ? 0.02 : 0), spectrum: () => new Float32Array(14), close: () => closed.push('sound') };
   };
   const backend = { windowsVoices: async () => [{ name: 'Heera', language: 'en-IN' }, { name: 'Kalpana', language: 'hi-IN' }], readAloud: async (text: string, voice: string) => { read.push(`${voice}: ${text}`); return wav; }, openLine: (onEvent: typeof emit, onLost: () => void) => { emit = onEvent; lose = onLost; return { send: (event: Record<string, unknown>) => void sent.push(event), close: () => closed.push('line') }; } };
   const types = () => sent.map((e) => e.type).filter((t) => t !== 'input_audio_buffer.append');
@@ -80,7 +100,7 @@ describe('a call', () => {
     emit({ type: 'session.updated' });
     return call;
   }
-  beforeEach(() => { vi.useFakeTimers(); sent = []; read = []; closed = []; playing = false; });
+  beforeEach(() => { vi.useFakeTimers(); sent = []; read = []; closed = []; playing = soft = false; });
   afterEach(() => { vi.useRealTimers(); });
 
   it('asks, plays the answer and listens again when it was heard', async () => {
@@ -122,6 +142,30 @@ describe('a call', () => {
     expect(call.turns.at(-1)!.text).toBe('Next');
     call.interrupt();
     expect(call.state).toBe('listening');
+  });
+
+  it('lets a short noise pass: the answer only becomes softer for a moment', async () => {
+    const call = await start();
+    ask();
+    emit({ type: 'response.output_text.delta', delta: 'One' });
+    emit(audio);
+    say(0.1, 5);
+    expect([playing, soft, call.state]).toEqual([true, true, 'speaking']);
+    say(0.001, 12);
+    expect([playing, soft, call.state, call.turns.length]).toEqual([true, false, 'speaking', 2]);
+    expect(types()).not.toContain('response.cancel');
+    // Knocks do not even do that.
+    for (let i = 0; i < 20; i++) sound.heard(knock(0.3));
+    expect([playing, soft]).toEqual([true, false]);
+    // The answer ends while somebody begins to speak: that is the next question.
+    say(0.1, 5);
+    done(20);
+    playing = false;
+    sound.quiet();
+    say(0.1, 6);
+    expect([soft, call.state]).toEqual([false, 'hearing']);
+    say(0.001, 12);
+    expect(call.turns.at(-2)).toMatchObject({ who: 'you', seconds: expect.closeTo(0.6, 0) });
   });
 
   it('does not listen while muted, or to an answer when that is switched off', async () => {

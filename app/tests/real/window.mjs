@@ -2,6 +2,7 @@
 // Set APP_HOME to a test folder with a model, so your own chats stay as they are.
 // With several models there, set MODEL to a part of the name of the one to use, such as Omni.
 import { chromium } from '@playwright/test';
+import { ready } from './page.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import { join } from 'node:path';
 
@@ -42,7 +43,7 @@ try {
   check('idle', ours());
   began = Date.now();
   await load.click();
-  await page.getByRole('heading', { name: /is ready$/ }).waitFor({ timeout: 90_000 });
+  await ready(page);
   check('loadSeconds', (Date.now() - began) / 1000);
   const ask = async (text) => {
     await page.getByLabel('Message').fill(text);

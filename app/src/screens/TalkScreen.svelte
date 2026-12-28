@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Choice from '../components/Choice.svelte';
   import Icon from '../components/Icon.svelte';
   import ModelStart from '../components/ModelStart.svelte';
   import VoiceBars from '../components/VoiceBars.svelte';
@@ -38,15 +39,27 @@
   }
 </script>
 
-<section>
-  {#if !call}
-    <div class="empty">
-      <ModelStart {app} {text} models={own} kind="omni" />
-      {#if languages}<p class="muted languages">{text.speaks(languages)}</p>{/if}
-      {#if reader && app.windowsVoices}<p class="muted languages">{app.windowsVoices[0] ? text.readBy(app.windowsVoices[0].name) : text.notes.voiceless}</p>{/if}
-      {#if app.canTalk}<button class="primary start" onclick={() => app.startCall()}><Icon name="phone" />{text.start}</button>{/if}
+{#snippet sensitivity()}
+  {const hearing = $derived(app.settings?.hearing ?? 'normal')}
+  <div class="hearing">
+    <div class="line"><span class="muted">{text.hearing}</span>
+      <Choice label={text.hearing} options={['low', 'normal', 'high']} names={text.hearings} value={hearing} onpick={(level) => app.setHearing(level)} />
     </div>
-  {:else}
+    <p class="muted">{text.hearingHelp[hearing]}</p>
+  </div>
+{/snippet}
+
+{#if !call}
+  <div class="centre">
+    <div>
+      <ModelStart {app} {text} models={own} kind="omni" />
+      {#if languages}<p class="muted more">{text.speaks(languages)}</p>{/if}
+      {#if reader && app.windowsVoices}<p class="muted more">{app.windowsVoices[0] ? text.readBy(app.windowsVoices[0].name) : text.notes.voiceless}</p>{/if}
+    </div>
+    {#if app.canTalk}<button class="round call" onclick={() => app.startCall()}><span><Icon name="phone" solid /></span>{text.start}</button>{@render sensitivity()}{/if}
+  </div>
+{:else}
+  <section>
     <header>
       <VoiceBars {call} />
       <div role="status"><h1>{app.talking && muted ? text.mutedState : text.states[call.state]}</h1></div>
@@ -82,16 +95,17 @@
           <button class="round" disabled={!call.messages().length} onclick={() => app.saveCall()}><span><Icon name="chat" /></span>{text.save}</button>
         {/if}
       </div>
+      {#if app.talking || app.canTalk}{@render sensitivity()}{/if}
       {#if app.talking}<label title={text.voiceHelp}><input type="checkbox" bind:checked={call.voiceStops} />{text.voiceStops}</label>{/if}
     </footer>
-  {/if}
-</section>
+  </section>
+{/if}
 
 <style>
+  .hearing { display: grid; justify-items: center; gap: 6px; text-align: center; font-size: 13px; }
+  .line { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; }
   section { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; padding: 20px 24px 16px; overflow-y: auto; }
-  .empty { width: 100%; max-width: 692px; }
-  .languages { margin-top: 6px; max-width: 65ch; }
-  .start { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; margin-top: 18px; padding: 8px 22px; }
+  .more { margin-top: 6px; }
   header { flex: none; width: 100%; display: grid; justify-items: center; gap: 4px; text-align: center; }
   .time { font-variant-numeric: tabular-nums; }
   .note { max-width: 60ch; min-height: 1.45em; }
@@ -109,15 +123,8 @@
   .facts { display: flex; gap: 14px; min-height: 1.45em; }
   footer { flex: none; display: grid; justify-items: center; gap: 10px; padding-top: 12px; }
   .buttons { display: flex; justify-content: center; gap: 20px; }
-  .round { display: grid; justify-items: center; gap: 6px; min-width: 84px; padding: 0; border: 0; background: none; font-size: 13px; }
-  .round:hover:not(:disabled), .round:active:not(:disabled) { background: none; }
-  .round span { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--hover); transition: background-color 120ms, transform 120ms; }
-  .round :global(svg) { width: 22px; height: 22px; }
-  .round:hover:not(:disabled) span { background: var(--selected); }
-  .round:active:not(:disabled) span { transform: scale(0.94); }
   .round.on span { background: var(--text); color: var(--surface); }
   .round.end span, .round.end:hover:not(:disabled) span { background: var(--danger); color: var(--surface); }
-  .round.call span, .round.call:hover:not(:disabled) span { background: var(--action); color: var(--on-action); }
   @media (max-height: 560px) {
     header :global(canvas) { height: 56px; }
     .round span { width: 44px; height: 44px; }

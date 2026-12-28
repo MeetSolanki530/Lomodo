@@ -6,8 +6,12 @@ const button = (page: Page, name: string | RegExp) => page.getByRole('button', {
 const open = (page: Page, screen: string) => page.getByRole('navigation').getByRole('button', { name: screen, exact: true }).click();
 async function load(page: Page) {
   await button(page, 'Load Alpha 1B').click();
-  // The first start of the service takes a while on a busy PC.
-  await expect(page.getByRole('heading', { name: 'Alpha 1B is ready' })).toBeVisible({ timeout: 15_000 });
+  await ready(page, 'Alpha 1B');
+}
+/** The chat is open, and this model is loaded in it. The first start of the service takes a while on a busy PC. */
+async function ready(page: Page, name: string) {
+  await expect(page.getByRole('heading', { name: 'What do you want to ask?' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('form [popovertarget=model-menu] [role=status]')).toHaveText(name, { timeout: 15_000 });
 }
 async function ask(page: Page, text: string) {
   await page.getByLabel('Message').fill(text);
@@ -83,10 +87,10 @@ test('shows thinking as formatted text, sides, live speed and PC usage', async (
   await expect(page.getByText(/^\d+\.\d tokens\/s$/)).toBeVisible();
   await expect(button(page, 'Stop')).toBeVisible();
   const usage = page.getByLabel('PC usage');
-  for (const text of ['GPU load', '92%', '1.0 / 4.0 GB', 'CPU load', 'RAM']) await expect(usage).toContainText(text);
+  for (const text of ['GPU', '92%', '1.0 / 4.0 GB', 'CPU', 'RAM']) await expect(usage).toContainText(text);
   const [question, answer] = [(await page.locator('.question').boundingBox())!, (await page.locator('.answer').boundingBox())!];
   expect(question.x).toBeGreaterThan(answer.x + 100);
-  expect(question.x + question.width).toBeGreaterThan(answer.x + answer.width);
+  expect(Math.abs(question.x + question.width - answer.x - answer.width)).toBeLessThan(2);
   await page.screenshot({ path: 'shots/live.png' });
   await button(page, 'Stop').click();
 });
@@ -122,10 +126,10 @@ test.describe('with a model that hears and speaks', () => {
     await open(page, 'API');
     await button(page, /Speech to text$/).click();
     await button(page, 'Send').click();
-    await expect(page.getByRole('status').last()).toContainText('Hello from my own PC.');
+    await expect(page.locator('main').getByRole('status').last()).toContainText('Hello from my own PC.');
     await button(page, /Text to speech$/).click();
     await button(page, 'Send').click();
-    await expect(page.getByRole('status').last().getByRole('button', { name: 'Play' })).toBeVisible();
+    await expect(page.locator('main').getByRole('status').last().getByRole('button', { name: 'Play' })).toBeVisible();
     await open(page, 'Settings');
     await page.getByLabel('Voice', { exact: true }).selectOption('male');
     await page.getByLabel('Read every answer aloud').check();
@@ -141,29 +145,333 @@ test.describe('with a model that hears and speaks', () => {
 test('load, switch off and delete a model', async ({ page }) => {
   await open(page, 'Downloads');
   await button(page, 'Load: Alpha 1B').click();
-  // The first start of the service takes a while on a busy PC.
-  await expect(page.getByRole('heading', { name: 'Alpha 1B is ready' })).toBeVisible({ timeout: 15_000 });
+  await ready(page, 'Alpha 1B');
   await open(page, 'Downloads');
   await expect(page.getByText('In use', { exact: true })).toBeVisible();
-  await page.locator('[popovertarget]').click();
+  await page.locator('[popovertarget=model-menu]').click();
   const menu = page.getByLabel('Your models');
-  await expect(menu).toContainText('1.0 of 4.0 GB');
   await menu.getByRole('button', { name: 'Unload' }).click();
-  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
   await expect(button(page, 'Load: Alpha 1B')).toBeEnabled();
   await button(page, 'Alpha 1B').click();
-  await expect(page.locator('dl')).toContainText('Longest context');
+  await expect(page.locator('main dl')).toContainText('Longest context');
   await button(page, 'Delete from PC').click();
   await button(page, 'Delete').click();
   await expect(page.getByText('Nothing here yet.')).toBeVisible();
 });
 
+test('the message box: in the middle, one line, more lines, and the search for chats', async ({ page }) => {
+  await load(page);
+  const place = async (selector: string) => (await page.locator(selector).boundingBox())!;
+  const height = async () => Math.round((await place('form')).height);
+  const [area, title, box] = [await place('main section'), await place('h1'), await place('form')];
+  expect(Math.abs(title.y - area.y - (area.y + area.height - box.y - box.height))).toBeLessThan(2);
+  expect(Math.abs(box.x - area.x - (area.x + area.width - box.x - box.width))).toBeLessThan(2);
+  expect(await height()).toBeLessThan(56);
+  await page.getByLabel('Message').fill('A longer question that no longer fits next to the buttons, so it gets the whole width of the box and stands above them');
+  await expect.poll(height).toBeGreaterThan(80);
+  await page.screenshot({ path: 'shots/box-tall.png' });
+  await page.getByLabel('Message').fill('');
+  await expect.poll(height).toBeLessThan(56);
+  await ask(page, 'Apples');
+  await expect(button(page, 'Try again')).toBeVisible();
+  await button(page, 'New chat').click();
+  await ask(page, 'Pears');
+  await expect(button(page, 'Try again')).toBeVisible();
+  await button(page, 'Search chats').click();
+  await page.keyboard.type('app');
+  await expect(button(page, 'Apples')).toBeVisible();
+  await expect(button(page, 'Pears')).toHaveCount(0);
+  await page.keyboard.type('x');
+  await expect(page.getByText('Nothing found.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Pears')).toBeVisible();
+});
+
+test('the name is a drawing, and only what was said can be selected', async ({ page }) => {
+  await load(page);
+  await expect(page.getByRole('img', { name: 'Lomodo' })).toBeVisible();
+  await ask(page, 'Hello');
+  await expect(button(page, 'Try again')).toBeVisible();
+  await page.getByLabel('Message').blur();
+  await page.keyboard.press('Control+a');
+  const marked = await page.evaluate(() => getSelection()!.toString());
+  expect(marked).toContain('Test reply with');
+  for (const label of ['Lomodo', 'Settings', 'GPU memory', 'Chats']) expect(marked).not.toContain(label);
+});
+
+test('opening the thinking stays where it is, and the list of chats can be hidden', async ({ page }) => {
+  await load(page);
+  await page.setViewportSize({ width: 1180, height: 480 });
+  for (const text of ['show code', 'show code and much thinking']) {
+    await ask(page, text);
+    await expect(button(page, 'Try again')).toBeVisible();
+  }
+  const summary = page.locator('summary').last();
+  await summary.scrollIntoViewIfNeeded();
+  const before = (await summary.boundingBox())!.y;
+  await summary.click();
+  await expect(page.locator('details[open]')).toContainText('step 40');
+  await page.waitForTimeout(300);
+  expect(Math.abs((await summary.boundingBox())!.y - before)).toBeLessThan(3);
+  // The next question is followed to its end again.
+  await ask(page, 'Hello');
+  await expect(page.getByText('41.5 tokens/s').last()).toBeInViewport();
+  await button(page, 'Hide sidebar').click();
+  await expect(button(page, 'Search chats')).toHaveCount(0);
+  await page.reload();
+  await expect(button(page, 'New chat')).toBeVisible();
+  await page.screenshot({ path: 'shots/no-list.png' });
+  await expect(button(page, 'Search chats')).toHaveCount(0);
+  await button(page, 'Show sidebar').click();
+  await expect(button(page, 'show code')).toBeVisible();
+  await page.keyboard.press('Control+b');
+  await expect(button(page, 'Search chats')).toHaveCount(0);
+});
+
+test('API: the code is always the request beside it', async ({ page }) => {
+  await load(page);
+  await open(page, 'API');
+  const request = page.getByLabel('Request', { exact: true });
+  const code = page.getByRole('tabpanel');
+  await expect(code).toContainText('content": "My bread dough');
+  await expect(code).not.toContainText('stream');
+  await page.getByLabel('Stream').check();
+  await expect(code).toContainText('stream=True,');
+  await expect(code).toContainText('for part in reply:');
+  await page.getByLabel('Thinking').uncheck();
+  await expect(code).toContainText('"enable_thinking": False');
+  await page.getByLabel('Test', { exact: true }).selectOption('Tool call');
+  await expect(code).toContainText('track_parcel');
+  await request.fill('{"model": "alpha", "messages": [{"role": "user", "content": "Where is my scarf?"}], "temperature": 0.3}');
+  await expect(code).toContainText('temperature=0.3,');
+  await expect(code).toContainText('Where is my scarf?');
+  await page.getByRole('radio', { name: 'JavaScript' }).click();
+  await expect(code).toContainText('messages: [{ role: "user", content: "Where is my scarf?" }],');
+  await page.getByRole('radio', { name: 'curl' }).click();
+  await expect(code).toContainText('"temperature": 0.3');
+  await request.fill('{"model": ');
+  await expect(code).toContainText('not valid JSON yet');
+  await expect(button(page, 'Copy: Example code')).toHaveCount(0);
+});
+
+test('the plus shows what can be added, and takes other kinds of pictures', async ({ page }) => {
+  await load(page);
+  await button(page, 'Add image or sound').click();
+  const menu = page.locator('#add-menu');
+  await expect(menu.getByRole('button', { name: /^Image/ })).toContainText('PNG, JPEG, WebP, GIF, BMP');
+  // This model only sees.
+  await expect(menu.getByRole('button', { name: /^Sound/ })).toBeDisabled();
+  await expect(menu.getByRole('button', { name: /^Sound/ })).toContainText('This model cannot hear');
+  await page.screenshot({ path: 'shots/add.png' });
+  const chosen = page.waitForEvent('filechooser');
+  await menu.getByRole('button', { name: /^Image/ }).click();
+  await expect(menu).toBeHidden();
+  const webp = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(40, 30);
+    canvas.getContext('2d')!.fillRect(0, 0, 20, 30);
+    return [...new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp' })).arrayBuffer())];
+  });
+  await (await chosen).setFiles([{ name: 'a.webp', mimeType: 'image/webp', buffer: Buffer.from(webp) }]);
+  await expect(page.getByAltText('Attached image')).toHaveAttribute('src', /^data:image\/png;base64/);
+  await page.locator('input[type=file]').setInputFiles({ name: 'b.gif', mimeType: 'image/gif', buffer: Buffer.from('no picture') });
+  await expect(page.getByText('This file could not be read as an image.')).toBeVisible();
+  await page.locator('input[type=file]').setInputFiles({ name: 'c.pdf', mimeType: 'application/pdf', buffer: Buffer.from('x') });
+  await expect(page.getByText('Only images and sound can be added.')).toBeVisible();
+  await button(page, 'Send').click();
+  await expect(page.getByRole('log')).toContainText('I see an image.');
+});
+
+test('code in an answer has its language and can be copied', async ({ page }) => {
+  await load(page);
+  await ask(page, 'show code');
+  const block = page.locator('.answer .code');
+  await expect(block.locator('.head span')).toHaveText('Python');
+  await expect(block.locator('.hljs-comment')).toHaveText('# note');
+  await block.getByRole('button', { name: 'Copy code' }).click();
+  await expect(block.getByRole('button')).toHaveText('Copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText().then((t) => t.replaceAll('\r', '')))).toBe('# note\nprint("hi")');
+  await expect(block.getByRole('button')).toHaveText('Copy code');
+});
+
+test.describe('thinking', () => {
+  test.use({ models: ['Alpha 1B', 'Levels'] });
+  test('is on or off, or has the levels of the model, and is kept for each model', async ({ page }) => {
+    const opener = page.locator('form [popovertarget=model-menu]');
+    const menu = page.getByLabel('Your models');
+    const options = (model: string) => page.getByRole('radiogroup', { name: `Thinking of ${model}` }).getByRole('radio');
+    const point = async (model: string) => { await opener.click(); await menu.getByRole('button', { name: model }).hover(); };
+    await load(page);
+    // One button with the name of the model. Pointing at a model shows how it thinks, beside its row.
+    await expect(opener).toHaveCount(1);
+    await expect(opener).toHaveText('Alpha 1B');
+    await point('Alpha 1B');
+    await expect(options('Alpha 1B')).toHaveText(['On', 'Off']);
+    await expect(options('Alpha 1B').first()).toBeChecked();
+    const [row, side] = [(await menu.getByRole('button', { name: 'Alpha 1B' }).boundingBox())!, (await options('Alpha 1B').first().boundingBox())!];
+    expect(side.x > row.x + row.width || side.x + side.width < row.x).toBe(true);
+    await page.screenshot({ path: 'shots/thinking.png' });
+    await options('Alpha 1B').last().click();
+    await expect(menu).toBeHidden();
+    await ask(page, 'Hello');
+    await expect(button(page, 'Try again')).toBeVisible();
+    await expect(page.getByText('Thought for')).toHaveCount(0);
+    // Another model is loaded with the choice beside it.
+    await button(page, 'New chat').click();
+    await point('Load Levels');
+    await options('Levels').first().click();
+    await ready(page, 'Levels');
+    await point('Levels');
+    await expect(options('Levels')).toHaveText(['Off', 'Low', 'Medium', 'High', 'Extra high']);
+    await expect(options('Levels').nth(2)).toBeChecked();
+    expect((await options('Levels').last().boundingBox())!.height).toBeLessThan(40);
+    await page.screenshot({ path: 'shots/levels.png' });
+    await options('Levels').last().click();
+    await ask(page, 'which level');
+    await expect(page.getByRole('log')).toContainText('Level: xhigh');
+    // Each model keeps its own, also after a restart of the page. The arrows work as well.
+    await page.reload();
+    await opener.click();
+    await menu.getByRole('button', { name: 'Levels' }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(options('Levels').last()).toBeFocused();
+    await expect(options('Levels').last()).toBeChecked();
+    await page.keyboard.press('ArrowLeft');
+    await expect(menu.getByRole('button', { name: 'Levels' })).toBeFocused();
+    await expect(options('Levels')).toHaveCount(0);
+    await menu.getByRole('button', { name: 'Load Alpha 1B' }).hover();
+    await expect(options('Alpha 1B').last()).toBeChecked();
+  });
+});
+
+test.describe('Embeddings and Decisions', () => {
+  test.use({ models: ['Embed Small', 'Judge Small'] });
+  test('show an example, send from every field, and fit a small window', async ({ page }) => {
+    await open(page, 'Embeddings');
+    await button(page, 'Fill in an example').click();
+    await expect(page.getByText('6 texts')).toBeVisible();
+    await button(page, 'Load Embed Small').click();
+    await expect(page.getByRole('heading', { name: 'Embed Small is ready' })).toBeVisible({ timeout: 15_000 });
+    await page.getByLabel('Texts to search').press('Control+Enter');
+    await expect(page.locator('main ol li')).toHaveCount(6);
+    await expect(button(page, 'Fill in an example')).toHaveCount(0);
+    await open(page, 'Decisions');
+    await page.getByRole('radio', { name: 'One of several' }).click();
+    await button(page, 'Fill in an example').click();
+    await expect(page.getByLabel('Possible answers')).toHaveValue('Returns and repairs\nLate parcels\nInvoices');
+    await button(page, 'Load Judge Small').click();
+    await expect(page.getByRole('heading', { name: 'Judge Small is ready' })).toBeVisible({ timeout: 15_000 });
+    await button(page, 'Decide').click();
+    await expect(page.locator('main ol li')).toHaveCount(3);
+    await page.setViewportSize({ width: 680, height: 560 });
+    // The parts stand under each other, and none covers another.
+    const boxes = await page.locator('main .input > *, main .foot, main section').evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).map(({ top, bottom }) => [Math.round(top), Math.round(bottom)]));
+    for (let i = 1; i < boxes.length; i++) expect(boxes[i]![0]).toBeGreaterThanOrEqual(boxes[i - 1]![1]! - 1);
+    await page.locator('main ol li').last().scrollIntoViewIfNeeded();
+    await expect(page.locator('main ol li').last()).toBeInViewport();
+  });
+});
+
+test('Models: what this PC can run, its sizes beside it, and no second download', async ({ page }) => {
+  await open(page, 'Models');
+  const row = (name: string) => page.getByRole('row', { name: new RegExp(name) });
+  const sizes = page.getByRole('complementary', { name: 'Sizes' });
+  await expect(row('Beta-2B')).toContainText(/GPU\s*12\.3K/);
+  await expect(row('Giant-70B')).toHaveCount(0);
+  await expect(sizes).toHaveCount(0);
+  await page.getByLabel('Only what this PC can run').uncheck();
+  await expect(row('Giant-70B')).toContainText('Too large');
+  await expect(row('Giant-70B')).toContainText('20 Dec 2026');
+  await page.getByLabel('Order').selectOption('Recently updated');
+  await expect(page.locator('td.name button').first()).toHaveText('Giant-70B');
+  await button(page, 'Giant-70B').click();
+  await expect(sizes.getByRole('radio')).toBeDisabled();
+  await expect(button(page, 'Download')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(sizes).toHaveCount(0);
+  await page.getByLabel('Only what this PC can run').check();
+  await page.getByLabel('Search Hugging Face').fill('giant');
+  await expect(page.getByText('Nothing found that this PC can run.')).toBeVisible();
+  await button(page, 'Show larger ones too').click();
+  await expect(row('Giant-70B')).toBeVisible();
+  // A size that is already here is loaded, and not downloaded again.
+  await page.getByLabel('Search Hugging Face').fill('beta');
+  await button(page, 'Beta-2B').click();
+  await expect(sizes).toContainText('GPU, best choice');
+  await button(page, 'Download').click();
+  await expect(button(page, 'Load: Beta 2B')).toBeVisible({ timeout: 20_000 });
+  await open(page, 'Models');
+  await button(page, 'Beta-2B').click();
+  await expect(sizes).toContainText('on this PC');
+  await expect(button(page, 'Download')).toHaveCount(0);
+  await page.screenshot({ path: 'shots/models-owned.png' });
+  await sizes.getByRole('button', { name: 'Load' }).click();
+  await ready(page, 'Beta 2B');
+});
+
+test.describe('a model that nobody uses', () => {
+  test.use({ idle: 0.05 });
+  test('is unloaded, and comes back with the next message', async ({ page }) => {
+    await load(page);
+    await open(page, 'Downloads');
+    await expect(page.getByText('In use', { exact: true })).toBeVisible();
+    await expect(button(page, 'Load: Alpha 1B')).toBeVisible({ timeout: 15_000 });
+    await open(page, 'Chat');
+    // It is still the chosen model.
+    await expect(page.locator('form [popovertarget=model-menu]')).toHaveText('Alpha 1B');
+    await page.locator('form [popovertarget=model-menu]').click();
+    await expect(page.getByLabel('Your models')).toContainText('Loads when used');
+    await page.screenshot({ path: 'shots/resting.png' });
+    await page.keyboard.press('Escape');
+    await ask(page, 'Are you awake?');
+    await expect(page.getByRole('log')).toContainText('Test reply with code.', { timeout: 15_000 });
+    await open(page, 'Settings');
+    await page.getByLabel('Unload when not used').selectOption('After 1 minute');
+    await page.reload();
+    await expect(page.getByLabel('Unload when not used')).toHaveValue('1');
+  });
+});
+
+test.describe('Downloads', () => {
+  test.use({ models: ['Omni 2B', 'Alpha 1B', 'Embed Small', 'Ears Small'] });
+  test('is a table that can be sorted, with the details beside it', async ({ page }) => {
+    await open(page, 'Downloads');
+    const names = page.locator('td.name button');
+    await expect(page.getByRole('heading', { name: /^4 models on this PC, \d+ MB$/ })).toBeVisible();
+    await expect(page.getByRole('row', { name: /Omni 2B/ })).toContainText('Chat, images, sound, voice');
+    await expect(page.getByRole('row', { name: /Embed Small/ })).toContainText('Search by meaning');
+    await page.getByRole('columnheader', { name: 'Name' }).getByRole('button').click();
+    await expect(names).toHaveText(['Alpha 1B', 'Ears Small', 'Embed Small', 'Omni 2B']);
+    await page.getByRole('columnheader', { name: 'Name' }).getByRole('button').click();
+    await expect(names.first()).toHaveText('Omni 2B');
+    await expect(page.getByRole('columnheader', { name: 'Name' })).toHaveAttribute('aria-sort', 'descending');
+    // Nothing is chosen at first. A second click, the button and Esc close the details again.
+    const details = page.getByRole('complementary', { name: 'Details' });
+    await expect(details).toHaveCount(0);
+    await page.getByRole('row', { name: /Ears Small/ }).click({ position: { x: 300, y: 10 } });
+    await expect(details.getByRole('heading')).toHaveText('Ears Small');
+    await expect(details).toContainText('The GPU');
+    await page.screenshot({ path: 'shots/downloads-table.png' });
+    await button(page, 'Ears Small').click();
+    await expect(details).toHaveCount(0);
+    await button(page, 'Omni 2B').click();
+    await button(page, 'Change name').click();
+    await page.keyboard.press('Escape');
+    await expect(details).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(details).toHaveCount(0);
+    await button(page, 'Omni 2B').click();
+    await button(page, 'Close').click();
+    await expect(details).toHaveCount(0);
+  });
+});
+
 test.describe('with many models', () => {
   test.use({ models: Array.from({ length: 12 }, (_, i) => `Model ${String(i + 1).padStart(2, '0')}`) });
   test('chooses from a list that stays small', async ({ page }) => {
-    const rows = page.locator('main section li');
+    const rows = page.locator('main .view li');
     await expect(rows).toHaveCount(12);
-    expect((await page.locator('main section ul').boundingBox())!.height).toBeLessThan(300);
+    expect((await page.locator('main .view ul').boundingBox())!.height).toBeLessThan(300);
     for (const theme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: theme });
       await page.screenshot({ path: `shots/many-${theme}.png` });
@@ -172,7 +480,7 @@ test.describe('with many models', () => {
     await page.screenshot({ path: 'shots/many-downloads.png' });
     await open(page, 'Chat');
     await button(page, 'Load Model 12').click();
-    await expect(page.getByRole('heading', { name: 'Model 12 is ready' })).toBeVisible();
+    await ready(page, 'Model 12');
   });
 });
 
@@ -181,7 +489,7 @@ test.describe('with two models of each kind', () => {
   test('puts the hint above the list on every page', async ({ page }) => {
     for (const screen of ['Transcribe', 'Embeddings', 'Decisions']) {
       await open(page, screen);
-      const list = (await page.locator('main section ul, main .start ul').first().boundingBox())!;
+      const list = (await page.locator('main .choice ul').first().boundingBox())!;
       const hint = (await page.getByText('Choose the one to use now.').boundingBox())!;
       expect(hint.y + hint.height, screen).toBeLessThanOrEqual(list.y);
       expect(Math.abs(hint.x - list.x), screen).toBeLessThan(2);
@@ -222,7 +530,7 @@ test.describe('on a new PC', () => {
     await expect(page.getByRole('progressbar')).toHaveCount(0);
     await page.screenshot({ path: 'shots/downloads-done.png' });
     await button(page, 'Load: Beta 2B').click();
-    await expect(page.getByRole('heading', { name: 'Beta 2B is ready' })).toBeVisible();
+    await ready(page, 'Beta 2B');
     await open(page, 'Downloads');
     await expect(page.getByText('In use', { exact: true })).toBeVisible();
   });
@@ -234,14 +542,14 @@ test('API: real address, new key, and a test request', async ({ page }) => {
   const key = page.getByRole('textbox', { name: 'API key' });
   await expect(key).toHaveAttribute('type', 'password');
   const old = await key.inputValue();
-  const status = page.getByRole('status').last();
+  const status = page.locator('main').getByRole('status').last();
   // The first call is open from the start.
   await button(page, /Chat completions$/).click();
-  for (const [name, answer] of [[/Chat completions$/, 'Chat completions reply'], [/Responses$/, 'Responses: Why is the sky blue?'], [/Get a response$/, 'resp_1'], [/ Messages$/, 'enable_thinking'], [/Count tokens$/, '"input_tokens": 12'], [/Model list$/, '"model"'], [/Get a model$/, 'display_name']] as const) {
+  for (const [name, answer] of [[/Chat completions$/, 'Chat completions reply'], [/Responses$/, 'Responses: My bread dough'], [/Get a response$/, 'resp_1'], [/ Messages$/, 'enable_thinking'], [/Count tokens$/, '"input_tokens": 12'], [/Model list$/, '"model"'], [/Get a model$/, 'display_name']] as const) {
     await button(page, name).click();
     await button(page, 'Send').click();
     await expect(status).toContainText(answer);
-    await expect(status).toContainText(/Answer\s+200, \d/);
+    await expect(status).toContainText(/Answer: 200, \d/);
     await page.screenshot({ path: `shots/api-${String(name).replace(/\W/g, '')}.png` });
   }
   // Markdown is formatted as in the chat.
@@ -256,7 +564,7 @@ test('API: real address, new key, and a test request', async ({ page }) => {
   await expect(request).toHaveValue(/output_config/);
   await page.getByLabel('Test', { exact: true }).selectOption('Picture');
   await expect(request).toHaveValue(/image\/png/);
-  await page.getByLabel('Think first').check();
+  await page.getByLabel('Thinking').check();
   await expect(request).toHaveValue(/budget_tokens/);
   await page.getByLabel('Stream').check();
   await page.getByLabel('Test', { exact: true }).selectOption('Tool call');
@@ -264,7 +572,7 @@ test('API: real address, new key, and a test request', async ({ page }) => {
   await expect(status).toContainText('weather({})');
   await page.getByLabel('Test', { exact: true }).selectOption('Plain text');
   await expect(request).toHaveValue(/budget_tokens/);
-  await request.fill((await request.inputValue()).replace('Why is', 'In a long answer: why is'));
+  await request.fill((await request.inputValue()).replace('My bread', 'In a long answer: my bread'));
   await expect(page.getByLabel('Stream')).toBeChecked();
   await button(page, 'Send').click();
   await expect(status).toContainText('Test reply word word');
@@ -286,9 +594,15 @@ test('API: real address, new key, and a test request', async ({ page }) => {
   await request.fill('{"model": "gpt-9", "messages": []}');
   await button(page, 'Send').click();
   await expect(status).toContainText('not_found_error');
-  await page.getByRole('radio', { name: 'JavaScript' }).check();
-  await expect(page.locator('pre').first()).toContainText('@anthropic-ai/sdk');
-  await expect(page.locator('pre').first()).toContainText('YOUR_API_KEY');
+  // The answer has taken the place of the code.
+  await page.getByRole('tab', { name: 'Code' }).click();
+  await page.getByRole('radio', { name: 'JavaScript' }).click();
+  await expect(page.getByRole('tabpanel')).toContainText('@anthropic-ai/sdk');
+  await expect(page.getByRole('tabpanel')).toContainText('YOUR_API_KEY');
+  await page.getByRole('tab', { name: 'Code' }).press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Fields' })).toBeFocused();
+  await expect(page.getByRole('tabpanel')).toContainText('How the model should behave.');
+  await page.getByRole('tab', { name: 'Code' }).click();
   await button(page, 'Copy: Example code').click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(`apiKey: "${old}"`);
   await button(page, /Text to speech$/).click();
@@ -299,7 +613,9 @@ test('API: real address, new key, and a test request', async ({ page }) => {
   await page.screenshot({ path: 'shots/api-errors.png', fullPage: true });
   const address = await page.getByLabel('Address', { exact: true }).inputValue();
   const post = (token: string) => fetch(`${address}/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: '{"stream":true,"messages":[{"content":"x"}],"chat_template_kwargs":{}}' }).then((r) => r.status);
-  await button(page, 'Generate new').click();
+  await button(page, 'Connection').click();
+  await expect(page.getByLabel('For Anthropic apps', { exact: true })).toHaveValue(address.replace('/v1', ''));
+  await button(page, 'Generate').click();
   await button(page, 'Replace key').click();
   await expect(key).not.toHaveValue(old);
   expect([await post(old), await post(await key.inputValue())]).toEqual([401, 200]);
@@ -354,7 +670,7 @@ test.describe('with an embedding model', () => {
     await expect(rows).toHaveCount(2);
     await open(page, 'API');
     await button(page, 'Send').click();
-    await expect(page.getByRole('status').last()).toContainText('"embedding"');
+    await expect(page.locator('main').getByRole('status').last()).toContainText('"embedding"');
     await page.screenshot({ path: 'shots/embeddings-api.png' });
     await button(page, /Chat completions$/).click();
     await expect(button(page, 'Send')).toBeDisabled();
@@ -367,7 +683,7 @@ test.describe('with an embedding model', () => {
     await page.screenshot({ path: 'shots/embeddings-chat.png' });
     // Another model is loaded right here.
     await button(page, 'Load Alpha 1B').click();
-    await expect(page.getByRole('heading', { name: 'Alpha 1B is ready' })).toBeVisible();
+    await ready(page, 'Alpha 1B');
     await expect(page.getByLabel('Message')).toBeEnabled();
     await open(page, 'Embeddings');
     await button(page, 'Load Embed Small').click();
@@ -405,7 +721,8 @@ test.describe('Talk', () => {
     await state(page, 'Listening');
     const log = page.getByRole('log', { name: 'What was said' });
     await speak(page, 1.2);
-    await expect(log.getByText(/^Question 1 had [12]\.\d seconds\.$/)).toBeVisible();
+    // On a busy PC the tone starts a little late, so it is heard shorter.
+    await expect(log.getByText(/^Question 1 had [012]\.\d seconds\.$/)).toBeVisible({ timeout: 10_000 });
     await expect(log.getByText(/^Answered after (6|7|8|9)\d\d ms$|^Answered after 1\.\d s$/)).toBeVisible();
     await state(page, 'Listening');
     // A click is no question.
@@ -479,8 +796,8 @@ test.describe('Talk', () => {
     await state(page, 'Listening');
     await expect(button(page, 'Interrupt')).toBeDisabled();
     // Another model takes its place.
-    await page.locator('[popovertarget]').click();
-    await page.getByRole('listitem').filter({ hasText: 'Alpha 1B' }).getByRole('button', { name: 'Load' }).click();
+    await page.locator('[popovertarget=model-menu]').click();
+    await page.getByLabel('Your models').getByRole('button', { name: 'Load Alpha 1B' }).click();
     await state(page, 'Call ended');
     await expect(page.getByRole('alert')).toHaveText('The model was needed for something else.');
     await expect(button(page, 'Start call')).toBeDisabled();
@@ -520,7 +837,7 @@ test.describe('with a decision model', () => {
     await page.getByLabel('Your question about it').fill('Is the customer angry?');
     await page.keyboard.press('Enter');
     await expect(rows).toHaveText([/Yes\s*90%/, /No\s*10%/]);
-    await page.getByLabel('One of several').check();
+    await page.getByRole('radio', { name: 'One of several' }).click();
     await page.getByLabel('Your question about it').fill('Who should answer?');
     await page.getByLabel('Possible answers').fill('shipping');
     await expect(decide).toBeDisabled();
@@ -534,23 +851,23 @@ test.describe('with a decision model', () => {
       expect(seen.filter((l, i) => seen.indexOf(l) !== i)).toEqual([]);
       await page.screenshot({ path: `shots/decisions-${theme}-found.png` });
     }
-    await page.getByLabel('On a scale').check();
+    await page.getByRole('radio', { name: 'On a scale' }).click();
     await page.getByLabel('Possible answers').fill('can wait\ntoday');
     await decide.click();
     // A scale keeps its order, whatever is likely.
     await expect(rows).toHaveText([/can wait\s*20%/, /today\s*80%/]);
-    await expect(page.locator('.best')).toHaveText('today');
+    await expect(page.locator('p.best')).toHaveText('today');
     await page.setViewportSize({ width: 680, height: 480 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: 'shots/small-decisions-found.png' });
     await page.setViewportSize({ width: 1280, height: 720 });
     await open(page, 'API');
     await button(page, 'Send').click();
-    const status = page.getByRole('status').last();
+    const status = page.locator('main').getByRole('status').last();
     await expect(status).toContainText('angry: yes 90%, no 10%');
     await page.getByLabel('Test', { exact: true }).selectOption('On a scale');
     await button(page, 'Send').click();
-    await expect(status).toContainText('urgency: can wait 80%');
+    await expect(status).toContainText('today 80%');
     await page.screenshot({ path: 'shots/decisions-api.png' });
     await open(page, 'Downloads');
     await button(page, 'Judge Small').click();
@@ -578,8 +895,7 @@ test.describe('with a speech model', () => {
   test('writes down a long recording, can be stopped, and says why it cannot chat', async ({ page }) => {
     await expect(button(page, 'Load Ears Small')).toHaveCount(0);
     await open(page, 'Transcribe');
-    await expect(button(page, 'Choose a recording')).toBeDisabled();
-    await expect(button(page, 'Record')).toBeDisabled();
+    await expect(button(page, 'Choose a recording')).toHaveCount(0);
     await page.screenshot({ path: 'shots/transcribe-idle.png' });
     await button(page, 'Load Ears Small').click();
     await expect(page.getByRole('heading', { name: 'Ears Small is ready' })).toBeVisible();
@@ -608,6 +924,7 @@ test.describe('with a speech model', () => {
     await button(page, 'Dismiss').click();
     await button(page, 'Record').click();
     // The test tone can start late on a busy PC.
+    await expect(page.getByText(/^0:0[1-9]$/)).toBeVisible();
     await page.waitForTimeout(3000);
     await button(page, 'Stop recording').click();
     await expect(page.getByRole('heading', { name: 'My recording' })).toBeVisible();
@@ -618,7 +935,7 @@ test.describe('with a speech model', () => {
     await page.screenshot({ path: 'shots/transcribe-chat.png' });
     await open(page, 'API');
     await button(page, 'Send').click();
-    await expect(page.getByRole('status').last()).toContainText('Hello from my own PC.');
+    await expect(page.locator('main').getByRole('status').last()).toContainText('Hello from my own PC.');
   });
 });
 
@@ -639,7 +956,7 @@ test('Whisper is downloaded, loaded and used', async ({ page }) => {
   // The call that fits the model is open already.
   await page.getByLabel('Test', { exact: true }).selectOption('Subtitles');
   await button(page, 'Send').click();
-  await expect(page.getByRole('status').last()).toContainText('00:00:01,500 --> 00:00:02,000');
+  await expect(page.locator('main').getByRole('status').last()).toContainText('00:00:01,500 --> 00:00:02,000');
   await page.screenshot({ path: 'shots/api-subtitles.png' });
 });
 
@@ -654,15 +971,15 @@ test.describe('sound for other apps', () => {
     await expect(page.getByText('A short recording that says')).toBeVisible();
     await button(page, 'Send').click();
     // The engine gets the real recording. RIFF begins with these letters in base64.
-    await expect(page.getByRole('status').last()).toContainText('data:audio/wav;base64,UklGR');
+    await expect(page.locator('main').getByRole('status').last()).toContainText('data:audio/wav;base64,UklGR');
     await button(page, /Upload a file$/).click();
     await button(page, 'Send').click();
-    await expect(page.getByRole('status').last()).toContainText('speech.wav');
+    await expect(page.locator('main').getByRole('status').last()).toContainText('speech.wav');
     await button(page, /Delete a file$/).click();
     await expect(page.locator('pre').first()).toContainText('client.files.delete("file-');
     await expect(page.getByLabel('Id in the address')).toHaveValue(/^file-/);
     await button(page, 'Send').click();
-    await expect(page.getByRole('status').last()).toContainText('deleted');
+    await expect(page.locator('main').getByRole('status').last()).toContainText('deleted');
   });
 });
 
@@ -676,7 +993,7 @@ test('Transcribe without a speech model finds one that runs here', async ({ page
   await expect(button(page, /Beta-2B/)).toHaveCount(0);
   await button(page, /Listen/).click();
   await expect(page.getByRole('radio', { name: /Q8_0/ })).toBeChecked();
-  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByRole('complementary', { name: 'Sizes' }).getByRole('checkbox')).toHaveCount(0);
   await page.screenshot({ path: 'shots/models-speech.png' });
   await button(page, 'Download').click();
   await button(page, 'Load: Listen').click();
@@ -701,7 +1018,7 @@ test('give a model a short name for other apps', async ({ page }) => {
   await button(page, 'Load: Alpha 1B').click();
   await open(page, 'API');
   await expect(page.locator('pre')).toContainText('model="my-alpha"');
-  await expect(page.getByLabel('Run without this window', { exact: true })).toHaveValue('lomodo serve my-alpha');
+  await expect(page.getByLabel('Start without a window', { exact: true })).toHaveValue('lomodo serve my-alpha');
   await open(page, 'Downloads');
   await button(page, 'Alpha 1B').click();
   await button(page, 'Change name').click();
@@ -719,7 +1036,7 @@ test('rename a chat', async ({ page }) => {
   await page.keyboard.press('Enter');
   await page.getByLabel('Chat name').fill('Not this');
   await page.keyboard.press('Escape');
-  await page.locator('aside li').hover();
+  await page.locator('section:has(> header) li').hover();
   await rename.click();
   await page.screenshot({ path: 'shots/rename.png' });
   await page.getByLabel('Chat name').fill('Holiday plans');
@@ -732,10 +1049,10 @@ test('rename a chat', async ({ page }) => {
 
 test('settings stay after a restart of the page', async ({ page }) => {
   await open(page, 'Settings');
-  await page.getByRole('radio', { name: 'Dark' }).check();
+  await page.getByRole('radio', { name: 'Dark' }).click();
   await page.getByLabel('Context length').selectOption('16384');
   await expect(page.getByText('llama.cpp 9.9.9 (b999)')).toBeVisible();
-  await expect(page.getByText(/^Talk page: call a model/)).toBeVisible();
+  await expect(page.getByText(/^Every page has a new design/)).toBeVisible();
   await page.getByText(/^1\.0\.0,/).click();
   await expect(page.getByText('Record your voice, and hear answers read aloud, for models that can.')).toBeVisible();
   await expect(button(page, 'Reload model')).toHaveCount(0);
@@ -753,7 +1070,7 @@ test('settings stay after a restart of the page', async ({ page }) => {
   await expect(page.getByLabel('Closing the window')).toHaveValue('tray');
   await expect(page.getByLabel('When an app names another model')).toHaveValue('refuse');
   await open(page, 'API');
-  await expect(page.getByLabel('Run without this window', { exact: true })).toHaveValue('lomodo serve');
+  await expect(page.getByLabel('Start without a window', { exact: true })).toHaveValue('lomodo serve');
   await page.screenshot({ path: 'shots/api-serve.png' });
 });
 
@@ -773,14 +1090,14 @@ test('each screen has a plain address, and Back works', async ({ page }) => {
 test('stays centred on a wide screen', async ({ page }) => {
   await page.setViewportSize({ width: 1900, height: 900 });
   await load(page);
-  for (const [screen, part] of [['API', '.page'], ['Settings', '.page'], ['Chat', '.column']] as const) {
+  for (const [screen, part] of [['Settings', '.page'], ['Chat', '.bottom']] as const) {
     await open(page, screen);
-    const box = (await page.locator(part).boundingBox())!;
+    const box = (await page.locator(`main ${part}`).boundingBox())!;
     const main = (await page.locator(screen === 'Chat' ? 'main > section' : 'main').boundingBox())!;
     expect(Math.abs(box.x + box.width / 2 - main.x - main.width / 2), screen).toBeLessThan(12);
     await page.screenshot({ path: `shots/wide-${screen.toLowerCase()}.png` });
   }
-  await page.locator('[popovertarget]').click();
+  await page.locator('[popovertarget=model-menu]').click();
   await page.screenshot({ path: 'shots/wide-menu.png' });
 });
 

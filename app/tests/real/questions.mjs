@@ -1,6 +1,7 @@
 // Short, medium and long questions of the kind people ask, in the running app with the real model:
 // node tests/real/questions.mjs [app address]. It uses the first model, and deletes its chats at the end.
 import { chromium } from '@playwright/test';
+import { ready } from './page.mjs';
 import { writeFileSync } from 'node:fs';
 
 const url = process.argv[2] ?? 'http://127.0.0.1:5173';
@@ -33,7 +34,7 @@ const result = {};
 try {
   await page.goto(url);
   await page.getByRole('button', { name: /^Load / }).first().click();
-  await page.getByRole('heading', { name: /is ready$/ }).waitFor({ timeout: 90_000 });
+  await ready(page);
   await ask('short', 'greeting', 'hi', /hello|hi|hey/i);
   await ask('short', 'fact', 'capital of japan?', /tokyo/i);
   await ask('short', 'typing mistakes', 'wat is teh boiling pont of watr in celcius', /100/);

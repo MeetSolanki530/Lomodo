@@ -1,0 +1,72 @@
+<script lang="ts">
+  import type { App, Screen } from '../lib/app.svelte.ts';
+  import { clock } from '../lib/format.ts';
+  import { strings } from '../lib/strings.ts';
+  import ChatList from './ChatList.svelte';
+  import Icon from './Icon.svelte';
+  import Logo from './Logo.svelte';
+
+  let { app }: { app: App } = $props();
+  const text = strings.chats;
+  const screens = ['chat', 'talk', 'transcribe', 'embeddings', 'decisions', 'models', 'downloads', 'api'] as const satisfies readonly Screen[];
+  const name = (screen: Screen) =>
+    screen === 'downloads' && app.running ? strings.running(app.running)
+    : screen === 'talk' && app.talking && app.screen !== 'talk' ? strings.talk.going(clock(app.call!.seconds))
+    : strings.nav[screen];
+
+  // As in other Windows apps: in a narrow window only the icons stay, and the panel opens over the page.
+  const query = matchMedia('(max-width: 860px)');
+  let narrow = $state(query.matches);
+  let over = $state(false);
+  $effect(() => {
+    const change = () => { narrow = query.matches; over = false; };
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  });
+  const open = $derived(narrow ? over : app.settings?.sidebar !== false);
+  const toggle = () => { if (narrow) over = !over; else void app.change({ sidebar: !open }); };
+  function key(event: KeyboardEvent) {
+    if (event.key === 'Escape') over = false;
+    if (event.key !== 'b' || !event.ctrlKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    toggle();
+  }
+</script>
+
+<svelte:window onkeydown={key} />
+<div class={['side', { open, narrow }]}>
+  <nav class="panel" aria-label={strings.nav.label}>
+    <div class="top">
+      {#if open}<Logo />{/if}
+      <button class="plain icon" aria-label={open ? text.hide : text.show} title={open ? text.hide : text.show} aria-expanded={open} onclick={toggle}><Icon name="side" /></button>
+    </div>
+    {#each screens as screen (screen)}{@render page(screen)}{/each}
+    {#if open}<ChatList {app} onopen={() => (over = false)} />
+    {:else}<button class="plain item new" aria-label={text.create} title={text.create} onclick={() => app.openChat(null)}><Icon name="plus" /></button>{/if}
+    <div class="last">{@render page('settings')}</div>
+  </nav>
+</div>
+
+{#snippet page(screen: Screen)}
+  <button class="plain item" aria-label={name(screen)} title={open ? undefined : name(screen)} aria-current={app.screen === screen ? 'page' : undefined} onclick={() => { app.screen = screen; over = false; }}>
+    <Icon name={screen === 'talk' ? 'phone' : screen} solid={app.screen === screen} />{#if open}<span>{name(screen)}</span>{/if}
+  </button>
+{/snippet}
+
+<style>
+  .side { position: relative; flex: none; width: 48px; }
+  .side.open:not(.narrow) { width: 240px; }
+  .panel { user-select: none; height: 100%; display: flex; flex-direction: column; padding: 4px; background: var(--ground); border-right: 1px solid var(--line); }
+  .open .panel { width: 240px; }
+  .narrow.open .panel { position: absolute; z-index: 5; box-shadow: var(--shadow); }
+  .top { display: flex; align-items: center; gap: 10px; height: 40px; flex: none; margin-bottom: 4px; padding: 0 4px 0 9px; }
+  .side:not(.open) .top { padding: 0 3px; }
+  .open .top { justify-content: space-between; }
+  .item { position: relative; flex: none; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 10px; border: 0; text-align: left; }
+  .new { margin-top: 8px; }
+  .last { margin-top: auto; flex: none; }
+  .open .last { padding-top: 4px; border-top: 1px solid var(--line); }
+  .item[aria-current], .item[aria-current]:hover:not(:disabled) { background: var(--selected); }
+  :focus-visible { outline-offset: -2px; }
+  @media (max-height: 560px) { .item { min-height: 28px; } }
+</style>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Answer } from '../../src/lib/answer.ts';
 import type { Model } from '../../src/lib/backend/types.ts';
+import { can } from '../../src/lib/endpoints.ts';
 import { isOn, requestFor, switchesFor, trialsFor, turn } from '../../src/lib/trials.ts';
 
 const model = { vision: true, thinking: true } as Model;
@@ -71,4 +72,9 @@ describe('Answer', () => {
     expect([answer.sound!.length, answer.sound![0], answer.rate]).toEqual([300, 0.5, 24000]);
     expect(answer.raw).toContain('… (800 characters)');
   });
+});
+
+it('offers a recording only to models that can write down what they hear', () => {
+  const hears = { audioIn: true, chats: false, transcribes: false, decides: true } as Model;
+  expect([hears, { ...hears, chats: true }, { ...hears, transcribes: true }, { ...hears, chats: true, audioIn: false }].map((m) => can('hears', m))).toEqual([false, true, true, false]);
 });

@@ -1,86 +1,150 @@
 <script lang="ts">
   import type { App } from '../lib/app.svelte.ts';
+  import { colour } from '../lib/code.ts';
   import { can, type Endpoint } from '../lib/endpoints.ts';
-  import { example, languages, type Language } from '../lib/examples.ts';
+  import { example, languages, type Body, type Language } from '../lib/examples.ts';
   import { strings } from '../lib/strings.ts';
   import type { Tester } from '../lib/tester.svelte.ts';
   import { isOn, switchesFor, trialsFor, type Trial } from '../lib/trials.ts';
   import CallAnswer from './CallAnswer.svelte';
   import CopyButton from './CopyButton.svelte';
 
-  /** One call of the API: its fields, a request to try, and example code. */
+  /** One call of the API: the request to try on the left, and its code, fields or answer on the right. */
   let { app, tester, call, language = $bindable() }: { app: App; tester: Tester; call: Endpoint; language: Language } = $props();
   const text = strings.api;
-  const code = (key: string) => (call.id === 'realtime' ? '' : example(language, call.id, app.status?.address ?? '', key, call.path.startsWith('/responses/') ? tester.idOf(call) || 'resp_id' : call.path.startsWith('/files/') ? tester.idOf(call) || 'file_id' : call.id === 'model' ? tester.idOf(call) : tester.name));
+  type Side = 'code' | 'fields' | 'answer';
+  const sides = $derived<Side[]>([...(call.id === 'realtime' ? [] : ['code' as const]), ...(Object.keys(call.fields).length ? ['fields' as const] : []), 'answer']);
+  let chosen = $state<Side | null>(null);
+  const side = $derived(chosen ?? sides[0]!);
+  const byId = $derived(call.path.includes(':id'));
+  const known = $derived(trialsFor(call.id, app.model));
+  const switches = $derived(switchesFor(call.id, app.model));
+  const able = $derived(can(call.need, app.usable ? app.model : undefined));
+  const ready = $derived(able && (!byId || tester.idOf(call).trim() !== ''));
+  const sample = $derived(['transcription', 'upload'].includes(call.id) || ['spoken', 'recording'].includes(tester.trialOf(call) ?? ''));
+  /** The request as it stands on the left. Null while its JSON is not complete. */
+  const request = $derived.by(() => {
+    if (!call.body || byId) return {};
+    try {
+      const body: unknown = JSON.parse(tester.bodyOf(call));
+      return body && typeof body === 'object' && !Array.isArray(body) ? (body as Body) : null;
+    } catch { return null; }
+  });
+  const id = $derived(tester.idOf(call).trim() || (call.path.startsWith('/files/') ? 'file_id' : 'resp_id'));
+  const code = (key: string) => (call.id === 'realtime' || !request ? '' : example(language, call.id, app.status?.address ?? '', key, id, request));
+
+  function send() {
+    if (!ready || tester.running) return;
+    chosen = 'answer';
+    void tester.send(call);
+  }
+  function key(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || !event.ctrlKey) return;
+    event.preventDefault();
+    send();
+  }
+  /** The arrows move between the tabs. */
+  function move(event: KeyboardEvent) {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (!step) return;
+    chosen = sides[(sides.indexOf(side) + step + sides.length) % sides.length]!;
+    (event.currentTarget as HTMLElement).querySelector<HTMLElement>(`#tab-${chosen}`)?.focus();
+  }
 </script>
 
-  <div class="details">
-    <p>{text.calls[call.id].about}</p>
-    {#if call.need && !can(call.need, app.ready ? app.model : undefined)}<p class="muted">{text.needs[call.need]}</p>{/if}
-    {#if Object.keys(call.fields).length}
-      <table>
-        <thead><tr><th>{text.field}</th><th>{text.type}</th><th>{text.meaning}</th></tr></thead>
-        <tbody data-content>
-          {#each Object.entries(call.fields) as [field, type] (field)}
-            {const plain = $derived(field.replace('*', ''))}
-            <tr><td><code>{plain}</code></td><td class="muted">{type}{field.endsWith('*') ? `, ${text.required}` : ''}</td><td>{text.calls[call.id].fields[plain]}</td></tr>
-          {/each}
-        </tbody>
-      </table>
-    {/if}
-      <div class={['sides', { alone: call.id === 'realtime' }]}>
-        <div class="side">
-          {#if call.path.includes(':id')}
-            <label for="call-id">{text.id}</label>
-            <input id="call-id" spellcheck="false" value={tester.idOf(call)} oninput={(e) => (tester.ids[call.id] = e.currentTarget.value)} />
-          {:else if call.body}
-            {const known = $derived(trialsFor(call.id, app.model))}
-            {const switches = $derived(switchesFor(call.id, app.model))}
-            {#if known.length || switches.length}
-              <div class="options">
-                {#if known.length > 1}<span class="pick"><label for="call-trial">{text.trial}</label><select id="call-trial" value={tester.trialOf(call)} onchange={(e) => tester.choose(call, e.currentTarget.value as Trial)}>{#each known as trial}<option value={trial}>{text.trials[trial]}</option>{/each}</select></span>{/if}
-                {#each switches as what}<label><input type="checkbox" checked={isOn(call.id, what, tester.parsed(call))} onchange={(e) => tester.flip(call, what, e.currentTarget.checked)} />{text.switches[what]}</label>{/each}
-              </div>
-            {/if}
-            <label for="call-body">{text.body}</label>
-            <textarea id="call-body" spellcheck="false" value={tester.bodyOf(call)} oninput={(e) => (tester.bodies[call.id] = e.currentTarget.value)}></textarea>
-            {#if ['transcription', 'upload'].includes(call.id) || ['spoken', 'recording'].includes(tester.trialOf(call) ?? '')}<p class="muted">{text.sample}</p>{/if}
-          {/if}
-          {#if tester.running}<button onclick={() => tester.running?.abort()}>{text.stop}</button>
-          {:else}<button class="primary" disabled={!can(call.need, app.ready ? app.model : undefined) || (call.path.includes(':id') && !tester.idOf(call).trim())} onclick={() => tester.send(call)}>{text.send}</button>{/if}
-        </div>
-        {#if call.id !== 'realtime'}<div class="side">
-          <div class="tabs">
-            <fieldset><legend class="hidden-label">{text.language}</legend>
-              {#each languages as option}<label><input type="radio" bind:group={language} value={option} />{option}</label>{/each}
-            </fieldset>
-            <CopyButton label={text.example} value={code(app.settings!.key)} />
-          </div>
-          <pre class="scroll" data-content>{code('YOUR_API_KEY')}</pre>
-          <p class="muted">{text.withKey}</p>
-        </div>{/if}
-      </div>
-      <CallAnswer {tester} />
+<section class="call">
+  <div class="title">
+    <h1 data-content><span class={['method', call.method]}>{call.method}</span> /v1{call.path}</h1>
+    <p class="muted">{text.calls[call.id].about}</p>
   </div>
 
+  <div class="halves">
+    <div class="half">
+      {#if known.length > 1 || switches.length}
+        <div class="bar">
+          {#if known.length > 1}<select aria-label={text.trial} value={tester.trialOf(call)} onchange={(e) => tester.choose(call, e.currentTarget.value as Trial)}>{#each known as trial}<option value={trial}>{text.trials[trial]}</option>{/each}</select>{/if}
+          {#each switches as what}<label><input type="checkbox" checked={isOn(call.id, what, tester.parsed(call))} onchange={(e) => tester.flip(call, what, e.currentTarget.checked)} />{text.switches[what]}</label>{/each}
+        </div>
+      {/if}
+      {#if byId}
+        <div class="id"><label for="call-id">{text.id}</label><input id="call-id" spellcheck="false" value={tester.idOf(call)} oninput={(e) => (tester.ids[call.id] = e.currentTarget.value)} onkeydown={(e) => { if (e.key === 'Enter') send(); }} /></div>
+      {:else if call.body}
+        <textarea class="scroll" aria-label={text.body} spellcheck="false" value={tester.bodyOf(call)} oninput={(e) => (tester.bodies[call.id] = e.currentTarget.value)} onkeydown={key}></textarea>
+      {/if}
+      <div class="foot">
+        {#if tester.running}<button onclick={() => tester.running?.abort()}>{text.stop}</button>
+        {:else}<button class="primary" disabled={!ready} title={call.body && !byId ? text.keys : undefined} onclick={send}>{text.send}</button>{/if}
+        {#if !able}<span class="muted">{text.needs[call.need!]}</span>{:else if sample}<span class="muted">{text.sample}</span>{/if}
+      </div>
+    </div>
+
+    <div class="half">
+      <div class="bar">
+        <div class="tabs" role="tablist" aria-label={text.about} tabindex="-1" onkeydown={move}>
+          {#each sides as one}<button class="plain" role="tab" id={`tab-${one}`} aria-controls="side" aria-selected={side === one} tabindex={side === one ? 0 : -1} onclick={() => (chosen = one)}>{text.sides[one]}</button>{/each}
+        </div>
+      </div>
+      {#if side === 'code'}
+        <div class="bar languages">
+          <span class="segments" role="radiogroup" aria-label={text.language}>
+            {#each languages as option}<button class="plain" role="radio" aria-checked={language === option} data-content onclick={() => (language = option)}>{option}</button>{/each}
+          </span>
+          {#if request}<CopyButton label={text.example} value={code(app.settings!.key)} />{/if}
+        </div>
+      {/if}
+      <div class="scroll content" id="side" role="tabpanel" aria-labelledby={`tab-${side}`}>
+        {#if side === 'code' && !request}<p class="muted">{text.broken}</p>
+        {:else if side === 'code'}
+          <pre data-content>{@html colour(code('YOUR_API_KEY'), { Python: 'python', JavaScript: 'javascript', curl: 'bash' }[language])}</pre>
+          <p class="muted small">{call.body && !byId ? text.same : ""} {text.withKey}</p>
+        {:else if side === 'fields'}
+          <dl data-content>
+            {#each Object.entries(call.fields) as [field, type] (field)}
+              {const plain = $derived(field.replace('*', ''))}
+              <div><dt><code>{plain}</code> <span class="muted">{type}{field.endsWith('*') ? `, ${text.required}` : ''}</span></dt><dd>{text.calls[call.id].fields[plain]}</dd></div>
+            {/each}
+          </dl>
+        {:else if !tester.answer && !tester.running && !tester.failure}<p class="muted">{text.before}</p>{/if}
+        <div hidden={side !== 'answer'}><CallAnswer {tester} /></div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <style>
-  .options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; min-height: 34px; }
-  .pick { display: flex; align-items: center; gap: 10px; }
-  .alone { grid-template-columns: minmax(0, 1fr) !important; }
-  .details { display: grid; gap: 14px; padding: 14px 10px 26px; }
-  .details > p { max-width: 75ch; }
-  table { border-collapse: collapse; width: 100%; }
-  th { text-align: left; font-weight: 650; }
-  :is(th, td) { padding: 6px 20px 6px 0; vertical-align: top; border-bottom: 1px solid var(--line); }
-  td:first-child, td:nth-child(2) { white-space: nowrap; }
-  .sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; margin-top: 6px; }
-  .side { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
-  .side > :is(textarea, input, pre) { width: 100%; }
-  .side input:not([type='radio']), textarea { font-family: var(--mono); font-size: 13px; line-height: 1.55; }
-  textarea { flex: 1; min-height: 210px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 5px; resize: vertical; }
-  .tabs { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 24px; }
-  .tabs fieldset { display: flex; flex-wrap: wrap; gap: 4px 18px; }
-  pre { margin: 0; padding: 14px; background: var(--code); border-radius: 5px; overflow: auto; line-height: 1.55; }
-  .side > label { font-weight: 650; }
-  @media (max-width: 860px) { .sides { grid-template-columns: minmax(0, 1fr); } }
+  .call { flex: 1; min-width: 0; display: flex; flex-direction: column; container-type: inline-size; }
+  .title { flex: none; padding: 14px 20px 12px; }
+  h1 { font: 600 20px/1.4 var(--mono); overflow-wrap: anywhere; }
+  h1 span { margin-right: 4px; }
+  .title p { margin-top: 2px; max-width: 90ch; }
+  .halves { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-top: 1px solid var(--line); }
+  .half { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .half + .half { border-left: 1px solid var(--line); }
+  .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; min-height: 41px; padding: 4px 12px 4px 20px; border-bottom: 1px solid var(--line); }
+  .languages { justify-content: space-between; border: 0; margin-bottom: -10px; padding-top: 10px; }
+  .bar > :global(.icon) { border-color: transparent; }
+  textarea { flex: 1; min-height: 120px; width: 100%; padding: 14px 20px; border: 0; background: none; resize: none; font: 13px/1.6 var(--mono); }
+  textarea:focus-visible { outline-offset: -2px; }
+  .id { flex: 1; display: grid; gap: 6px; align-content: start; padding: 16px 20px; }
+  .id input { font-family: var(--mono); font-size: 13px; }
+  .foot { flex: none; display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 8px 20px; border-top: 1px solid var(--line); font-size: 13px; }
+  .foot button { min-width: 84px; font-size: 15px; }
+  .tabs { display: flex; gap: 2px; margin: 0 auto 0 -10px; }
+  .tabs button { position: relative; padding: 0 10px; border: 0; color: var(--muted); }
+  .tabs [aria-selected='true'] { color: var(--text); font-weight: 600; }
+  .tabs [aria-selected='true']::after { content: ''; position: absolute; inset: auto 10px 0; height: 2px; background: var(--action); }
+  .content { flex: 1; padding: 14px 20px 24px; }
+  pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+  .small { margin-top: 14px; font-size: 13px; }
+  dl { margin: -8px 0 0; }
+  dl > div { padding: 10px 0; }
+  dl > div + div { border-top: 1px solid var(--line); }
+  dt span { margin-left: 6px; font-size: 13px; }
+  dd { margin: 3px 0 0; }
+  /* Too narrow for two halves: one below the other, and the page scrolls. */
+  @container (max-width: 640px) {
+    .halves { display: block; overflow-y: auto; }
+    .half + .half { border-left: 0; border-top: 1px solid var(--line); }
+    textarea { min-height: 210px; }
+  }
 </style>

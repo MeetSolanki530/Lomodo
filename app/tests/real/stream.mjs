@@ -1,5 +1,6 @@
 // Watches the page while the real model answers: node tests/real/stream.mjs [app address]
 import { chromium } from '@playwright/test';
+import { ready } from './page.mjs';
 const url = process.argv[2] ?? 'http://127.0.0.1:5173';
 const call = async (name, ...args) => (await (await fetch(`${url}/app/call/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: url }, body: JSON.stringify(args) })).json()).result;
 const before = (await call('chats')).map((c) => c.id);
@@ -9,7 +10,7 @@ const page = await browser.newPage({ viewport: { width: 1180, height: 740 } });
 try {
   await page.goto(url);
   await page.getByRole('button', { name: /^Load / }).first().click();
-  await page.getByRole('heading', { name: /is ready$/ }).waitFor({ timeout: 90_000 });
+  await ready(page);
   await page.evaluate(() => {
     window.seen = []; window.slow = 0;
     new PerformanceObserver((list) => { for (const e of list.getEntries()) window.slow = Math.max(window.slow, e.duration); }).observe({ type: 'longtask' });

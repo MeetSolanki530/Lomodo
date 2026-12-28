@@ -147,13 +147,17 @@ describe('Whisper through the API', () => {
     await client.audio.transcriptions.create({ model: 'whisper-1', file: sound() });
     await engine.guard();
     expect(engine.status.state).toBe('running');
-    engine.gateway.lastWritten -= (settings.idleMinutes + 1) * 60_000;
-    engine.gateway.writing = 1;
+    const past = () => { engine.gateway.turns.last -= (settings.idleMinutes + 1) * 60_000; };
+    past();
+    const done = engine.gateway.turns.begin();
+    past();
     await engine.guard();
     expect(engine.status.state).toBe('running');
-    engine.gateway.writing = 0;
+    done();
+    past();
     await engine.guard();
-    expect(engine.status).toMatchObject({ state: 'stopped', error: undefined });
+    expect(engine.status).toMatchObject({ state: 'stopped', modelId: null, error: undefined });
+    expect(engine.status.resting).toMatch(/ggml-/);
   });
 });
 

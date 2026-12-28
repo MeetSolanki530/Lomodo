@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { type Duplex, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { AppEvent, Calls, Settings, Status } from '../src/lib/backend/types.ts';
+import { fitOf } from '../src/lib/format.ts';
 import { identity } from '../src/lib/identity.ts';
 import { Engine } from './engine/engine.ts';
 import { refuse } from './api/live.ts';
@@ -83,11 +84,12 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
   const gateway = new Gateway(store, () => store.settings().key, () => library.models(), () => (store.settings().autoLoad ? (id) => load(id, 'bring') : null), new Files(join(home.data, 'files')));
   const engine: Engine = new Engine(() => setup.root, home.data, join(home.logs, 'engine.log'), () => store.settings(), gateway, () => { send('status'); if (built) onStatus?.(engine.status); });
   built = true;
+  gateway.wake = async () => { if (gateway.resting) await load(gateway.resting, 'bring'); };
   const setup: Setup = new Setup(home.engine, (progress) => engine.report(progress));
   const library: Library = new Library(() => store.settings().folder, send, undefined, undefined, store);
 
   const calls: { [K in keyof Calls]: (...args: Parameters<Calls[K]>) => unknown } = {
-    search: (query, kind) => library.search(query, kind),
+    search: (query, kind, { sort, fits } = {}) => library.search(query, kind, { sort, ...(fits ? { room: (bytes: number) => fitOf(bytes, engine.status.memoryTotal, engine.status.ramTotal) !== 'none' } : {}) }),
     repoFiles: (repo) => library.repoFiles(repo),
     download: (repo, file, helper) => library.download(repo, file, helper),
     cancelDownload: (id) => library.cancel(id),
@@ -213,6 +215,7 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
     if (request.url !== '/live') return refuse(socket, '404 Not Found');
     engine.active++;
     socket.once('close', () => { engine.active--; });
+    if (!gateway.target && gateway.resting) return void gateway.wake().then(() => gateway.call(request, socket, head), () => refuse(socket, '503 Service Unavailable'));
     gateway.call(request, socket, head);
   };
   return {

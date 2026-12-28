@@ -1,6 +1,7 @@
 // New questions, pictures and recordings each time, in the running app with the real model:
 // node tests/real/random.mjs [seed] [app address]. The same seed repeats a run. It deletes its chats at the end.
 import { chromium } from '@playwright/test';
+import { attach as add, ready } from './page.mjs';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -64,7 +65,7 @@ async function ask(chat, kind, [text, expected]) {
   steps.push({ chat, kind, asked: text || '(voice only)', expected: expected instanceof RegExp ? expected.source : 'format', said, passed });
   console.log(passed ? 'ok  ' : 'FAIL', `chat ${chat}`, '|', kind, '|', text || '(voice only)', '=>', said.replace(/\s+/g, ' ').slice(0, passed ? 70 : 300), passed ? '' : `(wanted ${expected.source ?? 'a format'})`);
 }
-const attach = async (file) => { const chosen = page.waitForEvent('filechooser'); await button('Add file').click(); await (await chosen).setFiles(file); await page.locator('form .files > *').first().waitFor(); };
+const attach = async (file) => { await add(page, file); await page.locator('form .files > *').first().waitFor(); };
 const before = (await call('chats')).map((c) => c.id);
 let failed = '';
 console.log('seed', seed);
@@ -89,7 +90,7 @@ try {
   browser = await chromium.launch({ channel: 'msedge', args: ['--mute-audio', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${sounds[0].file}%noloop`] });
   page = await (await browser.newContext({ viewport: { width: 1180, height: 740 }, permissions: ['microphone'] })).newPage();
   await page.goto(url);
-  await page.getByRole('heading', { name: /is ready$/ }).waitFor();
+  await ready(page);
   const texts = some(TEXT, 6).map((f) => f());
 
   // Chat 1: everything mixed.

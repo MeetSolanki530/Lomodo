@@ -33,6 +33,10 @@ export interface Repo {
   name: string;
   publisher: string;
   downloads: number;
+  /** When its page last changed. */
+  updated?: number;
+  /** How many numbers the model has, when its page or name tells. */
+  parameters?: number;
   /** What it is made for, when its page says so. */
   kind?: 'chat' | 'images' | 'speech' | 'omni' | 'embeddings' | 'decisions';
 }
@@ -80,6 +84,8 @@ export interface EngineSetup {
 export interface Status {
   state: 'stopped' | 'loading' | 'running' | 'failed';
   modelId: string | null;
+  /** The model that was unloaded because nobody used it. The next message or request loads it again. */
+  resting: string | null;
   address: string;
   device: string;
   memoryUsed: number;
@@ -92,6 +98,8 @@ export interface Status {
   engine: string;
   /** Voices of the model in use. Empty when it cannot speak. */
   voices: string[];
+  /** Thinking levels of the model in use, from the lowest to the highest. Empty when it has none, or can only switch it on and off. */
+  levels: string[];
   /** Present until the engine is installed. */
   setup?: EngineSetup;
   /** Settings changed after the model was loaded. */
@@ -139,13 +147,20 @@ export interface Settings {
   key: string;
   folder: string;
   context: number;
+  /** Unloads a model that was not used for so long. 0 is never. */
   idleMinutes: number;
   /** Longest thinking, in tokens. 0 is no limit. */
   thinkTokens: number;
+  /** How easily the microphone of a call hears somebody. */
+  hearing: 'low' | 'normal' | 'high';
+  /** The last choice of thinking for each model. */
+  efforts: Record<string, string>;
   /** Empty is the first voice of the model. */
   voice: string;
   readAloud: boolean;
   theme: 'system' | 'light' | 'dark';
+  /** The list of chats is shown beside the chat. */
+  sidebar: boolean;
   /** A request of another app loads the model it names. */
   autoLoad: boolean;
   /** Closing the window leaves the API running, with an icon next to the clock. */
@@ -199,7 +214,8 @@ export interface Decisions {
 export interface ChatRequest {
   modelId: string;
   messages: Message[];
-  thinking: boolean;
+  /** 'off', 'on', or a level of the model. */
+  effort: string;
 }
 
 export type Delta =
@@ -231,7 +247,8 @@ export interface WindowsVoice { name: string; language: string }
 /** Calls answered by the local service. */
 export interface Calls {
   /** Only finds models that the engine can run. */
-  search(query: string, kind?: Repo['kind']): Promise<Repo[]>;
+  /** 'fits' leaves out what needs more memory than this PC has. */
+  search(query: string, kind?: Repo['kind'], how?: { sort?: 'downloads' | 'updated'; fits?: boolean }): Promise<Repo[]>;
   repoFiles(repo: string): Promise<RepoFiles>;
   download(repo: string, file: string, withHelper: boolean): Promise<void>;
   /** Stops a download, or takes a finished or failed one off the list. */

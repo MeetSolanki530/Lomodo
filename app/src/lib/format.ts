@@ -1,6 +1,8 @@
 import type { Fit } from './backend/types.ts';
 
 export const gigabytes = (bytes: number) => (bytes / 1e9).toFixed(bytes < 1e9 ? 2 : 1);
+/** For lists: small models in MB, so that they can be told apart. */
+export const size = (bytes: number) => (bytes < 999.5e6 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
 /** Memory uses 1024-based units, so a 4 GB card reads as 4.0. */
 export const memoryGb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1);
 export const seconds = (ms: number) => (ms < 950 ? 'under 1 s' : `${Math.round(ms / 1000)} s`);
@@ -22,6 +24,10 @@ export function fitOf(bytes: number, gpu: number, ram: number): Fit {
   if (need <= gpu) return 'gpu';
   return need <= gpu + ram * 0.7 ? 'split' : 'none';
 }
+
+/** The usual 4-bit file of a model, from the number of its parameters. Measured on ten pages: 0.61 to 0.74 bytes for each. */
+export const roughBytes = (parameters: number) => parameters * 0.65;
+export const date = (time: number) => new Date(time).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
 export type Age = 'today' | 'yesterday' | 'older';
 export function age(time: number, now = Date.now()): Age {

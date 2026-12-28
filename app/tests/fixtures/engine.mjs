@@ -52,7 +52,7 @@ createServer(async (request, response) => {
   if (request.url === '/health') return response.writeHead(ready ? 200 : 503).end();
   if (request.headers.authorization !== `Bearer ${process.env.LLAMA_API_KEY}`) return response.writeHead(401).end('{"error":{"message":"Invalid API Key"}}');
   if (request.url === '/v1/models') return response.setHeader('Content-Type', 'application/json').end(JSON.stringify({ data: [{ id: option('--alias') }] }));
-  if (request.url === '/props') return response.end(JSON.stringify({ voices: ['female', 'male'] }));
+  if (request.url === '/props') return response.end(JSON.stringify({ voices: ['female', 'male'], chat_template_caps: { reasoning_effort_levels: option('-m').includes('Levels') ? ['low', 'medium', 'high', 'xhigh'] : [] } }));
   if (request.url === '/v1/audio/transcriptions') {
     let size = 0;
     for await (const chunk of request) size += chunk.length;
@@ -162,9 +162,11 @@ createServer(async (request, response) => {
   const asked = JSON.stringify(messages.at(-1).content);
   response.writeHead(200, { 'Content-Type': 'text/event-stream' });
   const say = (delta, more = {}) => response.write(`data: ${JSON.stringify({ choices: [{ delta }], ...more })}\n\n`);
-  if (how.enable_thinking) say({ reasoning_content: 'Checking the **question**.' });
+  if (how.enable_thinking) say({ reasoning_content: `Checking the **question**.${asked.includes('much thinking') ? Array.from({ length: 40 }, (_, i) => `\n\nstep ${i + 1}`).join('') : ''}` });
   for (let i = 0; asked.includes('long') && i < 500 && !response.destroyed; i++) { say({ content: 'word ' }, { timings: { predicted_n: i + 1, predicted_per_second: 41.5 } }); await wait(20); }
   if (asked.includes('formula')) for (const part of ['So \\( \\fr', 'ac{2}{3} \\times 12 = 8 \\) holds.\n\n\\[\nx', '^2 = 4\n\\]\n\nIt costs $5.\n\n']) { say({ content: part }); await wait(20); }
+  if (asked.includes('which level')) say({ content: `Level: ${JSON.parse(body).reasoning_effort}. ` });
+  if (asked.includes('show code')) say({ content: '```python\n# note\nprint("hi")\n```\n\n' });
   say({ content: asked.includes('input_audio') ? 'I hear a sound. It is short.' : asked.includes('image_url') ? 'I see an image.' : 'Test reply with `code`.' });
   say({}, { timings: { predicted_n: 6, predicted_per_second: 41.5 } });
   response.end('data: [DONE]\n\n');

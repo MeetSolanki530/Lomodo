@@ -6,15 +6,15 @@ export type Trial = 'text' | 'json' | 'tool' | 'picture' | 'recording' | 'words'
 export type Switch = 'stream' | 'think';
 type Body = Record<string, unknown>;
 
-const schema = { type: 'object', properties: { city: { type: 'string' }, country: { type: 'string' } }, required: ['city', 'country'], additionalProperties: false };
-const about = 'Which city is the capital of France?';
-const weather = 'What is the weather in Oslo right now?';
-const tool = { name: 'get_weather', description: 'Get the current weather in a city' };
-const parameters = { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] };
-const colour = 'Which colour is this picture? One word.';
+const schema = { type: 'object', properties: { title: { type: 'string' }, day: { type: 'string' }, time: { type: 'string' }, bring: { type: 'string' } }, required: ['title', 'day', 'time', 'bring'], additionalProperties: false };
+const about = 'The dentist moved my appointment to Thursday, quarter past four. I have to bring the old X-rays.';
+const parcel = 'Has parcel 7Q-2218 left the depot yet?';
+const tool = { name: 'track_parcel', description: 'Tells where a parcel is' };
+const parameters = { type: 'object', properties: { number: { type: 'string' } }, required: ['number'] };
+const colour = 'This is a paint sample. Which colour is it, and would it go with a mustard sofa? One sentence.';
 /** A blue square. */
 const picture = 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3PQQkAAAgEsEtiMLMbxgi+hcEKLNXzWgQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQELgtbJkE8luPvCgAAAABJRU5ErkJggg==';
-const heard = 'What is said in this recording?';
+const heard = 'Write down what is said, word for word.';
 /** The service puts a real recording in its place, which would be too long to read here. */
 const sample = 'data:audio/wav;base64,SAMPLE';
 const user = (content: unknown) => [{ role: 'user', content }];
@@ -22,15 +22,15 @@ const user = (content: unknown) => [{ role: 'user', content }];
 const requests: Partial<Record<EndpointId, Partial<Record<Trial, Body>>>> = {
   chat: {
     text: { messages: user(question) },
-    json: { messages: user(about), response_format: { type: 'json_schema', json_schema: { name: 'answer', schema } } },
-    tool: { messages: user(weather), tools: [{ type: 'function', function: { ...tool, parameters } }] },
+    json: { messages: user(about), response_format: { type: 'json_schema', json_schema: { name: 'appointment', schema } } },
+    tool: { messages: user(parcel), tools: [{ type: 'function', function: { ...tool, parameters } }] },
     picture: { messages: user([{ type: 'image_url', image_url: { url: `data:image/png;base64,${picture}` } }, { type: 'text', text: colour }]) },
     recording: { messages: user([{ type: 'input_audio', input_audio: { data: 'SAMPLE', format: 'wav' } }, { type: 'text', text: heard }]) },
   },
   responses: {
     text: { input: question },
-    json: { input: about, text: { format: { type: 'json_schema', name: 'answer', schema } } },
-    tool: { input: weather, tools: [{ type: 'function', ...tool, parameters }] },
+    json: { input: about, text: { format: { type: 'json_schema', name: 'appointment', schema } } },
+    tool: { input: parcel, tools: [{ type: 'function', ...tool, parameters }] },
     picture: { input: user([{ type: 'input_image', image_url: `data:image/png;base64,${picture}` }, { type: 'input_text', text: colour }]) },
     recording: { input: user([{ type: 'input_audio', audio_url: sample }, { type: 'input_text', text: heard }]) },
   },
@@ -42,19 +42,19 @@ const requests: Partial<Record<EndpointId, Partial<Record<Trial, Body>>>> = {
   messages: {
     text: { max_tokens: 2000, messages: user(question) },
     json: { max_tokens: 2000, messages: user(about), output_config: { format: { type: 'json_schema', schema } } },
-    tool: { max_tokens: 2000, messages: user(weather), tools: [{ ...tool, input_schema: parameters }] },
+    tool: { max_tokens: 2000, messages: user(parcel), tools: [{ ...tool, input_schema: parameters }] },
     picture: { max_tokens: 2000, messages: user([{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: picture } }, { type: 'text', text: colour }]) },
   },
   decide: {
     yesNo: { state: complaint, questions: { angry } },
-    choice: { state: complaint, questions: { team: { type: 'choice', instructions: 'Which team should handle this?', criteria: { billing: 'Payments and refunds', shipping: 'Parcels and delivery', technical: null } } } },
+    choice: { state: complaint, questions: { team: { type: 'choice', instructions: 'Which team should handle this?', criteria: { returns: 'Broken or wrong goods', delivery: 'Parcels that are late or lost', billing: null } } } },
     score: { state: complaint, questions: { urgency: { type: 'score', instructions: 'How urgent is this?', criteria: ['can wait', 'this week', 'today', 'right now'] } } },
-    picture: { state: 'A picture that a customer sent.', files: [`data:image/png;base64,${picture}`], questions: { colour: { type: 'choice', instructions: 'Which colour is the picture?', criteria: { red: null, green: null, blue: null } } } },
+    picture: { state: 'A paint sample that a customer sent.', files: [`data:image/png;base64,${picture}`], questions: { colour: { type: 'choice', instructions: 'Which colour is the sample?', criteria: { red: null, green: null, blue: null } } } },
   },
   realtime: {
     typed: { events: [
       { type: 'session.update', session: { type: 'realtime', output_modalities: ['text', 'audio'], instructions: 'Respond with interleaved text and audio.' } },
-      { type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: about }] } }, { type: 'response.create' },
+      { type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'I have two eggs, half an onion and stale bread. What can I cook?' }] } }, { type: 'response.create' },
     ] },
     spoken: { events: [
       { type: 'session.update', session: { type: 'realtime', output_modalities: ['text', 'audio'], instructions: 'Respond with interleaved text and audio.', audio: { input: { format: { type: 'audio/pcm', rate: 8000 } } } } },

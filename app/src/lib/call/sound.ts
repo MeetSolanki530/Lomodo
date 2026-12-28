@@ -6,6 +6,8 @@ export interface CallSound {
   /** Ends what is played or waits, at once. */
   silence(): void;
   playing(): boolean;
+  /** Plays on, but softly, while it is not sure whether somebody speaks. */
+  soften(on: boolean): void;
   /** How loud it plays now, from 0 to 1. */
   level(): number;
   /** Seconds that wait to be played. */
@@ -29,7 +31,9 @@ const BANDS = 14;
 export type OpenSound = (events: CallSoundEvents) => Promise<CallSound>;
 
 export const openSound: OpenSound = async (events) => {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: {
+    // 'true' may only remove the voices of video calls. 'all' also removes what this page plays itself. Older browsers read it as true.
+    echoCancellation: 'all' as unknown as boolean, noiseSuppression: true, autoGainControl: true } });
   const end = () => stream.getTracks().forEach((track) => track.stop());
   const context = new AudioContext({ sampleRate: RATE });
   try {
@@ -47,6 +51,9 @@ export const openSound: OpenSound = async (events) => {
   const speaker = context.createAnalyser();
   speaker.fftSize = 1024;
   speaker.connect(context.destination);
+  // Before the meter, so that the level is what the room hears.
+  const volume = context.createGain();
+  volume.connect(speaker);
   const listener = context.createAnalyser();
   listener.fftSize = 1024;
   source.connect(listener);
@@ -68,7 +75,7 @@ export const openSound: OpenSound = async (events) => {
       buffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0);
       const part = context.createBufferSource();
       part.buffer = buffer;
-      part.connect(speaker);
+      part.connect(volume);
       // Each part follows the one before without a gap.
       until = Math.max(until, context.currentTime + 0.05);
       part.start(until);
@@ -78,6 +85,7 @@ export const openSound: OpenSound = async (events) => {
     },
     silence,
     playing: () => waiting.size > 0,
+    soften: (on) => volume.gain.setTargetAtTime(on ? 0.2 : 1, context.currentTime, on ? 0.02 : 0.08),
     left: () => (waiting.size ? Math.max(0, until - context.currentTime) : 0),
     spectrum(who) {
       (who === 'model' ? speaker : listener).getByteFrequencyData(parts);

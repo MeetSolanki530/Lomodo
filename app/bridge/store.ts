@@ -35,8 +35,10 @@ export class Store implements ResponseLog, NameBook {
     `);
     this.#db.prepare('DELETE FROM responses WHERE created < ?').run(Date.now() - RESPONSE_DAYS * 86_400_000);
     const initial: Settings = {
-      port: 8080, network: false, key: createKey(), context: 8192, idleMinutes: 10, thinkTokens: 1024, voice: '', readAloud: false, theme: 'system', autoLoad: true, tray: false, ...defaults,
+      port: 8080, network: false, key: createKey(), context: 8192, idleMinutes: 5, thinkTokens: 1024, efforts: {}, hearing: 'normal', voice: '', readAloud: false, theme: 'system', sidebar: true, autoLoad: true, tray: false, ...defaults,
     };
+    // Up to 1.4 the first value was 10 minutes. Whoever chose another one keeps it.
+    if (!this.#db.prepare('PRAGMA user_version').get()!.user_version) this.#db.exec("UPDATE settings SET value = '5' WHERE name = 'idleMinutes' AND value = '10'; PRAGMA user_version = 1;");
     const add = this.#db.prepare('INSERT OR IGNORE INTO settings VALUES (?, ?)');
     for (const [name, value] of Object.entries(initial)) add.run(name, JSON.stringify(value));
   }

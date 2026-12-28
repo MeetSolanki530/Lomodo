@@ -16,7 +16,7 @@ import { inOneStep, runs } from '../models/supported.ts';
 
 const run = promisify(execFile);
 /** Settings the engine only reads when it starts. */
-const launchKeys = ['context', 'idleMinutes', 'thinkTokens'] as const;
+const launchKeys = ['context', 'thinkTokens'] as const;
 
 /** RAM that stays free for Windows and other programs when a model is loaded. */
 const RESERVE = 1024 ** 3;
@@ -30,7 +30,7 @@ const LONGEST_CASE = 16_384;
 /** Runs one engine process for the model in use: llama.cpp, or whisper.cpp for its own models. Loading another model always unloads the first. */
 export class Engine {
   status: Status = {
-    state: 'stopped', modelId: null, address: '', device: '', memoryUsed: 0, memoryTotal: 0, ramUsed: 0, ramTotal: totalmem(), gpuLoad: 0, cpuLoad: 0, engine: '', voices: [], stale: false, context: 0,
+    state: 'stopped', modelId: null, resting: null, address: '', device: '', memoryUsed: 0, memoryTotal: 0, ramUsed: 0, ramTotal: totalmem(), gpuLoad: 0, cpuLoad: 0, engine: '', voices: [], levels: [], stale: false, context: 0,
   };
   #child: ChildProcess | null = null;
   #launched: Settings | null = null;
@@ -111,14 +111,21 @@ export class Engine {
 
   /** Called every second. Protects the PC when RAM runs out, whichever program used it. */
   async guard() {
-    const { whisper } = this.gateway.target ?? {};
     const { idleMinutes } = this.settings();
-    if (whisper && idleMinutes && !this.gateway.writing && Date.now() - this.gateway.lastWritten > idleMinutes * 60_000) return this.stop();
+    const { turns, busy, target } = this.gateway;
+    if (busy || this.active) turns.last = Date.now();
+    else if (target && idleMinutes && Date.now() - turns.last > idleMinutes * 60_000) return this.#rest(target.id);
     this.#low = this.#child && this.freeMemory() < DANGER ? this.#low + 1 : 0;
     if (this.#low < 3) return;
     this.#low = 0;
     this.#restUntil = Date.now() + 60_000;
     await this.stop('The model was unloaded, because this PC was almost out of memory. Close other programs, then load it again.');
+  }
+
+  /** Unloads a model that nobody uses. It is remembered, and the next one who needs it wakes it. */
+  async #rest(id: string) {
+    ++this.#turn;
+    await this.#inLine(() => this.#end(id));
   }
 
   /** For a request of another app. Joins a load that has begun, and never cuts one off. */
@@ -145,7 +152,8 @@ export class Engine {
     if (fitOf(model.bytes, memoryTotal, ramTotal) === 'none') throw new Error(`${model.name} needs more memory than this PC has.`);
     const turn = ++this.#turn;
     const started = await this.#inLine(async () => {
-      await this.#end();
+      // A resting model stays the chosen one until the next one loads.
+      await this.#end(this.gateway.resting);
       return turn === this.#turn ? this.#launch(model, turn) : null;
     });
     if (!started) return;
@@ -182,7 +190,8 @@ export class Engine {
   async #launch(model: LocalModel, turn: number, onCpu = false) {
     const settings = this.settings();
     this.#launched = settings;
-    this.#set({ state: 'loading', modelId: model.id, address: this.address(), error: undefined, stale: false });
+    this.gateway.resting = null;
+    this.#set({ state: 'loading', modelId: model.id, resting: null, address: this.address(), error: undefined, stale: false });
     try {
       this.#checkRoom(model);
       await this.gateway.listen(settings.port, settings.network);
@@ -204,7 +213,7 @@ export class Engine {
     }
     const args = ['-m', model.file, ...(model.visionFile ? ['--mmproj', model.visionFile] : []), '--alias', model.short,
       '--host', '127.0.0.1', '--port', new URL(inner.url).port,
-      '--cors-origins', 'localhost', ...(settings.idleMinutes ? ['--sleep-idle-seconds', String(settings.idleMinutes * 60)] : [])];
+      '--cors-origins', 'localhost'];
     // Measured on a 4 GB card (tests/real/options.mjs): 70% faster than the engine's own 1 GB margin.
     args.push('--fit-target', '256');
     if (model.embeds) {
@@ -250,7 +259,7 @@ export class Engine {
           if (again && this.status.state === 'loading') return reject(new Error(reason));
           this.#launched = null;
           this.gateway.release(why(reason));
-          this.#set({ state: 'failed', modelId: null, voices: [], error: reason });
+          this.#set({ state: 'failed', modelId: null, voices: [], levels: [], error: reason });
         }
         reject(new Error(reason));
       };
@@ -272,15 +281,16 @@ export class Engine {
     // Unloading during a load ends this engine on purpose, so it is not an error.
     await Promise.race([ready, ended]).catch((error) => { if (turn === this.#turn) throw error; });
     if (turn !== this.#turn) return;
-    const props = model.audioOut
+    const props = model.chats || model.audioOut
       ? await fetch(`${inner.url}/props`, { headers: { Authorization: `Bearer ${inner.key}` } }).then((r) => r.json()).catch(() => ({}))
       : {};
     if (turn !== this.#turn) return;
-    const voices: string[] = Array.isArray(props.voices) ? props.voices.map((v: string | { id: string }) => (typeof v === 'string' ? v : v.id)) : [];
+    const voices: string[] = model.audioOut && Array.isArray(props.voices) ? props.voices.map((v: string | { id: string }) => (typeof v === 'string' ? v : v.id)) : [];
+    const levels: unknown = props.chat_template_caps?.reasoning_effort_levels;
     this.gateway.target = { ...inner, id: model.id, voices, hears: model.audioIn, speaks: model.audioOut, embeds: model.embeds, decides: model.decides, chats: model.chats, whisper: model.whisper };
-    this.gateway.lastWritten = Date.now();
+    this.gateway.turns.last = Date.now();
     const asked = this.#launched?.context ?? 0;
-    this.#set({ state: 'running', voices, context: Math.min(asked, model.contextMax || asked) });
+    this.#set({ state: 'running', voices, levels: Array.isArray(levels) ? levels.map(String) : [], context: Math.min(asked, model.contextMax || asked) });
     await this.measure();
   }
 
@@ -293,10 +303,11 @@ export class Engine {
     this.#set({ state: 'failed', error: reason });
   }
 
-  async #end() {
+  async #end(resting: string | null = null) {
     const child = this.#child;
     this.#child = null;
     this.gateway.release();
+    this.gateway.resting = resting;
     if (child && child.exitCode === null) {
       const gone = new Promise((resolve) => child.once('exit', resolve));
       child.kill();
@@ -304,7 +315,8 @@ export class Engine {
     }
     rmSync(this.#pidFile, { force: true });
     this.#launched = null;
-    this.#set({ state: 'stopped', modelId: null, voices: [], stale: false, error: undefined, address: this.address() });
+    // What is known about a resting model stays true.
+    this.#set({ state: 'stopped', modelId: null, resting, ...(resting ? {} : { voices: [], levels: [] }), stale: false, error: undefined, address: this.address() });
     // A reading that began earlier still counts the old model.
     await this.#measuring;
     await this.measure();
@@ -326,8 +338,13 @@ export class Engine {
     this.#set({ address: this.address(), stale: this.#launched !== null && launchKeys.some((k) => this.#launched![k] !== now[k]) });
   }
 
+  async #wake() {
+    if (!this.gateway.target && this.gateway.resting) await this.gateway.wake();
+  }
+
   /** Typed questions for the app itself. */
   async decide(body: Record<string, unknown>): Promise<Decisions> {
+    await this.#wake();
     if (!this.gateway.target) throw new Error('Load a model first.');
     this.active++;
     const began = performance.now();
@@ -339,7 +356,8 @@ export class Engine {
     }
   }
 
-  chat(body: string, signal: AbortSignal) {
+  async chat(body: string, signal: AbortSignal) {
+    await this.#wake();
     const inner = this.gateway.target;
     if (!inner) throw new Error('Load a model first.');
     return fetch(`${inner.url}/v1/chat/completions`, {
@@ -348,7 +366,8 @@ export class Engine {
   }
 
   /** Speech for the app itself, with the voice chosen in the settings. */
-  speak(input: string, signal: AbortSignal) {
+  async speak(input: string, signal: AbortSignal) {
+    await this.#wake();
     const inner = this.gateway.target;
     if (!inner) throw new Error('Load a model first.');
     const { voice } = this.settings();
@@ -361,6 +380,7 @@ export class Engine {
 
   /** Speech to text for the app itself. */
   async transcribe(sound: Buffer<ArrayBuffer>, signal: AbortSignal): Promise<string> {
+    await this.#wake();
     if (!this.gateway.target?.hears) throw new Error('Load a model that hears speech first.');
     const form = new FormData();
     form.append('file', new Blob([sound], { type: 'audio/wav' }), 'speech.wav');
@@ -369,6 +389,7 @@ export class Engine {
 
   /** Numbers for the app itself. */
   async embed(texts: string[]): Promise<Embeddings> {
+    await this.#wake();
     if (!this.gateway.target) throw new Error('Load a model first.');
     this.active++;
     const began = performance.now();

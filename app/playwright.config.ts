@@ -9,6 +9,6 @@ export default defineConfig({
   // Edge ships with Windows and uses the same engine as WebView2.
   use: { channel: 'msedge', viewport: { width: 1180, height: 740 }, permissions: ['clipboard-read', 'clipboard-write', 'microphone'],
     // A test tone instead of the real microphone.
-    launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'] },
+    launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-audio-output'] },
   },
 });

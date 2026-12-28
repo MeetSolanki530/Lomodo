@@ -1,5 +1,6 @@
 import DOMPurify from 'dompurify';
-import { Marked } from 'marked';
+import { Marked, type Tokens } from 'marked';
+import { drawCode } from './code.ts';
 import { draw, formulas, holdBack, say } from './formula.ts';
 
 // Model output is untrusted. Media and forms are dropped, because loading a
@@ -19,6 +20,24 @@ let drawn: string[] = [];
 const hold = (html: string) => `${mark}-${drawn.push(html) - 1}-`;
 const settings = { gfm: true, breaks: true, async: false } as const;
 const reader = new Marked(settings, formulas((text, whole) => hold(draw(text, whole))));
+// Blocks of code get colours, and lists of tasks keep their boxes.
+/** Columns that hold only numbers line up on the right, unless the model chose the middle. */
+reader.use({
+  renderer: {
+    // Drawn by us from escaped text, so it joins after cleaning, like a formula.
+    code: ({ text, lang }) => hold(drawCode(text, lang)),
+    checkbox: ({ checked }) => (checked ? '☑ ' : '☐ '),
+  },
+  walkTokens(token) {
+    if (token.type !== 'table') return;
+    const { header, rows, align } = token as Tokens.Table;
+    header.forEach((head, i) => {
+      const cells = rows.map((row) => row[i]!);
+      if (align[i] === 'center' || !cells.length || !cells.every((c) => /^[-+]?[$€£₹]?\s?\d[\d.,\s]*%?$/.test(c.text.trim()))) return;
+      for (const cell of [head, ...cells]) cell.align = 'right';
+    });
+  },
+});
 const speaker = new Marked(settings, formulas((text, whole) => hold(` ${say(text).replace(/[<>&]/g, ' ')}${whole ? '.' : ''} `)));
 
 function convert(marked: Marked, markdown: string): string {
@@ -27,6 +46,8 @@ function convert(marked: Marked, markdown: string): string {
     ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'del', 'code', 'pre', 'ul', 'ol', 'li', 'blockquote', 'a', 'hr',
       'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
     ALLOWED_ATTR: ['href', 'start', 'align'],
+    // Their values are no addresses, so the rule for addresses does not apply.
+    ADD_URI_SAFE_ATTR: ['start', 'align'],
     ALLOWED_URI_REGEXP: /^(?:https?:|mailto:)/i,
   });
   return drawn.length ? html.replace(place, (_, n) => drawn[Number(n)] ?? '') : html;

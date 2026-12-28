@@ -1,71 +1,80 @@
 /* Colour says where a model runs: green is the GPU, amber is what spills onto the CPU. */
 :root {
   color-scheme: light;
-  --bar: #17452f;
-  --bar-hover: #245a40;
-  --on-bar: #ffffff;
-  --on-bar-soft: #bfd6c9;
   --surface: #ffffff;
-  --ground: #eff3ef;
-  --hover: #e3eae4;
-  --selected: #d3e4d8;
-  --line: #cfd8d1;
-  --line-strong: #78857c;
-  --text: #16211a;
-  --muted: #4e5b53;
+  --ground: #f5f5f4;
+  --panel: #ffffff;
+  --shadow: 0 4px 12px rgb(0 0 0 / 0.14);
+  --hover: #ebecea;
+  --selected: #e1e3e0;
+  --line: #dcdedb;
+  --line-strong: #7f837f;
+  --text: #1a1c1a;
+  --muted: #585c58;
   --action: #1b6242;
   --action-hover: #134b32;
   --on-action: #ffffff;
   --gpu: #2c8a5d;
   --spill: #e39a14;
   --danger: #a3291d;
-  --code: #eff3ef;
+  --code: #f7f7f6;
+  --code-note: #5d6b62;
+  --code-word: #8a2f5c;
+  --code-text: #1b6242;
+  --code-value: #1f5a99;
   --font: 'Atkinson Hyperlegible Next Variable', 'Segoe UI', sans-serif;
   --mono: 'Cascadia Mono', Consolas, monospace;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bar: #10352a;
-  --bar-hover: #1b4a3b;
-  --surface: #161c18;
-  --ground: #1d2520;
-  --hover: #29342d;
-  --selected: #26463a;
-  --line: #323e36;
-  --line-strong: #7f8e84;
-  --text: #e9efea;
-  --muted: #a9b6ad;
-  --action: #86d0a8;
-  --action-hover: #a2dfbe;
-  --on-action: #0a2417;
-  --gpu: #5cbf8d;
+  --surface: #1e1f1e;
+  --ground: #181918;
+  --panel: #292b29;
+  --shadow: 0 4px 12px rgb(0 0 0 / 0.36);
+  --hover: #2c2e2c;
+  --selected: #363936;
+  --line: #363936;
+  --line-strong: #7f847f;
+  --text: #ecedeb;
+  --muted: #abafab;
+  --action: #64b78c;
+  --action-hover: #7cc6a0;
+  --on-action: #07180f;
+  --gpu: #58b586;
   --spill: #f2ae2e;
   --danger: #f5a193;
-  --code: #1d2520;
+  --code: #181918;
+  --code-note: #96a59b;
+  --code-word: #e59abf;
+  --code-text: #92d3ac;
+  --code-value: #93c0ee;
 }
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
 body { background: var(--surface); color: var(--text); font: 15px/1.45 var(--font); }
 ::selection { background: var(--action); color: var(--on-action); }
 h1, h2, h3, p { margin: 0; }
-h1 { font-size: 22px; font-weight: 650; line-height: 1.25; text-wrap: balance; }
+p { text-wrap: pretty; }
+h1 { font-size: 20px; font-weight: 650; line-height: 1.25; text-wrap: balance; }
 h2 { font-size: 15px; font-weight: 650; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button, select, label:has(input) { cursor: pointer; }
 button {
   min-height: 32px; padding: 4px 14px; background: none; border: 1px solid var(--line-strong);
-  border-radius: 5px; white-space: nowrap; transition: background-color 120ms;
+  border-radius: 4px; white-space: nowrap; transition: background-color 120ms;
 }
 button:hover:not(:disabled) { background: var(--hover); }
 button:active:not(:disabled) { background: var(--selected); }
 button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--action); border-color: var(--action); color: var(--on-action); font-weight: 600; }
 button.primary:hover:not(:disabled) { background: var(--action-hover); border-color: var(--action-hover); }
+/* Not ready is grey, not a pale green. */
+button.primary:disabled { background: var(--hover); border-color: var(--hover); color: var(--muted); opacity: 1; }
 button.plain { border-color: transparent; }
 button.danger { color: var(--danger); }
 button.icon { width: 32px; padding: 0; display: inline-grid; place-items: center; }
 input:not([type='checkbox']):not([type='radio']):not([type='range']), select {
-  height: 34px; padding: 0 10px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 5px;
+  height: 32px; padding: 0 10px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 4px;
 }
 /* Drawn by us, so every browser and Windows version shows the same. */
 select {
@@ -76,7 +85,7 @@ select {
 option { background: var(--surface); color: var(--text); }
 input[type='checkbox'], input[type='radio'] {
   appearance: none; display: inline-grid; place-content: center; width: 17px; height: 17px; margin: 0; flex: none;
-  background: var(--surface); border: 1.5px solid var(--line-strong); border-radius: 3px;
+  background: var(--surface); border: 1.5px solid var(--line-strong); border-radius: 4px;
 }
 input[type='radio'] { border-radius: 50%; }
 input[type='checkbox']:checked { background: var(--action); border-color: var(--action); }
@@ -99,6 +108,48 @@ progress::-webkit-progress-bar { background: var(--hover); }
 progress::-webkit-progress-value { background: var(--gpu); }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 code, pre { font-family: var(--mono); font-size: 13px; }
+/* Sizes of Windows: 4 px for what you press, 8 px for what opens over the page. */
+.opener { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 0 10px; }
+.opener svg { flex: none; }
+.opener:has(+ :popover-open) { background: var(--hover); }
+/* Opens below its button, or above it where there is no room. */
+/* Labels of the app are no text to copy. */
+.menu[popover] {
+  user-select: none;
+  position: fixed; position-area: bottom span-left; position-try-fallbacks: top span-left, bottom span-right, top span-right; inset: auto; margin: 12px 0; padding: 4px;
+  overflow: visible; background: var(--panel); color: var(--text); font-size: 15px; border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow);
+}
+.menu .row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 10px; border: 0; text-align: left; }
+.menu button:not([role]):hover:not(:disabled), .menu .row[aria-expanded='true'] { background: var(--selected); }
+/* The start of a page, in its middle like that of the chat. */
+.centre { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 24px; padding: 24px; overflow-y: auto; text-align: center; }
+.centre h1 { font-size: 28px; font-weight: 600; overflow-wrap: anywhere; }
+.centre p { max-width: 60ch; margin-inline: auto; }
+.centre .choice { width: min(560px, 100%); margin: 0 auto; text-align: left; }
+.centre .choice p { max-width: none; margin: 0; }
+/* A large round button with its name below, for calls. */
+.round { display: grid; justify-items: center; gap: 6px; min-width: 84px; padding: 0; border: 0; background: none; font-size: 13px; }
+.round:hover:not(:disabled), .round:active:not(:disabled) { background: none; }
+.round span { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--hover); transition: background-color 120ms, transform 120ms; }
+.round svg { width: 24px; height: 24px; }
+.round:hover:not(:disabled) span { background: var(--selected); }
+.round:active:not(:disabled) span { transform: scale(0.94); }
+.round.call span, .round.call:hover:not(:disabled) span { background: var(--action); color: var(--on-action); }
+.round.call:disabled span { background: var(--hover); color: var(--muted); }
+/* Colours of code. */
+:is(.hljs-comment, .hljs-quote, .hljs-meta) { color: var(--code-note); }
+:is(.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-tag, .hljs-name) { color: var(--code-word); }
+:is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-symbol) { color: var(--code-text); }
+:is(.hljs-number, .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-built_in, .hljs-type, .hljs-title) { color: var(--code-value); }
+/* The colours that other API tools use. Only the word, no badge around it. */
+.method { font-weight: 600; }
+.method.GET { color: var(--code-value); }
+.method.POST { color: var(--code-text); }
+.method.DELETE { color: var(--danger); }
+/* One switch with its positions side by side. */
+.segments { display: flex; flex: none; padding: 2px; background: var(--ground); border: 1px solid var(--line); border-radius: 4px; }
+.segments button { min-height: 26px; padding: 0 10px; border: 0; border-radius: 3px; color: var(--muted); }
+.segments [aria-checked='true'], .segments [aria-checked='true']:hover:not(:disabled) { background: var(--selected); color: var(--text); font-weight: 600; }
 .muted { color: var(--muted); }
 .error { color: var(--danger); }
 .hidden-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

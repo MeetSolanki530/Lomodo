@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Icon from './components/Icon.svelte';
-  import TopBar from './components/TopBar.svelte';
+  import Sidebar from './components/Sidebar.svelte';
+  import StatusBar from './components/StatusBar.svelte';
   import { App } from './lib/app.svelte.ts';
   import { createBackend } from './lib/backend/index.ts';
   import { identity } from './lib/identity.ts';
@@ -55,7 +56,9 @@
 <svelte:window onkeydown={shortcut} onpopstate={fromAddress} />
 
 <div class="frame">
-  <TopBar {app} />
+ <div class="middle">
+  <Sidebar {app} />
+  <div class="page">
   {#if problem}
     <div class="notice error" role="alert">
       <p>{problem}</p>
@@ -82,10 +85,15 @@
     {:else if app.screen === 'api'}<ApiScreen {app} />
     {:else}<SettingsScreen {app} />{/if}
   </main>
+  </div>
+ </div>
+ <StatusBar {app} />
 </div>
 
 <style>
   .frame { height: 100%; display: flex; flex-direction: column; }
+  .middle { flex: 1; min-height: 0; display: flex; }
+  .page { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   main { flex: 1; min-height: 0; display: flex; }
   .amount { margin-left: auto; font-variant-numeric: tabular-nums; }
   .notice button { color: var(--text); }

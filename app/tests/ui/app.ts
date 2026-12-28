@@ -11,13 +11,15 @@ export { expect };
 const project = resolve(import.meta.dirname, '../..');
 
 /** Each test gets the real service, with its own folder, a small engine and a small model site. */
-export const test = base.extend<{ models: string[]; refusals: boolean; engine: 'ready' | 'missing'; app: string }>({
+export const test = base.extend<{ models: string[]; refusals: boolean; engine: 'ready' | 'missing'; idle: number; app: string }>({
   models: [['Alpha 1B'], { option: true }],
   /** The browser logs each refused request as an error. Set this where a refusal is part of the test. */
   refusals: [false, { option: true }],
   /** 'missing' has no engine, and no site that offers one. */
   engine: ['ready', { option: true }],
-  app: [async ({ page, models, refusals, engine }, use, info) => {
+  /** Minutes until an unused model is unloaded. */
+  idle: [5, { option: true }],
+  app: [async ({ page, models, refusals, engine, idle }, use, info) => {
     const home = mkdtempSync(join(tmpdir(), 'app-ui-'));
     const port = 5200 + info.parallelIndex;
     for (const name of models) {
@@ -31,7 +33,7 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
     }
     mkdirSync(join(home, 'data'), { recursive: true });
     const store = new Store(join(home, 'data', 'app.db'), { folder: join(home, 'models') });
-    store.saveSettings({ ...store.settings(), port: 5300 + info.parallelIndex });
+    store.saveSettings({ ...store.settings(), port: 5300 + info.parallelIndex, idleMinutes: idle });
     store.close();
     const hub = await startHub('maker/Beta-2B-GGUF', [
       { path: 'Beta-2B-Q4_K_M.gguf', data: testModel('Beta 2B', 14_000_000) },
@@ -39,6 +41,7 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
       { path: 'Beta-2B-BF16.gguf', size: 900_000_000_000 },
       { path: 'mmproj-Beta-2B.gguf', data: testHelper(['vision']) },
     ], 60, [
+      { id: 'maker/Giant-70B-GGUF', kind: 'llama', parameters: 70_000_000_000, updated: '2026-12-20T10:00:00Z', files: [{ path: 'Giant-70B-Q4_K_M.gguf', size: 45_000_000_000, data: testModel('Giant 70B') }] },
       { id: 'maker/Listen-GGUF', kind: 'qwen3vl', task: 'automatic-speech-recognition', files: [{ path: 'Listen-Q8_0.gguf', data: testEars('Listen') }, { path: 'mmproj-Listen-Q8_0.gguf', data: testHelper(['audio']) }] },
       { id: 'maker/Whisper-for-others', kind: 'whisper', task: 'automatic-speech-recognition', files: [{ path: 'w-Q8_0.gguf', size: 9 }] },
       { id: 'ggerganov/whisper.cpp', files: [{ path: 'ggml-tiny-q5_1.bin', data: testWhisper(1000) }, { path: 'ggml-large-v3-turbo-q5_0.bin', size: 574_000_000 }, { path: 'ggml-tiny.bin', size: 77_000_000 }] },

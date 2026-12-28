@@ -41,8 +41,9 @@ describe('choosing a model by name', () => {
     expect(modelDetails({ ...other, chats: false, decides: true })).toContain('decisions');
     const settings = { idleMinutes: 10, autoLoad: true } as Settings;
     const status = { state: 'running', modelId: omni.id, address: 'http://127.0.0.1:8080', device: 'RTX', memoryUsed: 2 * 1024 ** 3, memoryTotal: 4 * 1024 ** 3, ramUsed: 8 * 1024 ** 3, ramTotal: 16 * 1024 ** 3, engine: 'llama.cpp' } as Status;
-    expect(statusText(status, settings, [omni])).toMatch(/Model +lfm3-omni-2b \(2\.0 GB\)\nAPI +http:\/\/127\.0\.0\.1:8080\/v1\nIdle .*10 minutes.*\nGPU +RTX, 2\.0 of 4\.0 GB in use\nRAM/);
+    expect(statusText(status, settings, [omni])).toMatch(/Model +lfm3-omni-2b \(2\.0 GB\)\nAPI +http:\/\/127\.0\.0\.1:8080\/v1\nIdle .*10 min .*\nGPU +RTX, 2\.0 of 4\.0 GB in use\nRAM/);
     expect(statusText({ ...status, state: 'stopped', modelId: null, memoryTotal: 0 }, settings, [omni])).toMatch(/^Model +none, a request can load one\nAPI .*\nRAM/);
+    expect(statusText({ ...status, state: 'stopped', modelId: null, resting: omni.id }, settings, [omni])).toMatch(/^Model +lfm3-omni-2b \(2\.0 GB\), unloaded until it is needed/);
     expect(statusText({ ...status, state: 'failed', modelId: null, error: 'Too big.' }, settings, [omni])).toContain('none. Too big.');
   });
 });

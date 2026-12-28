@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OpenAI from 'openai';
@@ -64,6 +65,29 @@ describe('a request that names a model', () => {
     vi.unstubAllEnvs();
     await vi.waitFor(() => rmSync(home, { recursive: true, force: true }), { timeout: 5000, interval: 100 });
   });
+
+  it('wakes a model that nobody used for a while', async () => {
+    // Also when requests may not change the model.
+    await start({ idleMinutes: 0.01, autoLoad: false });
+    await service.load(service.models().find((m) => m.id.startsWith('alpha'))!.id);
+    const asleep = () => vi.waitFor(() => expect(service.status()).toMatchObject({ state: 'stopped', modelId: null, resting: 'alpha/alpha.gguf' }), { timeout: 8000, interval: 50 });
+    await asleep();
+    // While it wakes it is always known which model that is.
+    const seen = new Set<string | null>();
+    const watch = setInterval(() => { const { modelId, resting } = service.status(); seen.add(modelId ?? resting); }, 1);
+    // Without a name the last model answers, and all who ask at once wait for the same load.
+    const ask = () => fetch(`http://127.0.0.1:${PORT}/v1/chat/completions`, { method: 'POST', headers: { Authorization: 'Bearer sk-auto' }, body: '{"messages":[{"role":"user","content":"Hi"}]}' }).then((r) => r.status);
+    expect(await Promise.all([ask(), ask(), ask()])).toEqual([200, 200, 200]);
+    expect([loaded(), service.status().resting]).toEqual(['alpha', null]);
+    clearInterval(watch);
+    expect([...seen]).toEqual(['alpha/alpha.gguf']);
+    await asleep();
+    expect((await chat('alpha')).choices[0]!.message.content).toBeTruthy();
+    await asleep();
+    await expect(chat('beta')).rejects.toMatchObject({ code: 'model_not_loaded' });
+    await expect(chat('gpt-9')).rejects.toMatchObject({ status: 404 });
+    expect(loaded()).toBeNull();
+  }, 40_000);
 
   describe('with the setting on', () => {
     beforeEach(() => start());
@@ -139,4 +163,20 @@ describe('a request that names a model', () => {
     await expect(chat('beta')).rejects.toMatchObject({ status: 400, code: 'model_not_loaded' });
     expect((await client.models.list()).data.map((m) => m.id)).toEqual(['alpha']);
   }, 20_000);
+});
+
+it('changes the old first value of the timeout once, and keeps a chosen one', () => {
+  const home = mkdtempSync(join(tmpdir(), 'app-idle-'));
+  const file = join(home, 'app.db');
+  const open = <T>(use: (store: Store) => T) => { const store = new Store(file, { folder: home }); try { return use(store); } finally { store.close(); } };
+  const old = (minutes: number) => { const db = new DatabaseSync(file); db.exec(`PRAGMA user_version = 0; UPDATE settings SET value = '${minutes}' WHERE name = 'idleMinutes'`); db.close(); };
+  expect(open((s) => s.settings().idleMinutes)).toBe(5);
+  old(10);
+  expect(open((s) => s.settings().idleMinutes)).toBe(5);
+  old(30);
+  expect(open((s) => s.settings().idleMinutes)).toBe(30);
+  // Chosen after the change, 10 stays 10.
+  open((s) => s.saveSettings({ ...s.settings(), idleMinutes: 10 }));
+  expect(open((s) => s.settings().idleMinutes)).toBe(10);
+  rmSync(home, { recursive: true, force: true });
 });

@@ -2,6 +2,7 @@
 // It adds one chat, and deletes it at the end.
 import OpenAI from 'openai';
 import { chromium } from '@playwright/test';
+import { canThink, ready, think } from './page.mjs';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 
@@ -33,12 +34,12 @@ try {
   await page.screenshot({ path: 'shots/real-start.png' });
   let began = Date.now();
   await load.click();
-  await page.getByRole('heading', { name: /is ready$/ }).waitFor({ timeout: 180_000 });
+  await ready(page, 180_000);
   Object.assign(result, { loadSeconds: (Date.now() - began) / 1000, memoryLoaded: gpu() });
 
-  const thinks = await page.getByLabel('Think first').isVisible();
+  const thinks = await canThink(page);
   if (part !== 'api') {
-  if (thinks) await page.getByLabel('Think first').uncheck();
+  if (thinks) await think(page, false);
   result.plain = await ask('Write a PowerShell command that lists the five largest files in a folder, then explain it in two sentences.');
   await page.screenshot({ path: 'shots/real-chat.png' });
 
@@ -52,7 +53,7 @@ try {
   result.image = await ask('Name the shapes, their colours and the text in this image. One line.');
   await page.screenshot({ path: 'shots/real-image.png' });
 
-  if (thinks) await page.getByLabel('Think first').check();
+  if (thinks) await think(page, true);
   result.sum = await ask('A shop sells pens at 3 for 2 euros. How much do 12 pens cost? Answer with the amount only.');
 
   }
@@ -67,13 +68,6 @@ try {
     otherSiteAllowed: cors.headers.get('access-control-allow-origin'),
     listening: execFileSync('netstat', ['-ano', '-p', 'TCP']).toString().split('\n').filter((l) => l.includes(`:${settings.port} `) && l.includes('LISTENING')).map((l) => l.trim().split(/\s+/)[1]),
   };
-  await page.getByRole('navigation').getByRole('button', { name: 'API', exact: true }).click();
-  for (const name of ['Chat completions', 'Responses', 'Model list']) {
-    await page.getByRole('radio', { name }).check();
-    await button('Send test').click();
-    await page.getByText('Answer from the model').waitFor({ timeout: 120_000 });
-    result.api[name] = await page.locator('.answer').innerText();
-  }
   // The Responses API in more depth: stream, image and instructions.
   const respond = (body) => fetch(`${api}/responses`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${settings.key}` }, body: JSON.stringify({ max_output_tokens: 400, ...body }) });
   const events = await (await respond({ input: 'Say hi', stream: true })).text();

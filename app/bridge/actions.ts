@@ -119,7 +119,7 @@ export async function run([wanted, ...words]: string[], open: () => Promise<{ lo
   if (!model.chats) throw new Error(`${model.name} cannot chat. ${model.embeds ? 'It makes embeddings.' : model.transcribes ? 'It writes down speech.' : 'It answers typed questions.'} Use it in the app or through the API.`);
   const { stdin, stdout } = process;
   const question = words.join(' ') || (stdin.isTTY ? '' : (await readText(stdin)).trim());
-  if (!question && !stdin.isTTY) throw new Error('Type a question, for example: lomodo run ' + model.short + ' "Why is the sky blue?"');
+  if (!question && !stdin.isTTY) throw new Error('Type a question, for example: lomodo run ' + model.short + ' "Why did my bread come out flat?"');
   const running = await findRunning();
   const at = running ?? await open();
   if (!running || (await running.overview()).status.modelId !== model.id) {

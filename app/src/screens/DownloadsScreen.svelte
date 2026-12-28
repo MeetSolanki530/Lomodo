@@ -1,19 +1,41 @@
 <script lang="ts">
   import Icon from '../components/Icon.svelte';
+  import ModelDetails from '../components/ModelDetails.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import type { Download, Model } from '../lib/backend/types.ts';
-  import { gigabytes, thousands, timeLeft } from '../lib/format.ts';
+  import { gigabytes, size, timeLeft } from '../lib/format.ts';
   import { strings } from '../lib/strings.ts';
 
   let { app }: { app: App } = $props();
   const text = strings.downloads;
+  type Column = 'name' | 'use' | 'quant' | 'bytes';
+  const columns: Column[] = ['name', 'use', 'quant', 'bytes'];
+
   /** A finished download is a model, and shows in that list. */
   const unfinished = $derived(app.downloads.filter((d) => d.state !== 'done'));
   const fresh = $derived(app.downloads.filter((d) => d.state === 'done').map((d) => d.modelId));
-  const models = $derived([...app.models].sort((a, b) => Number(fresh.includes(b.id)) - Number(fresh.includes(a.id))));
-  let opened = $state('');
-  let asking = $state(false);
-  let naming = $state(false);
+  const loaded = $derived(app.status?.modelId ?? null);
+
+  const useOf = (m: Model) => {
+    const { uses } = text;
+    if (m.embeds) return uses.embed;
+    if (m.transcribes) return uses.transcribe;
+    return [m.decides ? uses.decide : uses.chat, ...(m.vision ? [uses.images] : []), ...(m.audioIn ? [uses.sound] : []), ...(m.audioOut ? [uses.voice] : [])].join(', ');
+  };
+  /** Until a column is chosen, what was just downloaded comes first. */
+  let sorted = $state<{ by: Column; down: boolean } | null>(null);
+  const models = $derived([...app.models].sort((a, b) => {
+    if (!sorted) return Number(fresh.includes(b.id)) - Number(fresh.includes(a.id));
+    const { by, down } = sorted;
+    const order = by === 'bytes' ? a.bytes - b.bytes : by === 'use' ? useOf(a).localeCompare(useOf(b)) : a[by].localeCompare(b[by]);
+    return (down ? -order : order) || a.name.localeCompare(b.name);
+  }));
+  /** The biggest first is what helps when the disk is full. */
+  const sort = (by: Column) => (sorted = { by, down: sorted?.by === by ? !sorted.down : by === 'bytes' });
+
+  let chosen = $state('');
+  const selected = $derived(app.models.find((m) => m.id === chosen));
+  const choose = (id: string) => (chosen = chosen === id ? '' : id);
 
   function progress(item: Download): string {
     if (item.state === 'checking' || item.state === 'failed') return text[item.state];
@@ -22,119 +44,100 @@
     const time = left.hours ? text.hours(left.hours, left.minutes) : left.minutes > 1 ? text.minutes(left.minutes) : text.soon;
     return `${text.speed((item.speed / 1e6).toFixed(1))}, ${time[0]!.toLowerCase()}${time.slice(1)}`;
   }
-  function open(id: string) {
-    opened = opened === id ? '' : id;
-    asking = naming = false;
-  }
-  const reads = (model: Model) => [...(model.transcribes ? [] : [text.text]), ...(model.vision ? [text.images] : []), ...(model.audioIn ? [text.sound] : [])].join(', ').replace(/^./, (c) => c.toUpperCase());
-
-  const select = (input: HTMLInputElement) => { input.focus(); input.select(); };
-  function saveName(id: string, name: string) {
-    if (!naming) return;
-    naming = false;
-    app.nameModel(id, name);
-  }
-  function nameKey(event: KeyboardEvent & { currentTarget: HTMLInputElement }, id: string) {
-    if (event.key === 'Enter') saveName(id, event.currentTarget.value);
-    else if (event.key === 'Escape') naming = false;
-  }
 </script>
 
-<div class="scroll"><div class="page">
-  {#if unfinished.length}
-    <h2 class="title">{text.running}</h2>
-    <ul class="running" data-content>
-      {#each unfinished as item (item.id)}
-        <li>
-          <div class="top"><h3>{item.name}</h3><span class="amount">{text.amount(gigabytes(item.done), gigabytes(item.total))}</span></div>
-          {#if item.state !== 'failed'}<progress value={item.done} max={item.total} aria-label={item.name}></progress>{/if}
-          <div class="under">
-            <p class={item.state === 'failed' ? 'error' : 'muted'}>{progress(item)}{item.error ? `. ${item.error}` : ''}</p>
-            {#if item.state === 'failed'}<button onclick={() => app.download(item.repo, item.file, item.withHelper)}>{text.again}</button>{/if}
-            <button class="plain" onclick={() => app.attempt(() => app.backend.cancelDownload(item.id))}>{item.state === 'failed' ? text.clear : text.cancel}</button>
-          </div>
-        </li>
-      {/each}
-    </ul>
-  {/if}
-
-  <div class="heading">
-    <h2 class="title">{text.local}</h2>
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) chosen = ''; }} />
+<div class="page">
+  <header>
+    <h1>{app.models.length ? text.local(app.models.length, size(app.models.reduce((sum, m) => sum + m.bytes, 0))) : text.none}</h1>
     <button class="plain" onclick={() => app.attempt(() => app.backend.openFolder())}>{text.folder}</button>
+    <button class={{ primary: !app.models.length }} onclick={() => (app.screen = 'models')}>{text.find}</button>
+  </header>
+  <div class="work">
+    <section class="scroll">
+      {#if unfinished.length}
+        <ul class="running" aria-label={text.running} data-content>
+          {#each unfinished as item (item.id)}
+            <li>
+              <h3>{item.name}</h3>
+              <span class="amount">{text.amount(gigabytes(item.done), gigabytes(item.total))}</span>
+              {#if item.state === 'failed'}<button onclick={() => app.download(item.repo, item.file, item.withHelper)}>{text.again}</button>{/if}
+              <button class="plain" onclick={() => app.attempt(() => app.backend.cancelDownload(item.id))}>{item.state === 'failed' ? text.clear : text.cancel}</button>
+              {#if item.state !== 'failed'}<progress value={item.done} max={item.total} aria-label={item.name}></progress>{/if}
+              <p class={item.state === 'failed' ? 'error' : 'muted'}>{progress(item)}{item.error ? `. ${item.error}` : ''}</p>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if models.length}
+        <table>
+          <thead><tr>
+            {#each columns as column (column)}
+              <th class={column} aria-sort={sorted?.by === column ? (sorted.down ? 'descending' : 'ascending') : undefined}>
+                <button class="plain" onclick={() => sort(column)}>{text.columns[column]}{#if sorted?.by === column}<Icon name={sorted.down ? 'falling' : 'rising'} />{/if}</button>
+              </th>
+            {/each}
+            <td></td>
+          </tr></thead>
+          <tbody data-content>
+            {#each models as model (model.id)}
+              {const used = $derived(loaded === model.id)}
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (the button with the name does the same) -->
+              <tr class={{ selected: selected?.id === model.id }} onclick={() => choose(model.id)}>
+                <td class="name"><button class="plain" aria-expanded={selected?.id === model.id} onclick={(e) => { e.stopPropagation(); choose(model.id); }}>{model.name}</button>{#if used}<span class="used">{app.status?.state === 'loading' ? text.loading : text.inUse}</span>{/if}</td>
+                <td class="use">{useOf(model)}</td>
+                <td class="quant">{model.quant}</td>
+                <td class="bytes">{size(model.bytes)}</td>
+                <td class="action">
+                  {#if used}<button class="plain" aria-label={`${text.unload}: ${model.name}`} onclick={(e) => { e.stopPropagation(); app.unload(); }}>{text.unload}</button>
+                  {:else}<button class="plain" aria-label={`${text.load}: ${model.name}`} disabled={app.status?.state === 'loading'} onclick={(e) => { e.stopPropagation(); app.use(model.id); }}>{text.load}</button>{/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {/if}
+    </section>
+    {#if selected}{#key selected.id}<ModelDetails {app} model={selected} onclose={() => (chosen = '')} />{/key}{/if}
   </div>
-  {#if models.length}
-    <ul data-content>
-      {#each models as model (model.id)}
-        {const used = $derived(app.status?.modelId === model.id)}
-        <li class="model">
-          <div class="row">
-            <button class="plain name" aria-expanded={opened === model.id} onclick={() => open(model.id)}><Icon name={opened === model.id ? 'down' : 'right'} /><span>{model.name}</span></button>
-            <span class="amount muted">{used ? (app.status?.state === 'loading' ? text.loading : text.inUse) : `${gigabytes(model.bytes)} GB`}</span>
-            {#if used}<button aria-label={`${text.unload}: ${model.name}`} onclick={() => app.unload()}>{text.unload}</button>
-            {:else}<button aria-label={`${text.load}: ${model.name}`} disabled={app.status?.state === 'loading'} onclick={() => app.use(model.id)}>{text.load}</button>{/if}
-          </div>
-          {#if opened === model.id}
-            <dl>
-              <dt>{text.short}</dt>
-              <dd class="short">
-                {#if naming}
-                  <input aria-label={text.short} aria-describedby="short-help" maxlength="40" spellcheck="false" value={model.short} {@attach select} onkeydown={(e) => nameKey(e, model.id)} onblur={(e) => saveName(model.id, e.currentTarget.value)} />
-                  <span id="short-help" class="muted">{text.shortHelp}</span>
-                {:else}<code>{model.short}</code><button class="plain icon" aria-label={text.change} title={text.change} onclick={() => (naming = true)}><Icon name="edit" /></button>{/if}
-              </dd>
-              <dt>{text.size}</dt><dd>{gigabytes(model.bytes)} GB</dd>
-              <dt>{text.reads}</dt><dd>{reads(model)}</dd>
-              {#if model.audioOut || model.embeds || model.transcribes || model.decides}<dt>{text.answers}</dt><dd>{model.embeds ? text.embeddings : model.transcribes ? text.written : model.decides ? text.decisions(model.chats) : text.speech}</dd>{/if}
-              {#if model.contextMax}<dt>{text.context}</dt><dd>{thousands(model.contextMax)} tokens</dd>{/if}
-              {#if model.quant}<dt>{text.compression}</dt><dd>{model.quant}</dd>{/if}
-              {#if model.licence}<dt>{text.licence}</dt><dd>{model.licence}</dd>{/if}
-            </dl>
-            <div class="under remove">
-              {#if asking}
-                <p>{text.sure}</p>
-                <button class="danger" onclick={() => { asking = false; app.attempt(() => app.backend.removeModel(model.id)); }}>{text.yes}</button>
-                <button onclick={() => (asking = false)}>{text.keep}</button>
-              {:else}<button class="plain danger" onclick={() => (asking = true)}>{text.remove}</button>{/if}
-            </div>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  {:else}
-    <p class="muted">{text.none}</p>
-    <button class="primary find" onclick={() => (app.screen = 'models')}>{text.find}</button>
-  {/if}
-</div></div>
+</div>
 
 <style>
-  .scroll { flex: 1; }
-  .page { max-width: 820px; margin: 0 auto; padding: 24px 32px 32px; }
-  .heading { display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
-  .heading button { color: var(--muted); margin-right: -14px; }
-  .title { font-size: 18px; }
-  .find { margin-top: 14px; }
-  ul { list-style: none; margin: 0; padding: 0; }
-  .running { margin-bottom: 26px; }
-  .running li { padding: 14px 0 8px; border-bottom: 1px solid var(--line); }
-  .top { display: flex; align-items: baseline; justify-content: space-between; gap: 24px; }
-  h3 { font-size: 15px; font-weight: 650; min-width: 0; overflow-wrap: anywhere; }
-  .amount { flex: none; font-variant-numeric: tabular-nums; }
-  progress { display: block; width: 100%; margin: 12px 0 0; }
-  .under { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-top: 8px; }
-  .under p { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
-  .model { border-top: 1px solid var(--line); }
-  .model:last-child { border-bottom: 1px solid var(--line); }
-  .row { display: flex; align-items: center; gap: 16px; min-height: 52px; }
-  .row > button:last-child { min-width: 84px; }
-  .name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; padding: 4px 8px; margin-left: -8px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
-  .name :global(svg) { flex: none; }
-  dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 28px; margin: 6px 0 0 26px; }
-  dt { color: var(--muted); }
-  dd { margin: 0; }
-  .short { display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; min-height: 32px; margin: -4px 0; }
-  .short input { width: 240px; font-family: var(--mono); }
-  .remove { margin: 8px 0 14px 26px; }
-  .remove p { flex: none; margin-right: 8px; }
-  .remove > .plain { margin-left: -14px; }
-  @media (max-width: 760px) { .page { padding: 16px 20px; } }
+  .page { flex: 1; min-width: 0; display: flex; flex-direction: column; container-type: inline-size; }
+  header { flex: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 10px 16px 10px 20px; border-bottom: 1px solid var(--line); }
+  h1 { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+  .work { flex: 1; min-height: 0; display: flex; }
+  section { flex: 1; min-width: 0; }
+
+  .running { list-style: none; margin: 0; padding: 0; }
+  .running li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 12px 12px 12px 20px; border-bottom: 1px solid var(--line); }
+  h3 { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .amount { font-variant-numeric: tabular-nums; }
+  progress { width: 100%; height: 4px; }
+  .running p { width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th { position: sticky; top: 0; z-index: 1; padding: 4px 0; background: var(--surface); box-shadow: inset 0 -1px var(--line); text-align: left; font-weight: 400; }
+  thead td { position: sticky; top: 0; background: var(--surface); box-shadow: inset 0 -1px var(--line); }
+  th button { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 10px; border: 0; font-size: 13px; color: var(--muted); }
+  :is(th, td).name { padding-left: 10px; }
+  tbody td { height: 40px; padding: 0 10px; border-bottom: 1px solid var(--line); }
+  tbody tr { cursor: default; }
+  tbody tr:hover { background: var(--ground); }
+  tbody tr.selected { background: var(--selected); }
+  td.name button { max-width: 100%; padding: 0 10px; border: 0; font-weight: 600; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  td.name button:hover:not(:disabled) { background: none; }
+  .used { color: var(--action); font-size: 13px; white-space: nowrap; }
+  .use, .quant, .bytes { white-space: nowrap; }
+  td:is(.use, .quant) { color: var(--muted); }
+  .bytes { text-align: right; font-variant-numeric: tabular-nums; }
+  .action { width: 1px; text-align: right; }
+  .action button { min-height: 28px; padding: 0 10px; border: 0; color: var(--action); }
+  tr.selected .action button:hover:not(:disabled) { background: var(--panel); }
+
+  @container (max-width: 860px) { .quant { display: none; } }
+  @container (max-width: 700px) {
+    .work { flex-direction: column; }
+    .work > :global(aside) { width: 100%; max-height: 48%; border-left: 0; border-top: 1px solid var(--line); }
+  }
 </style>

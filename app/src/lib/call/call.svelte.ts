@@ -2,7 +2,7 @@ import type { Backend, LiveEvent, LiveLine, Message, Model, WindowsVoice } from 
 import { readWav, wavBytes } from '../wav.ts';
 import { isForeign, languageName, spokenBy, voiceFor } from './languages.ts';
 import { type CallSound, type OpenSound, fromText, openSound, toText } from './sound.ts';
-import { BLOCK, LONGEST_QUESTION, RATE, SpeechFinder, loudness } from './speech.ts';
+import { BLOCK, type Hearing, LONGEST_QUESTION, RATE, SpeechFinder, loudness } from './speech.ts';
 
 /** One side of the talk, in the order it was said. */
 export interface Turn {
@@ -49,7 +49,9 @@ export class Call {
 
   #line: LiveLine | null = null;
   #sound: CallSound | null = null;
-  #finder = new SpeechFinder();
+  #finder: SpeechFinder;
+  /** Perhaps an interruption. The answer goes on softly until it is certain. */
+  #maybe: Float32Array[] | null = null;
   /** What was said in each question, for a chat that is saved. */
   #said = new Map<string, Float32Array[]>();
   #question: Float32Array[] = [];
@@ -72,7 +74,8 @@ export class Call {
   /** Sentences on their way to the speaker. */
   #sentences = 0;
 
-  constructor(readonly backend: Pick<Backend, 'openLine' | 'windowsVoices' | 'readAloud'>, readonly model: Model, readonly context: number, readonly open: OpenSound = openSound) {
+  constructor(readonly backend: Pick<Backend, 'openLine' | 'windowsVoices' | 'readAloud'>, readonly model: Model, readonly context: number, readonly open: OpenSound = openSound, hearing: Hearing = 'normal') {
+    this.#finder = new SpeechFinder(hearing);
     this.#speaks = spokenBy(model);
   }
 
@@ -98,6 +101,8 @@ export class Call {
     this.#expect(15, () => this.hangUp('refused'));
   }
 
+  set hearing(level: Hearing) { this.#finder.hearing = level; }
+
   /** Ends the call. What was said stays to read. */
   hangUp(why: CallNote | '' = '') {
     if (this.state === 'ended') return;
@@ -116,8 +121,11 @@ export class Call {
 
   mute(muted = !this.muted) {
     this.muted = muted;
+    if (!muted || !this.#finder.speaking) return;
     // What was said until now counts.
-    if (muted && this.#finder.speaking) this.#finished(this.#finder.stop());
+    const enough = this.#finder.stop();
+    if (this.#maybe) this.#falseAlarm();
+    else this.#finished(enough);
   }
 
   /** Stops the answer at once. */
@@ -178,19 +186,37 @@ export class Call {
     if (this.muted || (answering && !this.voiceStops)) return;
     const heard = this.#finder.hear(block, this.state === 'speaking' ? Math.max(playing, 0.001) : 0);
     if (heard.type === 'nothing') return;
-    if (heard.type !== 'speech') return this.#finished(heard.type === 'end', heard.pause);
-    if (heard.begins) {
+    if (heard.type !== 'speech') return this.#maybe ? this.#falseAlarm() : this.#finished(heard.type === 'end', heard.pause);
+    let parts = heard.sound;
+    let begins = heard.begins;
+    if (this.#maybe || (begins && answering)) {
+      if (begins) this.#sound?.soften(true);
+      this.#maybe = [...(this.#maybe ?? []), ...parts];
+      // The answer may also have ended in the meantime.
+      if (answering && !this.#finder.sure) return;
+      parts = this.#maybe;
+      this.#maybe = null;
+      begins = true;
+    }
+    if (begins) {
       this.#question = [];
       if (answering) this.#interrupted();
+      this.#sound?.soften(false);
       this.state = 'hearing';
       this.note = '';
       this.turns.push({ id: crypto.randomUUID(), who: 'you', text: '', seconds: 0, loud: [] });
     }
     const turn = this.turns.at(-1)!;
-    for (const part of heard.sound) { turn.seconds += part.length / RATE; turn.loud!.push(Math.min(1, loudness(part) * 5)); }
-    this.#question.push(...heard.sound);
-    for (const audio of heard.sound) this.#send({ type: 'input_audio_buffer.append', audio: toText(audio) });
+    for (const part of parts) { turn.seconds += part.length / RATE; turn.loud!.push(Math.min(1, loudness(part) * 5)); }
+    this.#question.push(...parts);
+    for (const audio of parts) this.#send({ type: 'input_audio_buffer.append', audio: toText(audio) });
     this.#lastWord = Date.now();
+  }
+
+  /** It was a noise, or the answer itself in the microphone. The answer was never stopped. */
+  #falseAlarm() {
+    this.#maybe = null;
+    this.#sound?.soften(false);
   }
 
   /** The person stopped speaking. */

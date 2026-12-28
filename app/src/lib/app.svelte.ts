@@ -2,8 +2,10 @@ import type { Backend, Chat, ChatSummary, Decision, Download, Message, Model, Re
 import { RATE, playParts, samplesOf, spokenParts, toWav } from './audio.ts';
 import { Call } from './call/call.svelte.ts';
 import { type Kind, questionFrom } from './decisions.ts';
+import { writesSpeech } from './endpoints.ts';
 import { titleFrom } from './format.ts';
 import { strings } from './strings.ts';
+import { choiceOf, choicesOf } from './thinking.ts';
 import { type Comparison, compare, linesOf } from './similarity.ts';
 import { type Transcript, isSilent, joinText, splitSpeech } from './transcript.ts';
 
@@ -19,7 +21,6 @@ export class App {
   chats = $state<ChatSummary[]>([]);
   chat = $state<Chat | null>(null);
   settings = $state<Settings | null>(null);
-  thinking = $state(true);
   replying = $state(false);
   problem = $state('');
   /** The answer being read aloud. */
@@ -43,9 +44,14 @@ export class App {
   /** The Talk page: the call that goes on, or the last one. */
   call = $state.raw<Call | null>(null);
 
-  model = $derived(this.models.find((m) => m.id === this.status?.modelId) ?? null);
+  /** Unloaded because nobody used it, but still the chosen model. */
+  resting = $derived(this.status?.state === 'stopped' ? this.status.resting : null);
+  model = $derived(this.models.find((m) => m.id === (this.status?.modelId ?? this.resting)) ?? null);
   ready = $derived(this.status?.state === 'running' && this.model !== null);
-  canChat = $derived(this.ready && this.model!.chats);
+  /** Can be used now. A resting model loads itself when it is needed. */
+  usable = $derived(this.ready || (this.resting !== null && this.model !== null));
+  canChat = $derived(this.usable && this.model!.chats);
+
 
   canTalk = $derived(this.canChat && this.model!.audioIn);
   /** Read answers aloud on the Talk page for models without a voice. */
@@ -91,10 +97,17 @@ export class App {
     this.stop();
     this.stopTranscribing();
     this.silence();
+    if (!this.ready) await this.load(this.model!.id);
+    if (!this.ready) return;
     const before = this.call;
-    this.call = new Call(this.backend, this.model!, this.status!.context);
+    this.call = new Call(this.backend, this.model!, this.status!.context, undefined, this.settings?.hearing);
     this.call.voiceStops = before?.voiceStops ?? true;
     await this.call.start();
+  }
+
+  setHearing(hearing: Settings['hearing']) {
+    if (this.call) this.call.hearing = hearing;
+    return this.change({ hearing });
   }
 
   /** Keeps the last call as a chat, where it can go on in writing. */
@@ -192,14 +205,18 @@ export class App {
     this.#reply = control;
     this.replying = true;
     const history = $state.snapshot(chat.messages) as Message[];
-    const request = { modelId: this.model!.id, messages: history, thinking: this.thinking && this.model!.thinking };
+    const request = { modelId: this.model!.id, messages: history, effort: this.effortOf(this.model!) };
     // Saved before the answer starts, so a crash does not lose the question.
     await this.attempt(() => this.#save(chat));
     chat.messages.push({ id: crypto.randomUUID(), role: 'assistant', text: '' });
     const reply = chat.messages.at(-1)!;
-    const began = performance.now();
+    let began = performance.now();
+    let asleep = !this.ready;
     try {
       for await (const delta of this.backend.streamChat(request, control.signal)) {
+        // Loading a resting model is no thinking.
+        if (asleep) began = performance.now();
+        asleep = false;
         if (delta.type === 'thinking') reply.thinking = (reply.thinking ?? '') + delta.text;
         else if (delta.type === 'stats') reply.stats = delta.stats;
         else if (delta.type === 'shortened') reply.shortened = true;
@@ -228,7 +245,7 @@ export class App {
   /** Finds the texts that are closest in meaning to the question. */
   async compare() {
     const question = this.question.trim();
-    if (!question || !this.ready || !this.model!.embeds || this.comparing) return;
+    if (!question || !this.usable || !this.model!.embeds || this.comparing) return;
     const model = this.model!.id;
     const texts = linesOf(this.texts);
     this.comparing = true;
@@ -243,7 +260,7 @@ export class App {
   async decide() {
     const { state, kind, answers } = this.deciding;
     const question = questionFrom(kind, this.deciding.question, answers);
-    if (!question || !state.trim() || !this.ready || !this.model!.decides || this.busyDeciding) return;
+    if (!question || !state.trim() || !this.usable || !this.model!.decides || this.busyDeciding) return;
     const model = this.model!.id;
     this.busyDeciding = true;
     await this.attempt(async () => {
@@ -255,7 +272,7 @@ export class App {
 
   /** Writes down a recording, piece by piece. */
   async transcribe(file: Blob, name: string) {
-    if (!this.ready || !this.model!.audioIn || this.transcribing) return;
+    if (!this.usable || !writesSpeech(this.model!) || this.transcribing) return;
     const control = new AbortController();
     this.call?.hangUp('busy');
     this.#listening = control;
@@ -328,6 +345,19 @@ export class App {
     this.stopTranscribing();
     this.silence();
     await this.attempt(() => this.backend.unload());
+  }
+
+  /** How a model can think. Its levels are known once it is loaded. */
+  effortsOf(model: Model) {
+    return choicesOf(model, this.usable && model.id === this.model!.id ? this.status!.levels : []);
+  }
+
+  effortOf(model: Model) {
+    return choiceOf(this.effortsOf(model), this.settings?.efforts[model.id]);
+  }
+
+  setEffort(model: Model, choice: string) {
+    if (choice !== this.effortOf(model)) return this.change({ efforts: { ...this.settings?.efforts, [model.id]: choice } });
   }
 
   async change(update: Partial<Settings>) {

@@ -3,6 +3,19 @@ export interface Release { version: string; date: string; changes: string[] }
 /** Newest first. The first entry is the version of the app; a test compares it with package.json. */
 export const releases: Release[] = [
   {
+    version: '1.5.0', date: '2026-12-28', changes: [
+      'Every page has a new design. Pages and chats are in a side panel that you can hide with Ctrl+B, and the bar at the bottom shows what the model uses of your graphics card and memory.',
+      'Choose the model where you type. Thinking is set in the same menu, with low, medium and high for models that support levels.',
+      'A model that has not been used for 5 minutes leaves the memory and comes back with your next message. You can change the time in Settings.',
+      'Voice calls and recordings: small sounds, such as a knock or a click, are no longer taken for speech, and a call on loudspeakers hears itself less often. The sensitivity of the microphone is in Settings.',
+      'API page: the example code always contains the request you see next to it, in Python, JavaScript and curl.',
+      'Downloads: search results are in a table that you can sort, and you can show only models that fit your PC.',
+      'Models: the page shows how much of each model runs on the graphics card, and its details.',
+      'Code in answers is coloured and has a copy button. Tables keep their alignment.',
+      'Transcribe shows the player above the text.',
+    ],
+  },
+  {
     version: '1.4.0', date: '2026-12-28', changes: [
       'Talk page: call a model and speak with it. It answers about a second after your last word, and remembers what was said during the call. The bars move with your voice and with that of the model, and the text follows word by word.',
       'Speak while it talks, or press Interrupt, and it stops at once. You can mute yourself, open other pages during a call, and save the call as a chat.',

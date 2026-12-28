@@ -21,13 +21,15 @@ You need Windows 10 or 11 (64-bit). An NVIDIA card is recommended. Without one, 
 
 1. Open Lomodo from the Start menu.
 2. Go to **Models**, search for a model, choose a size and click **Download**.
-3. Click **Choose a model** at the top right and pick it. When it has loaded, start chatting. The **Talk**, **Transcribe**, **Embeddings** and **Decisions** pages list the models that fit them, so you can also load one there.
+3. Open **Chat**, click **Choose a model** next to the message box and pick it. When it has loaded, start chatting. The **Talk**, **Transcribe**, **Embeddings** and **Decisions** pages list the models that fit them, so you can also load one there.
 
 ## Features
 
 ### Chat with text, images and sound
 
 Paste a picture, attach a recording or talk into the microphone, if the model can use them. You see the model's thinking, its speed, and how much of your GPU and memory is in use. Formulas, tables and code are formatted.
+
+Thinking is set in the menu of the model: on or off, or low, medium and high for models with levels.
 
 ![Reading a receipt from a photo with a local vision model](docs/picture.png)
 
@@ -41,7 +43,7 @@ LFM3 Omni answers with its own voice, in 18 languages such as English, Spanish a
 
 ### Find GGUF models on Hugging Face
 
-The search leaves out models that Lomodo can't run. For each size, a bar shows how much fits on your graphics card (green) and how much would run on the processor (orange).
+The search leaves out models that Lomodo can't run, and models that are too large for your PC. The table shows what each one would run on: your graphics card, or partly the processor, which is slower.
 
 ![Searching Hugging Face for GGUF models and choosing a quantization](docs/models.png)
 
@@ -67,7 +69,7 @@ Ask a yes or no question, let the model pick one of several answers, or place th
 
 ### Test the API inside the app
 
-The **API** page has the fields of every call, example code in Python, JavaScript and curl, and a **Send** button to try it on your model.
+The **API** page has every call with its fields. Write a request, press **Send** to try it on your model, and copy the same request as Python, JavaScript or curl.
 
 ![Trying the OpenAI Responses API on a local model](docs/api.png)
 
@@ -105,7 +107,7 @@ client = OpenAI(base_url="http://127.0.0.1:8080/v1", api_key="YOUR_API_KEY")
 ```python
 stream = client.chat.completions.create(
     model="gemma-4",
-    messages=[{"role": "user", "content": "Why is the sky blue? One sentence."}],
+    messages=[{"role": "user", "content": "What does a tide table tell me? One sentence."}],
     stream=True,
 )
 for chunk in stream:
@@ -114,7 +116,7 @@ for chunk in stream:
 ```
 
 ```
-The sky appears blue because sunlight is scattered by the tiny molecules in the Earth's atmosphere, scattering the shorter, blue wavelengths of light more effectively than the other colors.
+A tide table tells you the predicted times and heights of high and low tides for a specific location.
 ```
 
 ### Responses, with memory
@@ -137,7 +139,7 @@ print(second.output_text)
 ```
 
 ```
-Your cat is called **Pixel**.
+Based on what you just told me, your cat is called **Pixel**.
 ```
 
 ### JSON by schema
@@ -148,18 +150,19 @@ import json
 answer = client.responses.create(
     model="gemma-4",
     temperature=0,
-    input="Anna is 34 years old and lives in Oslo.",
+    input="The dentist moved Priya to Thursday at 14:30, room 2.",
     text={"format": {
         "type": "json_schema",
-        "name": "person",
+        "name": "appointment",
         "schema": {
             "type": "object",
             "properties": {
                 "name": {"type": "string"},
-                "age": {"type": "integer"},
-                "city": {"type": "string"},
+                "day": {"type": "string"},
+                "time": {"type": "string"},
+                "room": {"type": "integer"},
             },
-            "required": ["name", "age", "city"],
+            "required": ["name", "day", "time", "room"],
             "additionalProperties": False,
         },
     }},
@@ -168,7 +171,7 @@ print(json.loads(answer.output_text))
 ```
 
 ```
-{'name': 'Anna', 'age': 34, 'city': 'Oslo'}
+{'name': 'Priya', 'day': 'Thursday', 'time': '14:30', 'room': 2}
 ```
 
 ### Tool calls
@@ -178,15 +181,15 @@ The model says which function to call and with what. Your code runs it.
 ```python
 answer = client.responses.create(
     model="gemma-4",
-    input="What is the weather in Oslo right now?",
+    input="Where is my parcel? The number is LX-20417.",
     tools=[{
         "type": "function",
-        "name": "get_weather",
-        "description": "Get the current weather in a city",
+        "name": "track_parcel",
+        "description": "Find out where a parcel is",
         "parameters": {
             "type": "object",
-            "properties": {"city": {"type": "string"}},
-            "required": ["city"],
+            "properties": {"number": {"type": "string"}},
+            "required": ["number"],
         },
     }],
 )
@@ -196,7 +199,7 @@ for item in answer.output:
 ```
 
 ```
-get_weather {"city":"Oslo"}
+track_parcel {"number":"LX-20417"}
 ```
 
 ### Anthropic Messages
@@ -210,15 +213,16 @@ claude_style = Anthropic(base_url="http://127.0.0.1:8080", api_key="YOUR_API_KEY
 message = claude_style.messages.create(
     model="gemma-4",
     max_tokens=500,
-    messages=[{"role": "user", "content": "Name three rivers in Europe. Only the names."}],
+    messages=[{"role": "user", "content": "My sourdough did not rise. Name two likely reasons, a few words each."}],
 )
 print(message.content[0].text)
 ```
 
 ```
-Rhine
-Danube
-Volga
+Here are two likely reasons, a few words each:
+
+1. **No yeast activity**
+2. **Too cold or inactive starter**
 ```
 
 ### Embeddings
@@ -226,7 +230,7 @@ Volga
 ```python
 result = client.embeddings.create(
     model="all-minilm-l6-v2",
-    input=["How do I reset my password?", "Opening hours"],
+    input=["The boiler knocks at night", "Cold radiator in the hall"],
 )
 print(len(result.data), "texts,", len(result.data[0].embedding), "numbers each")
 ```
@@ -263,7 +267,7 @@ with open("speech.wav", "rb") as file:
 
 ```
 1
-00:00:00,000 --> 00:00:01,920
+00:00:00,000 --> 00:00:02,000
 Hello from my own PC.
 ```
 
@@ -302,12 +306,12 @@ answer = requests.post(
     headers={"Authorization": "Bearer YOUR_API_KEY"},
     json={
         "model": "d1-omni",
-        "state": "I was charged twice for my order, and nobody has replied.",
+        "state": "The lamp arrived with a broken foot. This is my third email about it.",
         "questions": {
             "team": {
                 "type": "choice",
                 "instructions": "Which team should answer?",
-                "criteria": {"billing": "Payments and refunds", "shipping": "Delivery"},
+                "criteria": {"returns": "Broken or wrong goods", "delivery": "Late or lost parcels"},
             },
         },
     },
@@ -316,7 +320,7 @@ print(answer.json()["answers"]["team"])
 ```
 
 ```
-{'type': 'choice', 'choice': 'billing', 'probabilities': {'billing': 0.977, 'shipping': 0.023}, 'confidence': 0.955}
+{'type': 'choice', 'choice': 'returns', 'probabilities': {'returns': 0.813, 'delivery': 0.187}, 'confidence': 0.627}
 ```
 
 ## Terminal
@@ -328,7 +332,7 @@ The setup adds the `lomodo` command.
 | `lomodo pull unsloth/gemma-4-E2B-it-GGUF:Q3_K_M` | Download a model from Hugging Face |
 | `lomodo list`, `lomodo show gemma-4` | The models on your PC, and the details of one |
 | `lomodo run gemma-4` | Chat in the terminal |
-| `lomodo run gemma-4 "Why is the sky blue?"` | Get one answer |
+| `lomodo run gemma-4 "Why do onions make me cry?"` | Get one answer |
 | `lomodo serve` | Run the API without a window |
 | `lomodo load gemma-4`, `lomodo unload` | Load a model, or free the memory |
 | `lomodo status` | What is loaded, and the memory in use |
@@ -341,6 +345,8 @@ The setup adds the `lomodo` command.
 **Where are my chats?** On your PC, in `%USERPROFILE%\.lomodo`, together with your models and settings.
 
 **Which models can I run?** GGUF models that llama.cpp supports, such as Gemma, Qwen and LFM. A model that is larger than your graphics card's memory runs partly on the processor. Whisper models run with whisper.cpp; under **Models**, choose **Speech to text** as the kind to find them.
+
+**Does a model stay in memory?** It is unloaded when you haven't used it for 5 minutes, and loads again with your next message or request. In **Settings** you can choose another time, or never.
 
 **Can other devices use the API?** Yes, if you allow it on the **API** page. They need your key.
 

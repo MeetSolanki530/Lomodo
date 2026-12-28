@@ -31,7 +31,7 @@
 
 <div class="player" role="group" aria-label={text.name}>
   <audio bind:this={audio} {src} preload="metadata" bind:paused bind:currentTime={time} bind:duration onerror={() => (broken = true)}></audio>
-  <button type="button" class="primary icon" aria-label={paused ? text.play : text.pause} title={paused ? text.play : text.pause} disabled={broken} onclick={toggle}><Icon name={paused ? 'play' : 'pause'} /></button>
+  <button type="button" class="plain icon" aria-label={paused ? text.play : text.pause} title={paused ? text.play : text.pause} disabled={broken} onclick={toggle}><Icon name={paused ? 'play' : 'pause'} /></button>
   {#if broken}<span class="error" role="status">{text.broken}</span>
   {:else}
     <span class="seek">

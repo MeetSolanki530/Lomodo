@@ -6,7 +6,7 @@ const stream = (bytes: Uint8Array, size: number) =>
   new ReadableStream<Uint8Array>({
     start(c) { for (let i = 0; i < bytes.length; i += size) c.enqueue(bytes.slice(i, i + size)); c.close(); },
   });
-const request: ChatRequest = { modelId: 'm', thinking: false, messages: [{ id: '1', role: 'user', text: 'hi' }] };
+const request: ChatRequest = { modelId: 'm', effort: 'off', messages: [{ id: '1', role: 'user', text: 'hi' }] };
 const collect = async (it: AsyncIterable<Delta>) => { const all: Delta[] = []; for await (const d of it) all.push(d); return all; };
 
 describe('readEvents', () => {

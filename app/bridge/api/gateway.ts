@@ -59,9 +59,9 @@ export class Gateway {
   #at = '';
   /** Who uses the loaded model now. */
   readonly turns = new Turns();
-  /** When Whisper last had work. The other engine knows by itself when it is idle. */
-  lastWritten = Date.now();
-  writing = 0;
+  /** The model that was unloaded because nobody used it. The next request loads it again. */
+  resting: string | null = null;
+  wake: () => Promise<void> = async () => {};
 
   /** 'loader' gives nothing while requests may not change the model. */
   constructor(readonly log: ResponseLog, readonly key: () => string, readonly installed: () => Named[] = () => [], readonly loader: () => Loader | null = () => null, readonly files: Files | null = null) {}
@@ -72,6 +72,9 @@ export class Gateway {
     this.#reason = reason;
     for (const socket of this.#live) socket.destroy();
   }
+
+  /** Somebody is waiting for an answer, or talks with the model. */
+  get busy() { return this.turns.busy || this.#live.size > 0; }
 
   async listen(port: number, network: boolean) {
     const host = network ? '0.0.0.0' : '127.0.0.1';
@@ -169,12 +172,16 @@ export class Gateway {
   async #bring(wanted: string | undefined, response: ServerResponse) {
     const done = await this.turns.enter(async (alone) => {
       const load = this.loader();
-      const model = load && this.#find(wanted);
+      const known = this.#find(wanted);
+      const failed = (error: Error) => { const { code, message } = why(error.message); throw new ApiError(503, code, message, 'model'); };
+      // Waking the last model is no change of the model, so it is always allowed.
+      if (!this.target && this.resting && (!wanted || known?.id === this.resting)) return await this.wake().catch(failed);
+      const model = load && known;
       if (!model || this.target?.id === model.id) return;
       if (this.#live.size) throw new ApiError(503, 'model_busy', `Someone is talking with '${this.#loaded().short}' now. Try again after the live voice connection is closed.`, 'model');
       await alone();
       if (response.destroyed) return;
-      await load(model.id).catch((error: Error) => { const { code, message } = why(error.message); throw new ApiError(503, code, message, 'model'); });
+      await load(model.id).catch(failed);
     });
     if (response.destroyed) done();
     else response.once('close', done);
@@ -375,21 +382,15 @@ export class Gateway {
     if (language && !LANGUAGES.has(language)) throw new ApiError(400, 'invalid_language', `'${language}' is no language that Whisper knows. Use two letters, such as en or de.`, 'language');
     if (!(Number(temperature) >= 0 && Number(temperature) <= 1)) throw new ApiError(400, 'invalid_temperature', "'temperature' must be from 0 to 1.", 'temperature');
     const wav = readWav(await file.arrayBuffer());
-    this.writing++;
-    try {
-      // It makes up words for silence.
-      const written = wav && isSilent(wav.samples) ? { language: language || 'unknown', duration: wav.samples.length / wav.rate, text: '', segments: [] }
-        : await write(url, file, { temperature, ...(language ? { language } : {}), ...(text('prompt') ? { prompt: text('prompt') } : {}) }, signal);
-      if (form.get('stream') === 'true') {
-        const events = [...(written.text ? [{ type: 'transcript.text.delta', delta: written.text }] : []), { type: 'transcript.text.done', text: written.text }];
-        return new Response(`${events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('')}data: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' } });
-      }
-      const { type, body } = shape(written, (text('response_format') || 'json') as Format, form.getAll('timestamp_granularities[]').map(String));
-      return new Response(body, { headers: { 'Content-Type': type } });
-    } finally {
-      this.writing--;
-      this.lastWritten = Date.now();
+    // It makes up words for silence.
+    const written = wav && isSilent(wav.samples) ? { language: language || 'unknown', duration: wav.samples.length / wav.rate, text: '', segments: [] }
+      : await write(url, file, { temperature, ...(language ? { language } : {}), ...(text('prompt') ? { prompt: text('prompt') } : {}) }, signal);
+    if (form.get('stream') === 'true') {
+      const events = [...(written.text ? [{ type: 'transcript.text.delta', delta: written.text }] : []), { type: 'transcript.text.done', text: written.text }];
+      return new Response(`${events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('')}data: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' } });
     }
+    const { type, body } = shape(written, (text('response_format') || 'json') as Format, form.getAll('timestamp_granularities[]').map(String));
+    return new Response(body, { headers: { 'Content-Type': type } });
   }
 
   async #embed(request: IncomingMessage, response: ServerResponse) {
@@ -443,7 +444,9 @@ export class Gateway {
     const wanted = new URL(request.url, 'http://gateway').searchParams.get('model') ?? undefined;
     const ready = await this.turns.enter(async (alone) => {
       const load = this.loader();
-      const model = load && this.#find(wanted);
+      const known = this.#find(wanted);
+      const model = load && known;
+      if (!this.target && this.resting && (!known || known.id === this.resting)) return await this.wake();
       if (!model || this.target?.id === model.id || this.#live.size) return;
       await alone();
       if (!socket.destroyed) await load(model.id);

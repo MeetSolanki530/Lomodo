@@ -1,6 +1,7 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
+  import Choice from '../components/Choice.svelte';
   import type { App } from '../lib/app.svelte.ts';
-  import type { Settings } from '../lib/backend/types.ts';
   import { thousands } from '../lib/format.ts';
   import { releases, version } from '../lib/releases.ts';
   import { strings } from '../lib/strings.ts';
@@ -9,104 +10,121 @@
   const text = strings.settings;
   const s = $derived(app.settings);
   const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long' });
-  const themes: Settings['theme'][] = ['system', 'light', 'dark'];
+  const [newest, ...older] = releases;
+  const idle = $derived([...new Set([1, 2, 5, 10, 15, 30, 60, ...(s?.idleMinutes ? [s.idleMinutes] : [])])].sort((a, b) => a - b));
 </script>
+
+<!-- One line: its name with an explanation on the left, and what can be changed on the right. -->
+{#snippet row(name: string, id: string, help: string, control: Snippet, wide = false)}
+  <div class={['row', { wide }]}>
+    <div class="about">
+      {#if id}<label for={id}>{name}</label>{:else}<span>{name}</span>{/if}
+      {#if help}<p id={id ? `${id}-help` : undefined} class="muted">{help}</p>{/if}
+    </div>
+    <div class="control">{@render control()}</div>
+  </div>
+{/snippet}
 
 {#if s}
   <div class="scroll"><div class="page">
-    <label for="context">{text.context}</label>
-    <div>
-      <select id="context" aria-describedby="context-help" value={s.context} onchange={(e) => app.change({ context: Number(e.currentTarget.value) })}>
-        {#each [4096, 8192, 16384, 32768, 65536] as n}<option value={n}>{text.tokens(thousands(n))}</option>{/each}
-      </select>
-      <p id="context-help" class="muted">{text.contextHelp}</p>
-    </div>
-
-    <label for="think">{text.think}</label>
-    <div>
-      <select id="think" aria-describedby="think-help" value={s.thinkTokens} onchange={(e) => app.change({ thinkTokens: Number(e.currentTarget.value) })}>
-        {#each [256, 1024, 4096] as n}<option value={n}>{text.tokens(n.toLocaleString('en'))}</option>{/each}
-        <option value={0}>{text.noLimit}</option>
-      </select>
-      <p id="think-help" class="muted">{text.thinkHelp}</p>
-    </div>
-
-    {#if app.status?.voices.length}
-      <label for="voice">{text.voice}</label>
-      <div class="line">
-        <select id="voice" value={s.voice || app.status.voices[0]} onchange={(e) => app.change({ voice: e.currentTarget.value })}>
-          {#each app.status.voices as voice}<option value={voice}>{voice}</option>{/each}
-        </select>
-        <label><input type="checkbox" checked={s.readAloud} onchange={(e) => app.change({ readAloud: e.currentTarget.checked })} />{text.readAloud}</label>
+    <section>
+      <h1>{text.groups.models}</h1>
+      {@render row(text.context, 'context', text.contextHelp, context)}
+      {@render row(text.think, 'think', text.thinkHelp, think)}
+      {@render row(text.idle, 'idle', text.idleHelp, unload)}
+      {@render row(text.folder, 'folder', '', folder, true)}
+    </section>
+    <section>
+      <h1>{text.groups.sound}</h1>
+      {@render row(strings.talk.hearing, '', strings.talk.hearingHelp[s.hearing], hearing)}
+      {#if app.status?.voices.length}
+        {@render row(text.voice, 'voice', '', voice)}
+        {@render row(text.readAloud, 'aloud', '', aloud)}
+      {/if}
+    </section>
+    <section>
+      <h1>{text.groups.apps}</h1>
+      {@render row(text.auto, 'auto', s.autoLoad ? text.autoLoadHelp : text.autoRefuseHelp, auto)}
+      {@render row(text.closing, 'closing', s.tray ? text.stayHelp : text.stopHelp, closing)}
+    </section>
+    <section>
+      <h1>{text.groups.look}</h1>
+      {@render row(text.theme, '', '', theme)}
+    </section>
+    <section>
+      <h1>{text.changes}</h1>
+      <p class="muted facts" data-content>Lomodo {version}, {day.format(new Date(newest!.date))}. {app.status?.engine || text.missing}</p>
+      <ul data-content>{#each newest!.changes as change}<li>{change}</li>{/each}</ul>
+      <div data-content>
+        {#each older as release (release.version)}
+          <details>
+            <summary>{release.version}, {day.format(new Date(release.date))}</summary>
+            <ul>{#each release.changes as change}<li>{change}</li>{/each}</ul>
+          </details>
+        {/each}
       </div>
-    {/if}
-
-    <label for="idle">{text.idle}</label>
-    <select id="idle" value={s.idleMinutes} onchange={(e) => app.change({ idleMinutes: Number(e.currentTarget.value) })}>
-      {#each [5, 10, 30] as n}<option value={n}>{text.minutes(n)}</option>{/each}
-      <option value={0}>{text.never}</option>
-    </select>
-
-    <label for="auto">{text.auto}</label>
-    <div>
-      <select id="auto" aria-describedby="auto-help" value={s.autoLoad ? 'load' : 'refuse'} onchange={(e) => app.change({ autoLoad: e.currentTarget.value === 'load' })}>
-        <option value="load">{text.autoLoad}</option>
-        <option value="refuse">{text.autoRefuse}</option>
-      </select>
-      <p id="auto-help" class="muted">{s.autoLoad ? text.autoLoadHelp : text.autoRefuseHelp}</p>
-    </div>
-
-    <label for="closing">{text.closing}</label>
-    <div>
-      <select id="closing" aria-describedby="closing-help" value={s.tray ? 'tray' : 'stop'} onchange={(e) => app.change({ tray: e.currentTarget.value === 'tray' })}>
-        <option value="stop">{text.stopAll}</option>
-        <option value="tray">{text.stay}</option>
-      </select>
-      <p id="closing-help" class="muted">{s.tray ? text.stayHelp : text.stopHelp}</p>
-    </div>
-
-    <label for="folder">{text.folder}</label>
-    <div class="line">
-      <input id="folder" spellcheck="false" value={s.folder} onchange={(e) => app.change({ folder: e.currentTarget.value.trim() })} />
-      <button onclick={() => app.attempt(() => app.backend.openFolder())}>{text.open}</button>
-    </div>
-
-    <span id="theme">{text.theme}</span>
-    <div class="line" role="radiogroup" aria-labelledby="theme">
-      {#each themes as theme}<label><input type="radio" name="theme" checked={s.theme === theme} onchange={() => app.change({ theme })} />{text[theme]}</label>{/each}
-    </div>
-
-    <span>{text.version}</span>
-    <span class="value" data-content>{version}</span>
-
-    <span>{text.changes}</span>
-    <div class="releases" data-content>
-      {#each releases as release, i (release.version)}
-        <details open={i === 0}>
-          <summary>{release.version}, {day.format(new Date(release.date))}</summary>
-          <ul>{#each release.changes as change}<li>{change}</li>{/each}</ul>
-        </details>
-      {/each}
-    </div>
-
-    <span>{text.engine}</span>
-    <span class="muted" data-content>{app.status?.engine || text.missing}</span>
+    </section>
   </div></div>
 {/if}
 
+{#snippet context()}
+  <select id="context" aria-describedby="context-help" value={s!.context} onchange={(e) => app.change({ context: Number(e.currentTarget.value) })}>
+    {#each [4096, 8192, 16384, 32768, 65536] as n}<option value={n}>{text.tokens(thousands(n))}</option>{/each}
+  </select>
+{/snippet}
+{#snippet think()}
+  <select id="think" aria-describedby="think-help" value={s!.thinkTokens} onchange={(e) => app.change({ thinkTokens: Number(e.currentTarget.value) })}>
+    {#each [256, 1024, 4096] as n}<option value={n}>{text.tokens(n.toLocaleString('en'))}</option>{/each}
+    <option value={0}>{text.noLimit}</option>
+  </select>
+{/snippet}
+{#snippet unload()}
+  <select id="idle" aria-describedby="idle-help" value={s!.idleMinutes} onchange={(e) => app.change({ idleMinutes: Number(e.currentTarget.value) })}>
+    {#each idle as n}<option value={n}>{text.minutes(n)}</option>{/each}
+    <option value={0}>{text.never}</option>
+  </select>
+{/snippet}
+{#snippet folder()}
+  <input id="folder" spellcheck="false" value={s!.folder} onchange={(e) => app.change({ folder: e.currentTarget.value.trim() })} />
+  <button onclick={() => app.attempt(() => app.backend.openFolder())}>{text.open}</button>
+{/snippet}
+{#snippet hearing()}<Choice label={strings.talk.hearing} options={['low', 'normal', 'high']} names={strings.talk.hearings} value={s!.hearing} onpick={(level) => app.setHearing(level)} />{/snippet}
+{#snippet voice()}
+  <select id="voice" value={s!.voice || app.status!.voices[0]} onchange={(e) => app.change({ voice: e.currentTarget.value })}>
+    {#each app.status!.voices as name}<option value={name}>{name}</option>{/each}
+  </select>
+{/snippet}
+{#snippet aloud()}<input id="aloud" type="checkbox" checked={s!.readAloud} onchange={(e) => app.change({ readAloud: e.currentTarget.checked })} />{/snippet}
+{#snippet auto()}
+  <select id="auto" aria-describedby="auto-help" value={s!.autoLoad ? 'load' : 'refuse'} onchange={(e) => app.change({ autoLoad: e.currentTarget.value === 'load' })}>
+    <option value="load">{text.autoLoad}</option>
+    <option value="refuse">{text.autoRefuse}</option>
+  </select>
+{/snippet}
+{#snippet closing()}
+  <select id="closing" aria-describedby="closing-help" value={s!.tray ? 'tray' : 'stop'} onchange={(e) => app.change({ tray: e.currentTarget.value === 'tray' })}>
+    <option value="stop">{text.stopAll}</option>
+    <option value="tray">{text.stay}</option>
+  </select>
+{/snippet}
+{#snippet theme()}<Choice label={text.theme} options={['system', 'light', 'dark']} names={text.themes} value={s!.theme} onpick={(name) => app.change({ theme: name })} />{/snippet}
+
 <style>
-  .scroll { flex: 1; }
-  .page { max-width: 780px; margin: 0 auto; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 26px 32px; align-content: start; padding: 40px 32px; }
-  .page > :nth-child(odd) { font-weight: 650; padding-top: 6px; }
-  .page > :last-child, .value, .releases { padding-top: 6px; }
-  details + details { margin-top: 10px; }
-  summary { cursor: pointer; width: fit-content; }
-  ul { margin: 8px 0 14px; padding-left: 20px; }
+  .scroll { flex: 1; min-width: 0; }
+  .page { max-width: 820px; margin: 0 auto; padding: 28px 32px 48px; container-type: inline-size; }
+  section + section { margin-top: 36px; }
+  h1 { margin-bottom: 8px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px 32px; min-height: 60px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .about { flex: 1 1 260px; min-width: 0; }
+  .about p { margin-top: 2px; font-size: 13px; }
+  .control { flex: none; display: flex; align-items: center; gap: 8px; }
+  .control select { width: 210px; }
+  .wide .about { flex: 0 1 160px; }
+  .wide .control { flex: 1; min-width: 0; }
+  .wide input { flex: 1; min-width: 0; font-family: var(--mono); font-size: 13px; }
+  .facts { padding-top: 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  ul { margin: 10px 0 18px; padding-left: 20px; }
   li { margin-bottom: 5px; }
-  select { min-width: 200px; justify-self: start; }
-  p { margin-top: 6px; }
-  .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; min-height: 34px; }
-  .line input:not([type='radio']) { flex: 1; min-width: 200px; }
-  .line:has(button) { gap: 8px; }
-  @media (max-width: 760px) { .page { grid-template-columns: 140px minmax(0, 1fr); gap: 22px 20px; padding: 24px 20px; } }
+  summary { width: fit-content; padding: 4px 0; cursor: pointer; }
+  @container (max-width: 520px) { .row { flex-direction: column; align-items: stretch; } .about { flex: none; } }
 </style>

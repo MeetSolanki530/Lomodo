@@ -3,6 +3,7 @@
 // A model that cannot speak needs a WAV file that says the words below.
 // Later questions ask for details that no text has mentioned, so only the kept picture or sound can answer them.
 import { chromium } from '@playwright/test';
+import { attach, canThink, ready, think as setThinking } from './page.mjs';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,8 +27,7 @@ async function open(...args) {
   await page.goto(url);
 }
 async function step(name, text, expected, { think } = {}) {
-  const box = page.getByLabel('Think first');
-  if (think !== undefined) await box.setChecked(think);
+  if (think !== undefined) await setThinking(page, think);
   const count = await page.locator('.answer').count();
   if (text) await page.getByLabel('Message').fill(text);
   await button('Send').click();
@@ -44,9 +44,8 @@ try {
   await open();
   if (wanted) await call('load', wanted);
   else await page.getByRole('button', { name: /^Load / }).first().click();
-  await page.getByRole('heading', { name: /is ready$/ }).waitFor({ timeout: 120_000 });
-  result.model = (await page.getByRole('heading', { name: /is ready$/ }).innerText()).replace(' is ready', '');
-  result.canThink = await page.getByLabel('Think first').isVisible();
+  result.model = await ready(page);
+  result.canThink = await canThink(page);
   // The words the user will say into the microphone.
   const { port, key } = await call('settings');
   const spoken = ownVoice ? new Response(readFileSync(ownVoice)) : await fetch(`http://127.0.0.1:${port}/v1/audio/speech`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ response_format: 'wav', input: 'Hello. My dog is called Bramble. She is seven years old, and we live in Oslo. How old is my dog?' }) });
@@ -56,14 +55,12 @@ try {
   const seconds = (wav.length - 44) / wav.readUInt32LE(28);
   await browser.close();
   await open('--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${voice}%noloop`);
-  await page.getByRole('heading', { name: /is ready$/ }).waitFor();
+  await ready(page);
 
   const sum = 'A box holds 6 eggs. I buy 4 boxes and break 5 eggs. How many eggs are left?';
   if (result.canThink) await step('with thinking', sum, /\b19\b/, { think: true });
   await step('without thinking', result.canThink ? 'And if I break 7 instead of 5?' : sum, result.canThink ? /\b17\b/ : /\b19\b/, result.canThink ? { think: false } : {});
-  const chosen = page.waitForEvent('filechooser');
-  await button('Add file').click();
-  await (await chosen).setFiles({ name: 'shapes.png', mimeType: 'image/png', buffer: picture });
+  await attach(page, { name: 'shapes.png', mimeType: 'image/png', buffer: picture });
   await page.getByAltText('Attached image').waitFor();
   await step('picture', 'Which text is written in this picture? Only the text.', /TERN 42/i);
   await step('picture, follow-up', 'What colour is the circle? One word.', /red/i);

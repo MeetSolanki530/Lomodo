@@ -15,10 +15,10 @@ export interface Endpoint {
 }
 
 /** Worth a thought, and long enough to see the answer grow. */
-export const question = 'Why is the sky blue? Answer in two sentences.';
+export const question = 'My bread dough stood in a warm kitchen all night and came out of the oven flat. What went wrong? Two sentences, please.';
 /** A text to decide about, and a question that can be answered with yes or no. */
-export const complaint = 'I was charged twice for my order last week, and nobody has replied.';
-export const angry = { type: 'noul', instructions: 'Is the customer angry?' };
+export const complaint = 'The new kettle came today. It has the same crack as the first one, and now the lid is missing too.';
+export const angry = { type: 'noul', instructions: 'Is this customer losing patience?' };
 const messages = [{ role: 'user', content: question }];
 
 /** The whole public API, in the order of the page. */
@@ -38,7 +38,7 @@ export const groups: { id: 'text' | 'anthropic' | 'numbers' | 'decisions' | 'sou
       fields: { 'messages*': 'list', model: 'string', system: 'string', tools: 'list' } },
   ] },
   { id: 'numbers', endpoints: [
-    { id: 'embeddings', method: 'POST', path: '/embeddings', need: 'embeds', body: (model) => ({ model, input: ['How do I reset my password?', 'Opening hours'] }),
+    { id: 'embeddings', method: 'POST', path: '/embeddings', need: 'embeds', body: (model) => ({ model, input: ['The boiler knocks at night', 'Cold radiator in the hall'] }),
       fields: { 'input*': 'string or list', model: 'string', dimensions: 'number', encoding_format: 'string' } },
   ] },
   { id: 'decisions', endpoints: [
@@ -46,7 +46,7 @@ export const groups: { id: 'text' | 'anthropic' | 'numbers' | 'decisions' | 'sou
       fields: { 'state*': 'string, object or list', 'questions*': 'object', model: 'string', files: 'list' } },
   ] },
   { id: 'sound', endpoints: [
-    { id: 'speech', method: 'POST', path: '/audio/speech', need: 'speaks', body: (model) => ({ model, voice: 'alloy', input: 'Hello from my own PC.', response_format: 'wav' }),
+    { id: 'speech', method: 'POST', path: '/audio/speech', need: 'speaks', body: (model) => ({ model, voice: 'alloy', input: 'Mind the cat on your way out.', response_format: 'wav' }),
       fields: { 'input*': 'string', model: 'string', voice: 'string', response_format: 'string' } },
     { id: 'transcription', method: 'POST', path: '/audio/transcriptions', need: 'hears', body: (model) => ({ model, response_format: 'json' }),
       fields: { 'file*': 'file', model: 'string', response_format: 'string', 'timestamp_granularities[]': 'string', language: 'string', prompt: 'string', stream: 'boolean', temperature: 'number' } },
@@ -64,8 +64,11 @@ export const groups: { id: 'text' | 'anthropic' | 'numbers' | 'decisions' | 'sou
   ] },
 ];
 
+/** Can write down what it hears. Some models hear and only answer typed questions. */
+export const writesSpeech = (model: Model) => model.audioIn && (model.chats || model.transcribes);
+
 export function can(need: Need | undefined, model: Model | null | undefined): boolean {
   if (!need) return true;
   if (!model) return false;
-  return { chats: model.chats, embeds: model.embeds, decides: model.decides, speaks: model.audioOut, hears: model.audioIn }[need];
+  return { chats: model.chats, embeds: model.embeds, decides: model.decides, speaks: model.audioOut, hears: writesSpeech(model) }[need];
 }
