@@ -1,5 +1,6 @@
 // Drives the window of the installed app with the real model: node tests/real/window.mjs [folder of the app]
 // Set APP_HOME to a test folder with a model, so your own chats stay as they are.
+// With several models there, set MODEL to a part of the name of the one to use, such as Omni.
 import { chromium } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import { join } from 'node:path';
@@ -32,7 +33,7 @@ try {
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(e.message));
-  const load = page.getByRole('button', { name: /^Load / }).first();
+  const load = page.getByRole('button', { name: new RegExp(`^Load .*${process.env.MODEL ?? ''}`, 'i') }).first();
   await load.waitFor();
   check('openSeconds', (Date.now() - began) / 1000);
   check('address', page.url());
@@ -76,7 +77,7 @@ try {
 
   app = start();
   ({ page } = await connect());
-  await page.getByRole('button', { name: /^Load / }).first().click();
+  await page.getByRole('button', { name: new RegExp(`^Load .*${process.env.MODEL ?? ''}`, 'i') }).first().click();
   check('chatKept', await page.getByRole('button', { name: /^Solve step/ }).count() > 0);
   // Asked from the service, so it also works when someone clicks in the window meanwhile.
   await page.waitForFunction(async () => {

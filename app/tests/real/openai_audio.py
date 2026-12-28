@@ -2,7 +2,7 @@
 
 python openai_audio.py <address with /v1> <key> <whisper model> <model that chats and hears> <wav> <words in it, by comma> [other formats of the same recording...]
 """
-import base64, io, math, random, struct, sys, wave
+import base64, io, json, math, random, struct, sys, wave
 from pathlib import Path
 
 import openai
@@ -112,6 +112,46 @@ said = client.chat.completions.create(model=chat, temperature=0, extra_body={"ch
 check("chat completions", heard(said), said)
 streamed = [e for e in ask({"file_id": file.id}, stream=True)]
 check("streamed answer", streamed[-1].type == "response.completed" and heard(streamed[-1].response.output_text))
+
+
+def link_part(content):
+    return {"type": "input_audio", **link("audio/wav", content)}
+
+
+def respond(items, **more):
+    return client.responses.create(model=chat, reasoning={"effort": "none"}, temperature=0, input=items, **more)
+
+
+check("the type of a normal file in 'format'", heard(ask({**link("audio/wav", data), "format": {"type": "audio/wav"}}).output_text))
+check("cache options", heard(ask({"file_id": file.id, "prompt_cache_breakpoint": {"mode": "explicit"}}, extra_body={"prompt_cache_options": {"mode": "explicit"}}).output_text))
+check("the older form", heard(ask({"input_audio": {"data": base64.b64encode(data).decode(), "format": "wav"}}).output_text))
+raw_file = client.files.create(file=("note.pcm", pcm), purpose="user_data", expires_after={"anchor": "created_at", "seconds": 3600})
+check("a file ends when asked", raw_file.expires_at == raw_file.created_at + 3600 and file.expires_at is None, raw_file)
+said = ask({"file_id": raw_file.id, "format": {"type": "audio/pcm", "sample_rate": rate}}).output_text
+check("an uploaded .pcm file", heard(said), said)
+refused("an uploaded .pcm file without a rate", 400, "invalid_audio", lambda: ask({"file_id": raw_file.id}))
+client.files.delete(raw_file.id)
+check("sound after the text, with instructions", heard(respond([{"role": "user", "content": [{"type": "input_text", "text": question}, link_part(data)]}], instructions="You write down recordings word for word.").output_text))
+other = client.audio.speech.create(model=chat, voice="alloy", input="The train to Paris leaves at seven.", response_format="wav").read()
+both = respond([{"role": "user", "content": [{"type": "input_text", "text": "First recording:"}, link_part(data), {"type": "input_text", "text": "Second recording:"}, link_part(other), {"type": "input_text", "text": "Write down what is said in each recording."}]}]).output_text
+check("two recordings in one question", heard(both) and "train" in both.lower(), both)
+turn = respond([{"role": "user", "content": [link_part(other), {"type": "input_text", "text": "Now this second recording. Where does the train go?"}]}], previous_response_id=first.id)
+check("another recording in the next turn", "paris" in turn.output_text.lower(), turn.output_text)
+schema = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"], "additionalProperties": False}
+shaped = client.responses.create(
+    model=chat, reasoning={"effort": "none"}, temperature=0, text={"format": {"type": "json_schema", "name": "written", "schema": schema, "strict": True}},
+    input=[{"role": "user", "content": [{"type": "input_audio", "file_id": file.id}, {"type": "input_text", "text": question}]}]).output_text
+check("JSON by schema", list(json.loads(shaped)) == ["text"] and heard(shaped), shaped)
+tool = {"type": "function", "name": "save_note", "description": "Saves the words of a recording", "parameters": schema, "strict": True}
+called = [i for i in respond([{"role": "user", "content": [link_part(data), {"type": "input_text", "text": "Save what is said in this recording as a note."}]}], tools=[tool], tool_choice="required").output if i.type == "function_call"]
+check("a tool call about sound", bool(called) and heard(called[0].arguments), called and called[0].arguments)
+play = {**tool, "name": "get_recording", "description": "Gets the newest recording", "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False}}
+result = respond([{"role": "user", "content": "Get the newest recording and write down exactly what is said in it."}, {"type": "function_call", "call_id": "c1", "name": "get_recording", "arguments": "{}"},
+    {"type": "function_call_output", "call_id": "c1", "output": [link_part(data)]}], tools=[play]).output_text
+check("sound in the result of a tool", heard(result), result)
+refused("a data URL over 50 MB", 400, "audio_too_large", lambda: ask(link("audio/wav", make([1] * 20_000_000))))
+halves = [link_part(make([1] * 17_500_000)) for _ in range(2)]
+refused("two recordings that are too large together", 400, "audio_too_large", lambda: respond([{"role": "user", "content": halves}]))
 refused("plain samples without a rate", 400, "invalid_audio", lambda: ask(link("audio/pcm", pcm)))
 refused("a rate that is too low", 400, "invalid_audio", lambda: ask({**link("audio/pcm", pcm), "format": {"type": "audio/pcm", "sample_rate": 4000}}))
 refused("a web address", 400, "invalid_audio", lambda: ask({"audio_url": "https://example.com/a.mp3"}))

@@ -60,7 +60,7 @@ async function take(part: Item, shelf: Shelf, most: number): Promise<{ data: Buf
   };
   if (typeof id === 'string') {
     const file = shelf(id);
-    if (!file) throw new ApiError(404, 'file_not_found', `There is no file '${id}'. Files are kept for 30 days at most.`, 'input');
+    if (!file) throw new ApiError(404, 'file_not_found', `There is no file '${id}'. It was deleted, or its time was over.`, 'input');
     return typeOf(file.name) === 'audio/pcm' || plain?.type === 'audio/pcm' ? raw(file.data) : readable(file.data, typeOf(file.name), most);
   }
   if (typeof address === 'string') {

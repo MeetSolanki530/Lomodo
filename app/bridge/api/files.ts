@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { ApiError } from './errors.ts';
 import { json, readAll } from './http.ts';
 
-interface Kept { id: string; object: 'file'; bytes: number; created_at: number; expires_at: number; filename: string; purpose: string; status: 'processed' }
+interface Kept { id: string; object: 'file'; bytes: number; created_at: number; expires_at?: number; filename: string; purpose: string; status: 'processed' }
 /** Of one uploaded file, as in OpenAI's API. */
 const LARGEST = 100 * 1024 ** 2;
 const DAYS_30 = 30 * 86_400;
@@ -22,9 +22,9 @@ export class Files {
     const kept = readdirSync(this.folder).filter((n) => n.endsWith('.json')).flatMap((n): Kept[] => {
       try { return [JSON.parse(readFileSync(join(this.folder, n), 'utf8'))]; } catch { this.#delete(n.slice(0, -5)); return []; } // Damaged, for example when the power went out.
     });
-    const [old, good] = [kept.filter((f) => f.expires_at <= now()), kept.filter((f) => f.expires_at > now())];
-    old.forEach((f) => this.#delete(f.id));
-    return good.sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id));
+    const isOld = (f: Kept) => f.expires_at !== undefined && f.expires_at <= now();
+    kept.filter(isOld).forEach((f) => this.#delete(f.id));
+    return kept.filter((f) => !isOld(f)).sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id));
   }
 
   #delete(id: string) { for (const name of [`${id}.json`, id]) rmSync(join(this.folder, name), { force: true }); }
@@ -59,10 +59,14 @@ export class Files {
     if (!PURPOSES.includes(purpose)) throw new ApiError(400, 'invalid_purpose', "'purpose' must be user_data.", 'purpose');
     if (!file.size) throw new ApiError(400, 'invalid_file', 'The file is empty.', 'file');
     if (file.size > LARGEST) throw new ApiError(413, 'too_large', 'A file can have 100 MB.', 'file');
-    const seconds = Number(form.get('expires_after[seconds]') ?? DAYS_30);
-    if (!(seconds >= 3600 && seconds <= DAYS_30)) throw new ApiError(400, 'invalid_expiry', "'expires_after' must be from 3600 to 2592000 seconds.", 'expires_after');
+    // As in OpenAI's API, a file stays until it is deleted, unless the request gives it an end.
+    const [anchor, after] = [form.get('expires_after[anchor]'), form.get('expires_after[seconds]')];
+    const seconds = Number(after);
+    if ((anchor !== null || after !== null) && !(anchor === 'created_at' && Number.isInteger(seconds) && seconds >= 3600 && seconds <= DAYS_30)) {
+      throw new ApiError(400, 'invalid_expiry', "'expires_after' needs the anchor 'created_at', and from 3600 to 2592000 seconds.", 'expires_after');
+    }
     const id = `file-${randomBytes(12).toString('hex')}`;
-    const kept: Kept = { id, object: 'file', bytes: file.size, created_at: now(), expires_at: now() + seconds, filename: file.name.slice(0, 200), purpose, status: 'processed' };
+    const kept: Kept = { id, object: 'file', bytes: file.size, created_at: now(), ...(after === null ? {} : { expires_at: now() + seconds }), filename: file.name.slice(0, 200), purpose, status: 'processed' };
     mkdirSync(this.folder, { recursive: true });
     // The note is written last, so a file that was not finished is never found.
     writeFileSync(join(this.folder, id), Buffer.from(await file.arrayBuffer()));

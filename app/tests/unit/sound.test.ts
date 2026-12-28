@@ -185,6 +185,8 @@ describe('sound in a conversation', () => {
     expect(await reason({ file_id: 'file-gone' })).toBe('file_not_found');
     expect(await reason({})).toBe('invalid_audio');
     expect(await reason({ audio_url: `data:audio/wav;base64,${'A'.repeat(50 * 1024 ** 2)}` })).toBe('audio_too_large');
+    // Just below the limit it is read.
+    expect(await code(heard({ audio_url: link('audio/wav', wavOf(Buffer.alloc(37 * 1024 ** 2, 1))) }))).toBe('fine');
     // Every sound of the conversation counts.
     const large = { type: 'input_audio', file_id: 'x' };
     const shelf = () => ({ data: wavOf(Buffer.alloc(24 * 1024 ** 2, 1)), name: 'a.wav' });
@@ -228,7 +230,13 @@ describe('uploaded files', () => {
     expect(await code(client.files.retrieve(one.id))).toBe('file_not_found');
     expect(await code(add('a.jsonl', 'batch'))).toBe('invalid_purpose');
     expect((await fetch(`http://127.0.0.1:18485/v1/files/${two.id}`)).status).toBe(401);
-    // Old ones go by themselves.
+    // They stay until they are deleted, unless the request gives them an end.
+    expect(two.expires_at).toBeUndefined();
+    const until = (more: object) => client.files.create({ file: new File(['x'], 'a.wav'), purpose: 'user_data', expires_after: { anchor: 'created_at', seconds: 3600, ...more } });
+    const short = await until({});
+    expect(short.expires_at).toBe(short.created_at + 3600);
+    await client.files.delete(short.id);
+    for (const more of [{ seconds: 3599 }, { seconds: 2_592_001 }, { seconds: 3600.5 }, { anchor: 'last_used' }]) expect(await code(until(more))).toBe('invalid_expiry');
     const note = join(home, 'files', `${two.id}.json`);
     writeFileSync(note, JSON.stringify({ ...JSON.parse(readFileSync(note, 'utf8')), expires_at: 1 }));
     // A damaged note does not hide the other files.

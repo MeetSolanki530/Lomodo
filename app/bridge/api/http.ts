@@ -2,7 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ApiError } from './errors.ts';
 
 type Item = Record<string, unknown>;
-const LIMIT = 64 * 1024 * 1024;
+/** Room for 64 MB of sound as base64, which is what a request can have. */
+const LIMIT = 128 * 1024 * 1024;
 
 export function json(response: ServerResponse, status: number, body: unknown) {
   response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));

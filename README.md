@@ -79,7 +79,7 @@ Lomodo runs a local server at `http://127.0.0.1:8080/v1` that works with the off
 | `POST /v1/audio/speech` | Text to speech as `wav` or `pcm`, with a model that speaks |
 | `GET /v1/realtime` | Live voice over a WebSocket, with a model that speaks |
 | `POST /v1/systemone` | Typed questions for decision models |
-| `POST`, `GET`, `DELETE /v1/files` | Upload a recording once and ask about it several times. Files up to 100 MB, kept for 30 days |
+| `POST`, `GET`, `DELETE /v1/files` | Upload a recording once and ask about it several times. Files up to 100 MB, kept until you delete them or `expires_after` is over |
 | `GET /v1/models` | The models on your PC, and which one is loaded |
 
 Put the short name of a model in `model`; `lomodo list` shows the names. If that model isn't loaded, Lomodo loads it first. You can turn this off in Settings.
