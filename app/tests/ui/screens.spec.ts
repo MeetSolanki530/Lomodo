@@ -175,6 +175,20 @@ test.describe('with many models', () => {
   });
 });
 
+test.describe('with two models of each kind', () => {
+  test.use({ models: ['Ears Small', 'Ears Large', 'Embed Small', 'Embed Large', 'Judge Small', 'Judge Large'] });
+  test('puts the hint above the list on every page', async ({ page }) => {
+    for (const screen of ['Transcribe', 'Embeddings', 'Decisions']) {
+      await open(page, screen);
+      const list = (await page.locator('main section ul, main .start ul').first().boundingBox())!;
+      const hint = (await page.getByText('Choose the one to use now.').boundingBox())!;
+      expect(hint.y + hint.height, screen).toBeLessThanOrEqual(list.y);
+      expect(Math.abs(hint.x - list.x), screen).toBeLessThan(2);
+      await page.screenshot({ path: `shots/two-${screen.toLowerCase()}.png` });
+    }
+  });
+});
+
 test.describe('on a new PC', () => {
   test.use({ models: [] });
   test('starts empty, then finds, downloads and runs a model', async ({ page }) => {
@@ -229,6 +243,11 @@ test('API: real address, new key, and a test request', async ({ page }) => {
     await expect(status).toContainText(/Answer\s+200, \d/);
     await page.screenshot({ path: `shots/api-${String(name).replace(/\W/g, '')}.png` });
   }
+  // Markdown is formatted as in the chat.
+  await button(page, /Chat completions$/).click();
+  await page.getByLabel('Stream').check();
+  await button(page, 'Send').click();
+  await expect(status.locator('.read code')).toHaveText('code');
   // Each kind of request, and an answer that comes word by word.
   await button(page, / Messages$/).click();
   const request = page.getByLabel('Request', { exact: true });
@@ -597,6 +616,8 @@ test('draws formulas, in the page and in a small window', async ({ page }) => {
   await expect(answer.locator('mfrac')).toHaveCount(1);
   await expect(answer.locator('math[display="block"] msup')).toHaveCount(1);
   await expect(answer).not.toContainText(/\\|frac/);
+  // The answer is drawn once more when it is complete.
+  await expect(button(page, 'Try again')).toBeVisible();
   // A drawn fraction is taller than a line of text.
   expect((await answer.locator('mfrac').boundingBox())!.height).toBeGreaterThan(20);
   await page.screenshot({ path: 'shots/formula.png' });

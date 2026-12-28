@@ -9,15 +9,19 @@
 {#if models.length === 1}
   <button class="primary" {disabled} onclick={() => onpick(models[0]!.id)}>{label(models[0]!.name)}</button>
 {:else}
-  <p class="muted">{hint}</p>
-  <ul class="scroll" data-content>
-    {#each models as model (model.id)}
-      <li><button class="plain" aria-label={label(model.name)} {disabled} onclick={() => onpick(model.id)}><span class="name">{model.name}</span><span class="size">{gigabytes(model.bytes)} GB</span></button></li>
-    {/each}
-  </ul>
+  <div class="choice">
+    <p class="muted">{hint}</p>
+    <ul class="scroll" data-content>
+      {#each models as model (model.id)}
+        <li><button class="plain" aria-label={label(model.name)} {disabled} onclick={() => onpick(model.id)}><span class="name">{model.name}</span><span class="size">{gigabytes(model.bytes)} GB</span></button></li>
+      {/each}
+    </ul>
+  </div>
 {/if}
 
 <style>
+  /* One block, so the hint stays above the list on every page. */
+  .choice { display: grid; gap: 12px; width: 100%; }
   /* Half a row shows at the end, so it is clear that there is more. */
   ul { list-style: none; margin: 0; padding: 0; width: 100%; max-width: 460px; max-height: 294px; border: 1px solid var(--line-strong); border-radius: 5px; }
   li + li { border-top: 1px solid var(--line); }

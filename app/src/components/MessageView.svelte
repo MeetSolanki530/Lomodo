@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Message } from '../lib/backend/types.ts';
   import { seconds } from '../lib/format.ts';
-  import { settle, toHtml } from '../lib/markdown.ts';
   import { strings } from '../lib/strings.ts';
+  import Formatted from './Formatted.svelte';
   import Icon from './Icon.svelte';
   import SoundPlayer from './SoundPlayer.svelte';
 
@@ -29,10 +29,10 @@
     {#if message.thinking}
       <details open={live && !message.text}>
         <summary>{message.thinkingMs === undefined ? text.thinking : text.thought(seconds(message.thinkingMs))}</summary>
-        <div class="body">{@html toHtml(live ? settle(message.thinking) : message.thinking)}</div>
+        <div class="thought"><Formatted source={message.thinking} {live} /></div>
       </details>
     {:else if live && !message.text}<p class="muted">{text.reading}</p>{/if}
-    <div class="body">{@html toHtml(live ? settle(message.text) : message.text)}</div>
+    <Formatted source={message.text} {live} />
     {#if message.error}<p class="error" role="alert">{message.error}</p>{/if}
     {#if message.shortened && !live}<p class="muted note">{text.shortened}</p>{/if}
     {#if message.end === 'full'}<p class="muted note">{text.full}</p>{/if}
@@ -58,21 +58,7 @@
   .answer { min-width: 0; margin-right: 8%; padding-top: 18px; }
   details { margin-bottom: 10px; color: var(--muted); }
   summary { cursor: pointer; width: fit-content; }
-  details .body { font-size: 15px; padding: 10px 14px; margin-top: 6px; background: var(--ground); border-radius: 5px; }
-  .body { font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
-  .body :global(> :first-child) { margin-top: 0; }
-  .body :global(> :last-child) { margin-bottom: 0; }
-  .body :global(:is(p, ul, ol)) { margin: 0 0 12px; }
-  .body :global(:is(ul, ol)) { padding-left: 24px; }
-  .body :global(:is(h1, h2, h3, h4)) { font-size: 16px; font-weight: 650; margin: 20px 0 6px; }
-  .body :global(code) { background: var(--code); padding: 1px 4px; border-radius: 3px; }
-  .body :global(pre) { background: var(--code); border-radius: 5px; padding: 12px 14px; overflow-x: auto; margin: 0 0 12px; line-height: 1.5; }
-  .body :global(pre code) { background: none; padding: 0; }
-  .body :global(a) { color: var(--action); text-underline-offset: 3px; }
-  .body :global(table) { border-collapse: collapse; margin-bottom: 12px; }
-  .body :global(:is(td, th)) { border: 1px solid var(--line); padding: 5px 10px; text-align: left; }
-  .body :global(math) { font-size: 1.1em; }
-  .body :global(math[display='block']) { margin: 0 0 14px; padding: 2px 0; overflow-x: auto; overflow-y: hidden; }
+  .thought { --text: 15px; padding: 10px 14px; margin-top: 6px; background: var(--ground); border-radius: 5px; }
   .after { display: flex; align-items: center; gap: 6px; min-height: 32px; margin: 6px 0 0 -8px; font-size: 13px; color: var(--muted); }
   .note { font-size: 13px; margin-top: 8px; }
   .speed { margin-left: 8px; }

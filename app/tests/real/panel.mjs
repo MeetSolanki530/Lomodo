@@ -27,7 +27,7 @@ try {
     while (await send.count() === 0 && Date.now() < end) { sizes.add(await result.locator('.read').allInnerTexts().then((t) => t.join('').length).catch(() => 0)); await page.waitForTimeout(40); }
     const head = (await result.locator('h3').innerText({ timeout: 2000 }).catch(() => 'no answer')).replace(/\s+/g, ' ');
     const parts = await result.locator('.read').allInnerTexts();
-    const thought = await result.locator('p.read.muted').count() > 0;
+    const thought = await result.locator('.read.muted').count() > 0;
     const answer = parts.slice(thought ? 1 : 0).join(' | ');
     const problems = [
       !/Answer 200/.test(head) && 'status', !wanted(answer) && 'answer', streamed && !/first words after/.test(head) && 'not streamed',
