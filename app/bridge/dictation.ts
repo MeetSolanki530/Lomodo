@@ -145,7 +145,7 @@ export class Dictation {
   #hear(line: string) {
     if (line === 'begin') this.#begin();
     else if (line === 'wanted') this.#ready().catch((error) => this.#fail(error));
-    else if (line === 'free') { this.#free = true; if (this.#kept) this.#say(`type ${this.#kept}`); this.#kept = ''; }
+    else if (line === 'free') { this.#free = true; if (this.#follow) this.#follow.live = true; if (this.#kept) this.#say(`type ${this.#kept}`); this.#kept = ''; }
     else if (line === 'cancel') this.#follow = null;
     else if (line === 'silent') { this.#follow = null; this.#show(text.nothing, text.checkMicrophone); }
     else if (line === 'refused') this.#show(text.refused, text.refusedWhy);

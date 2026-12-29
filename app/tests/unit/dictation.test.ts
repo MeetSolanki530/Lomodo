@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Desk, Dictation, writerFor } from '../../bridge/dictation.ts';
-import { Follow, alreadyIn, voiceIn, wordsOf } from '../../bridge/follow.ts';
+import { Follow, alreadyIn, joined, voiceIn, wordsOf } from '../../bridge/follow.ts';
 import type { LocalModel } from '../../bridge/models/library.ts';
 import type { Settings } from '../../src/lib/backend/types.ts';
 
@@ -33,6 +33,7 @@ describe('following speech', () => {
     const heard: [number, string][] = [];
     const told: string[] = [];
     const follow = new Follow(async (sound, before) => { heard.push([sound.length / 16_000, before]); return looks.shift()!; }, (settled) => { if (settled) told.push(settled); });
+    follow.live = true;
     const next = async (sound: Float32Array) => { const count = heard.length; follow.add(sound); await vi.waitFor(() => expect(heard.length).toBe(count + 1)); await new Promise((done) => setTimeout(done)); };
     await next(tone(0.5));
     await next(tone(0.5));
@@ -59,22 +60,79 @@ describe('following speech', () => {
     const looks = ['There car', 'There car is', 'Their car is red.'];
     const told: string[] = [];
     const follow = new Follow(async () => looks.shift()!, (settled) => { if (settled) told.push(settled); });
+    follow.live = true;
     for (let i = 0; i < 2; i++) { const left = looks.length; follow.add(tone(0.5)); await vi.waitFor(() => expect(looks.length).toBe(left - 1)); await new Promise((done) => setTimeout(done)); }
     follow.add(tone(0.3), true);
     expect(await follow.finish()).toBe('Their car is red.');
     expect(told.join(' ')).toBe('There car is red.');
   });
-  it('never asks about silence, and cuts speech without a pause', async () => {
+  it('never asks about silence, and cuts speech without a pause into short pieces', async () => {
     const long: number[] = [];
     const follow = new Follow(async (sound) => { long.push(sound.length / 16_000); return 'word'; }, () => {});
     follow.add(tone(3, 0.0005));
     await new Promise((done) => setTimeout(done, 10));
     expect(long).toEqual([]);
+    // Also when much came at once, because the model was not ready.
     follow.add(tone(25));
-    await vi.waitFor(() => expect(long.length).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(long.length).toBeGreaterThan(2));
     await follow.finish();
-    expect(Math.max(...long)).toBeLessThanOrEqual(26);
+    expect(Math.max(...long)).toBeLessThanOrEqual(9);
+    expect(long.reduce((a, b) => a + b)).toBeGreaterThan(24.9);
     expect(await new Follow(async () => { throw new Error('never'); }, () => {}).finish()).toBe('');
+  });
+  it('looks at each piece only once while nobody sees the words, and gives them after each pause', async () => {
+    const told: string[] = [];
+    let looks = 0;
+    const follow = new Follow(async () => `piece ${++looks}.`, (settled) => told.push(settled));
+    for (let i = 0; i < 4; i++) { follow.add(tone(0.5)); await new Promise((done) => setTimeout(done)); }
+    expect(looks).toBe(0);
+    follow.add(tone(0.5, 0.0005));
+    await vi.waitFor(() => expect(told).toEqual(['piece 1.']));
+    follow.add(tone(0.6), true);
+    expect(await follow.finish()).toBe('piece 1. piece 2.');
+  });
+  it('does not repeat words when one look is quite different', async () => {
+    const looks = ['we need the number', 'we need the number of the plumber', 'thank you for watching this one', 'we need the number of the plumber who came.'];
+    const told: string[] = [];
+    const follow = new Follow(async () => looks.shift()!, (settled) => told.push(settled));
+    follow.live = true;
+    for (let i = 0; i < 3; i++) { const left = looks.length; follow.add(tone(0.5)); await vi.waitFor(() => expect(looks.length).toBe(left - 1)); await new Promise((done) => setTimeout(done)); }
+    follow.add(tone(0.3), true);
+    expect(await follow.finish()).toBe('we need the number of the plumber who came.');
+    expect(told.join(' ')).toBe('we need the number of the plumber who came.');
+  });
+  it('gives every word once, also where a long sentence is cut', async () => {
+    // Two words a second, and the model hears exactly those in the piece. The pieces follow each other in time.
+    const words = Array.from({ length: 44 }, (_, i) => `w${i}`);
+    const told: string[] = [];
+    const all = tone(22);
+    for (let i = 0; i < all.length; i++) all[i] = 0.2 * Math.sin(i / 6) + i * 1e-9;
+    // Where the piece begins is hidden in the sound itself.
+    const follow = new Follow(async (sound) => {
+      const begins = Math.round(starts.findLast(([s]) => s === sound[0])?.[1] ?? 0) / 16_000;
+      return words.filter((_, i) => i / 2 + 0.25 >= begins && i / 2 + 0.25 < begins + sound.length / 16_000).join(' ');
+    }, (settled) => told.push(settled));
+    const starts: [number, number][] = Array.from(all, (v, i) => [v, i]);
+    follow.live = true;
+    for (let at = 0; at < all.length; at += 8000) { follow.add(all.slice(at, at + 8000)); await new Promise((done) => setTimeout(done, 5)); }
+    await follow.finish();
+    expect(told.join(' ').split(' ')).toEqual(words);
+  });
+  it('tries again when a pass fails, and loses nothing', async () => {
+    let calls = 0;
+    const follow = new Follow(async (sound) => { if (++calls < 3) throw new Error('late'); return `${Math.round(sound.length / 1600)} tenths`; }, () => {});
+    follow.add(new Float32Array([...tone(1.2), ...tone(0.5, 0.0005)]));
+    await vi.waitFor(() => expect(calls).toBe(1));
+    expect(await follow.finish()).toBe('17 tenths');
+    const dead = new Follow(async () => { throw new Error('gone'); }, () => {});
+    dead.add(tone(1), true);
+    await expect(dead.finish()).rejects.toThrow('gone');
+  });
+  it('joins pieces of one sentence', () => {
+    expect(joined(['to', 'the', 'client.'], true, false)).toEqual(['to', 'the', 'client']);
+    expect(joined(['And', 'Priya', 'knows.'], false, true)).toEqual(['and', 'Priya', 'knows.']);
+    expect(joined(['Priya', 'waits...'], true, true)).toEqual(['Priya', 'waits...']);
+    expect(joined(['I', 'go?'], true, true)).toEqual(['I', 'go?']);
   });
 });
 

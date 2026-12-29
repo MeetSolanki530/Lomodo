@@ -21,6 +21,7 @@ import { Library, type LocalModel } from './models/library.ts';
 import { Setup } from './engine/setup.ts';
 import { Updater } from './update.ts';
 import { strings } from '../src/lib/strings.ts';
+import { write } from './api/whisper.ts';
 import { Dictation } from './dictation.ts';
 import { Store, checkSettings, createKey } from './store.ts';
 
@@ -68,6 +69,8 @@ export interface Service {
 export interface Listeners {
   /** This is the app with its window, not a command: it also listens for the keys of the dictation. */
   window?: boolean;
+  /** Stands in for the keys and the microphone in tests. */
+  keys?: () => string[];
   onStatus?(status: Status): void;
   onSettings?(settings: Settings): void;
   /** A call begins or ends, or its small window was used to come back. */
@@ -77,7 +80,7 @@ export interface Listeners {
 }
 
 /** Everything behind the page: models, engine, API, chats and settings. */
-export function createService({ onStatus, onSettings, onCall, onInstall, window = false }: Listeners = {}): Service {
+export function createService({ onStatus, onSettings, onCall, onInstall, window = false, keys }: Listeners = {}): Service {
   const home = folders();
   const store = new Store(join(home.data, 'app.db'), { folder: home.models });
   const listeners = new Set<ServerResponse>();
@@ -128,16 +131,24 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     busy: () => gateway.busy || engine.active > 0,
     load: (id) => load(id, 'bring'), leave: (id, next) => engine.leave(id, next),
     async transcribe(wav, language, before) {
+      const { target } = gateway;
+      // Straight to Whisper, which then does not begin again and again with a word that is cut off. A second is long here.
+      if (target && library.find(target.id).whisper) {
+        const { text } = await write(target.url, new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), { temperature_inc: '0', no_timestamps: 'true', ...(language ? { language } : {}), ...(before ? { prompt: before } : {}) }, AbortSignal.timeout(12_000));
+        return text;
+      }
       const form = new FormData();
       form.set('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'speech.wav');
       if (language) form.set('language', language);
       if (before) form.set('prompt', before);
-      const answer = await fetch(`${engine.address()}/v1/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${store.settings().key}` }, body: form });
+      const answer = await fetch(`${engine.address()}/v1/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${store.settings().key}` }, body: form,
+        // A piece is short, so an answer that takes this long never comes. It is tried again.
+        signal: AbortSignal.timeout(12_000) });
       const { text, error } = (await answer.json()) as { text?: string; error?: { message: string } };
       if (error) throw new Error(error.message);
       return text ?? '';
     },
-  });
+  }, keys);
   const dictate = dictation;
   engine.keeps = (id) => dictate.keeps(id);
   engine.held = (id = '') => (dictate.speaking && !dictate.keeps(id) ? strings.dictation.inUse : '');
