@@ -30,7 +30,7 @@ for (const theme of ['light', 'dark'] as const) {
     await load(page);
     await ask(page, 'What does this test show?');
     await expect(button(page, 'Try again')).toBeVisible();
-    for (const screen of ['Chat', 'Talk', 'Transcribe', 'Embeddings', 'Decisions', 'Agents', 'Models', 'Downloads', 'API', 'Settings']) {
+    for (const screen of ['Chat', 'Talk', 'Agents', 'Transcribe', 'Models', 'Downloads', 'Embeddings', 'Decisions', 'API', 'Settings']) {
       await open(page, screen);
       if (screen === 'Models') {
         await button(page, /Beta-2B/).click();
@@ -904,10 +904,21 @@ test.describe('Talk', () => {
       const think = page.getByRole('switch', { name: 'Think before answering' });
       await expect(think).not.toBeChecked();
       await think.check();
+      // The speed and the voice too, and both are kept.
+      await page.getByLabel('Speaking speed').selectOption('1.3×');
+      const voices = page.getByLabel('Voice', { exact: true });
+      if (await voices.count()) await voices.selectOption({ index: 1 });
+      await expect(page.getByLabel('While it thinks')).toHaveValue('bells');
+      await page.screenshot({ path: 'shots/call-settings.png' });
       await page.keyboard.press('Escape');
       await speak(page, 1);
       await state(page, 'Speaking');
       await state(page, 'Listening');
+      await button(page, 'Hang up').click();
+      await button(page, 'Call again').click();
+      await button(page, 'Call settings').click();
+      await expect(page.getByLabel('Speaking speed')).toHaveValue('1.3');
+      await page.keyboard.press('Escape');
       await button(page, 'Hang up').click();
       await expect(page.getByRole('list', { name: 'What was said' }).getByText('Thinking')).toHaveCount(1);
     });
@@ -1196,6 +1207,66 @@ test('the model gives a chat its name', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Sailing to Skye', exact: true })).toBeVisible();
 });
 
+test('ask again in other words, and go on from an earlier answer in a new chat', async ({ page }) => {
+  await load(page);
+  await ask(page, 'First question');
+  await expect(button(page, 'Try again')).toBeVisible();
+  await ask(page, 'Second question');
+  await expect(button(page, 'Go on from here in a new chat')).toHaveCount(2);
+  // Escape leaves everything as it was.
+  await page.getByText('First question', { exact: true }).last().hover();
+  await button(page, 'Edit question').first().click();
+  const words = page.getByLabel('Changed question');
+  await expect(words).toBeFocused();
+  await expect(words).toHaveValue('First question');
+  await expect(page.getByText('Ask again replaces everything below this question.')).toBeVisible();
+  await page.screenshot({ path: 'shots/edit-question.png' });
+  await words.press('Escape');
+  await expect(words).toHaveCount(0);
+  await expect(button(page, 'Go on from here in a new chat')).toHaveCount(2);
+  // In a new chat the old one stays.
+  await button(page, 'Edit question').first().click();
+  await words.fill('Another question');
+  await button(page, 'Ask in a new chat').click();
+  await expect(button(page, 'Try again')).toBeVisible();
+  await expect(page.getByRole('log')).toContainText('Another question');
+  await expect(page.getByRole('log')).not.toContainText('Second question');
+  await expect(button(page, 'First question (2)')).toBeVisible();
+  // Here: what came after it is replaced, also after a restart of the page.
+  await button(page, 'First question').click();
+  await expect(page.getByRole('log')).toContainText('Second question');
+  await button(page, 'Go on from here in a new chat').first().click();
+  await expect(button(page, 'First question (3)')).toBeVisible();
+  await expect(page.getByRole('log')).not.toContainText('Second question');
+  await button(page, 'First question').click();
+  await button(page, 'Edit question').first().click();
+  await words.fill('Better question');
+  await words.press('Enter');
+  await expect(button(page, 'Go on from here in a new chat')).toHaveCount(1);
+  await page.reload();
+  await button(page, 'First question').click();
+  await expect(page.getByRole('log')).toContainText('Better question');
+  await expect(page.getByRole('log')).not.toContainText('Second question');
+});
+
+test('the next question can be written while the model answers, and is sent after that', async ({ page }) => {
+  await load(page);
+  await ask(page, 'a long one');
+  await expect(button(page, 'Stop')).toBeVisible();
+  const message = page.getByLabel('Message');
+  await message.fill('My next question');
+  await message.press('Enter');
+  // It waits in the box.
+  await expect(message).toHaveValue('My next question');
+  await expect(message).toBeFocused();
+  await expect(page.getByRole('log')).not.toContainText('My next question');
+  await button(page, 'Stop').click();
+  await expect(button(page, 'Send')).toBeEnabled();
+  await message.press('Enter');
+  await expect(message).toHaveValue('');
+  await expect(page.getByRole('log')).toContainText('My next question');
+});
+
 test('rename a chat', async ({ page }) => {
   await load(page);
   await ask(page, 'Hello');
@@ -1289,7 +1360,7 @@ test.describe('with a newer version on GitHub', () => {
     await expect(page.getByRole('alert')).toContainText('open the app and install the update');
   });
 });
-test('colours: chosen in the settings, kept, and readable in both themes', async ({ page }) => {
+for (const theme of ['Light', 'Dark']) for (const part of [0, 1]) test(`colours in ${theme}, part ${part + 1}: readable at every strength`, async ({ page }) => {
   await open(page, 'Settings');
   const root = page.locator('html');
   /** Contrast of two colours of the page, as WCAG counts it. */
@@ -1307,21 +1378,48 @@ test('colours: chosen in the settings, kept, and readable in both themes', async
     const [x, y] = [light(a!), light(b!)].sort((m, n) => n - m);
     return (x! + 0.05) / (y! + 0.05);
   }, [one, two]);
-  for (const theme of ['Light', 'Dark']) {
-    await page.getByRole('radio', { name: theme, exact: true }).click();
-    for (const name of ['Teal', 'Blue', 'Purple', 'Pink', 'Grey', 'Green']) {
-      await page.getByRole('radio', { name, exact: true }).click();
-      if (name === 'Green') await expect(root).not.toHaveAttribute('data-accent'); else await expect(root).toHaveAttribute('data-accent', name.toLowerCase());
+  const app = page.getByRole('radiogroup', { name: 'Colour', exact: true });
+  await page.getByRole('radio', { name: theme, exact: true }).click();
+  for (const name of ['Green', 'Olive', 'Teal', 'Blue', 'Indigo', 'Purple', 'Pink', 'Brown', 'Grey', '#ffe600', '#101040'].filter((_, i) => i % 2 === part)) {
+    const own = name.startsWith('#');
+    if (own) await app.getByLabel('Any other colour').fill(name); else await app.getByRole('radio', { name, exact: true }).click();
+    await expect(root).toHaveAttribute('data-accent', own ? 'own' : name.toLowerCase());
+    for (const tint of ['A little', 'More', 'Some']) {
+      await page.getByRole('radio', { name: tint, exact: true }).click();
+      await expect(root).toHaveAttribute('data-tint', { 'A little': 'little', More: 'medium', Some: 'normal' }[tint]!);
       for (const [one, two] of [['--on-action', '--action'], ['--on-action', '--action-hover'], ['--action', '--surface'], ['--action', '--ground'], ['--text', '--selected'], ['--muted', '--ground'], ['--muted', '--hover'], ['--muted', '--selected']] as const) {
-        expect(await contrast(one, two), `${theme} ${name}: ${one} on ${two}`).toBeGreaterThan(4.5);
+        expect.soft(await contrast(one, two), `${theme} ${name} ${tint}: ${one} on ${two}`).toBeGreaterThan(4.5);
       }
-      await page.screenshot({ path: `shots/colour-${name.toLowerCase()}-${theme.toLowerCase()}.png` });
     }
+    await page.screenshot({ path: `shots/colour-${name.toLowerCase().replace('#', '')}-${theme.toLowerCase()}.png` });
   }
-  await page.getByRole('radio', { name: 'Purple' }).click();
+});
+
+test('the app, its icons and the terminal have colours of their own, which are kept', async ({ page }) => {
+  await open(page, 'Settings');
+  const root = page.locator('html');
+  const logo = () => page.locator('svg[aria-label=Lomodo] rect').evaluate((r) => getComputedStyle(r).fill);
+  const group = (name: string) => page.getByRole('radiogroup', { name, exact: true });
+  const green = await logo();
+  // The logo follows the app until it gets a colour of its own.
+  await group('Colour').getByRole('radio', { name: 'Purple' }).click();
+  await expect.poll(logo).not.toBe(green);
+  await group('Logo and taskbar icon').getByRole('radio', { name: 'Green' }).click();
+  await expect.poll(logo).toBe('rgb(22, 78, 53)');
+  await group('Text in a terminal').getByLabel('Any other colour').fill('#c2571a');
   await page.reload();
   await expect(root).toHaveAttribute('data-accent', 'purple');
-  await expect(page.getByRole('radio', { name: 'Purple' })).toBeChecked();
+  await expect(group('Colour').getByRole('radio', { name: 'Purple' })).toBeChecked();
+  await expect(group('Logo and taskbar icon').getByRole('radio', { name: 'Green' })).toBeChecked();
+  await expect(group('Text in a terminal').getByLabel('Any other colour')).toHaveValue('#c2571a');
+  await expect.poll(logo).toBe('rgb(22, 78, 53)');
+  await group('Colour').getByLabel('Any other colour').fill('#0a7d8c');
+  await group('Logo and taskbar icon').getByRole('radio', { name: 'Same as the app' }).click();
+  await group('Text in a terminal').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'shots/colours-three.png' });
+  await page.reload();
+  await expect(root).toHaveAttribute('data-accent', 'own');
+  await expect.poll(logo).not.toBe('rgb(22, 78, 53)');
 });
 test('the right mouse button shows only what belongs to the app', async ({ page }) => {
   await load(page);
@@ -1411,6 +1509,35 @@ test('the bar tells about this PC, and about the model while it runs', async ({ 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect((await facts.boundingBox())!.height).toBeLessThan(32);
 });
+test.describe('while a model loads', () => {
+  test.use({ models: ['Omni slow'] });
+  test('shows it at once, with a bar and the time, and can be stopped', async ({ page }) => {
+    // The service answers late, as it does while it frees the memory of another model.
+    await page.route('**/app/call/load', async (route) => { await new Promise((done) => setTimeout(done, 1500)); await route.continue().catch(() => {}); });
+    await button(page, 'Load Omni slow').click();
+    const main = page.locator('main');
+    await expect(main.getByRole('heading', { name: 'Omni slow is loading' })).toBeVisible({ timeout: 700 });
+    await expect(main.getByRole('progressbar', { name: 'Loading Omni slow' })).toBeVisible();
+    await expect(page.locator('footer').getByRole('progressbar')).toBeVisible();
+    await expect(main).toContainText(/[23] s/);
+    await page.screenshot({ path: 'shots/loading-first.png' });
+    // On the other pages for this model too, now with the time of the last load.
+    await page.evaluate(() => localStorage.setItem('load-time:Omni slow/model-Q4_K_M.gguf', '8000'));
+    await main.getByRole('button', { name: 'Stop' }).click();
+    await expect(main.getByText('No model is loaded')).toBeVisible();
+    await open(page, 'Talk');
+    await button(page, 'Load Omni slow').click();
+    await expect(main).toContainText('last time 8 s');
+    await expect.poll(async () => Number(await main.getByRole('progressbar').getAttribute('aria-valuenow'))).toBeGreaterThan(20);
+    await page.screenshot({ path: 'shots/loading-talk.png' });
+    // It never claims to be finished.
+    await page.clock.install();
+    await page.clock.runFor(60_000);
+    expect(Number(await main.getByRole('progressbar').getAttribute('aria-valuenow'))).toBeLessThanOrEqual(95);
+    await open(page, 'Models');
+    await expect(page.locator('footer')).toContainText('Loading Omni slow');
+  });
+});
 test('says why the check for a new version failed', async ({ page }) => {
   await open(page, 'Settings');
   await button(page, 'Check now').click();
@@ -1419,7 +1546,7 @@ test('says why the check for a new version failed', async ({ page }) => {
 
 test('the bar at the bottom shows the model on every page', async ({ page }) => {
   const chosen = page.locator('footer [popovertarget=model-menu]');
-  const pages = ['Chat', 'Talk', 'Transcribe', 'Embeddings', 'Decisions', 'Agents', 'Models', 'Downloads', 'API', 'Settings'];
+  const pages = ['Chat', 'Talk', 'Agents', 'Transcribe', 'Models', 'Downloads', 'Embeddings', 'Decisions', 'API', 'Settings'];
   for (const name of pages) { await open(page, name); await expect(chosen, name).toHaveText('Choose a model'); }
   await open(page, 'Chat');
   await load(page);
@@ -1450,7 +1577,7 @@ test('stays centred on a wide screen', async ({ page }) => {
 
 test('works in a small window', async ({ page }) => {
   await page.setViewportSize({ width: 680, height: 480 });
-  for (const screen of ['Chat', 'Talk', 'Transcribe', 'Embeddings', 'Decisions', 'Agents', 'Models', 'Downloads', 'API', 'Settings']) {
+  for (const screen of ['Chat', 'Talk', 'Agents', 'Transcribe', 'Models', 'Downloads', 'Embeddings', 'Decisions', 'API', 'Settings']) {
     await open(page, screen);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), screen).toBe(true);
     await page.screenshot({ path: `shots/small-${screen.toLowerCase()}.png` });

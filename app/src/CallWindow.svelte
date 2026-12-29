@@ -10,7 +10,7 @@
   onMount(() => () => call.close());
   const theme = new URLSearchParams(location.search).get('theme') ?? localStorage.getItem('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
-  paint(localStorage.getItem('accent') ?? 'green');
+  paint(localStorage.getItem('accent') ?? 'green', localStorage.getItem('tint') ?? 'normal');
 </script>
 
 <svelte:head><title>{strings.talk.pop}</title></svelte:head>

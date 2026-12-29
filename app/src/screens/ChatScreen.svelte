@@ -1,5 +1,6 @@
 <script lang="ts">
   import Composer from '../components/Composer.svelte';
+  import Loading from '../components/Loading.svelte';
   import MessageView from '../components/MessageView.svelte';
   import ModelChoice from '../components/ModelChoice.svelte';
   import type { App } from '../lib/app.svelte.ts';
@@ -12,7 +13,8 @@
   const chatty = $derived(app.models.filter((m) => m.chats));
   const messages = $derived(app.chat?.messages ?? []);
   /** Nothing is said yet, and the message can be written: it stands in the middle. */
-  const start = $derived(!messages.length && (app.model?.chats ?? false));
+  const loads = $derived(!messages.length && app.loading !== null && chatty.some((m) => m.id === app.loading!.id));
+  const start = $derived(!messages.length && (loads || (app.model?.chats ?? false)));
 
   /** Pictures and long answers change the height later than the text. */
   function watchHeight(column: HTMLElement) {
@@ -42,11 +44,13 @@
     {#if messages.length}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (Enter on a summary is a click too) -->
       <div class="column" role="log" aria-label={text.transcript} {@attach watchHeight} onclick={reading}>
-        {#each messages as message (message.id)}
+        {#each messages as message, i (message.id)}
           <MessageView {message} waiting={!app.ready && app.model ? strings.memory.loading(app.model.name) : undefined} last={message === messages.at(-1)} live={app.replying && message === messages.at(-1)} onretry={() => app.retry()}
+            later={i < messages.length - 2} canAsk={app.canChat && !app.replying} onask={(words, apart) => app.ask(message.id, words, apart)} onbranch={() => app.branch(message.id)}
             canSpeak={app.model?.audioOut} speaking={app.speaking === message.id} onspeak={() => (app.speaking === message.id ? app.silence() : app.speak(message))} />
         {/each}
       </div>
+    {:else if loads}<Loading {app} />
     {:else if start}<h1 class="ask">{text.start}</h1>
     {:else if app.status && app.status.state !== 'loading'}
       <div class="column empty">

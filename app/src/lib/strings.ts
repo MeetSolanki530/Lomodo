@@ -10,6 +10,7 @@ export const strings = {
     choose: 'Choose a model', loading: (name: string) => `Loading ${name}`, menu: 'Your models',
     load: 'Load', unload: 'Unload', resting: 'Loads when used', find: 'Find more models',
     empty: 'No model files yet.', failed: 'Not loaded',
+    isLoading: (name: string) => `${name} is loading`, passed: (now: number, last: number) => (last ? `${now} s, last time ${last} s` : `${now} s`), stop: 'Stop',
     places: { split: 'Partly on the processor, slower', none: 'Too little free memory now' },
   },
   engine: {
@@ -29,6 +30,7 @@ export const strings = {
     speak: 'Read aloud', silence: 'Stop reading', noHearing: 'This model cannot hear sound.', badSound: 'This sound could not be read.',
     noMicrophone: 'The microphone is not available. Check the Windows privacy settings.', removeImage: 'Remove image',
     thinking: 'Thinking', reading: 'Reading', thought: (s: string) => `Thought for ${s}`, copy: 'Copy answer', copied: 'Copied', copyCode: 'Copy code',
+    edit: 'Edit question', edited: 'Changed question', askAgain: 'Ask again', askApart: 'Ask in a new chat', leave: 'Cancel', replaces: 'Ask again replaces everything below this question.', branch: 'Go on from here in a new chat',
     retry: 'Try again', stopped: 'You stopped this answer.',
     tooLong: 'This message is too long for the model. Shorten it, or choose a longer context length in Settings.',
     shortened: 'This chat is long, so the model no longer sees its oldest messages.', full: 'The answer was cut, because the context is full.', speed: (n: string) => `${n} tokens/s`, tokens: (n: number) => `${n} tokens`,
@@ -47,7 +49,7 @@ export const strings = {
     // During a call
     pop: 'Call', youName: 'You', back: 'Back to the call', toApp: 'Back to the app', fullScreen: 'Full screen', lessScreen: 'Leave full screen', call: 'Call', answers: 'Answers', usual: 'Usually after', time: (ms: number) => span(ms), memory: 'Memory', memoryHelp: 'The call ends when the memory of the model is full. A longer context length in Settings gives it more.',
     lastSpoke: (seconds: string) => `Last spoke ${seconds} s`, holdState: 'Hold the space bar', microphone: 'Microphone', usualMicrophone: 'The usual one of Windows', keyboard: 'Type something', type: 'Typed question', typeHint: 'Type a question, a name or a link to read', reading: 'Reading the page', captions: 'Captions', showTalk: 'Show what was said', closeTalk: 'Hide what was said', settings: 'Call settings',
-    thinks: 'Think before answering', thinksHelp: 'Better answers to hard questions, but slower', hold: 'Hold the space bar to talk', holdHelp: 'For noisy rooms', music: 'Signals and waiting music', musicHelp: 'When you join, mute or leave, and while you are muted', tune: 'While it thinks', tunes: { voice: 'Its own voice, then soft bells', bells: 'Soft bells', music: 'Music box', typing: 'Quiet typing', off: 'Silence' },
+    thinks: 'Think before answering', thinksHelp: 'Better answers to hard questions, but slower', hold: 'Hold the space bar to talk', holdHelp: 'For noisy rooms', music: 'Signals and waiting music', musicHelp: 'When you join, mute or leave, and while you are muted', pace: 'Speaking speed', paceOf: (speed: number) => (speed === 1 ? 'Normal' : `${speed}×`), voice: 'Voice', voiceOf: (name: string, accent: string) => `${name.replace('Microsoft ', '')}, ${accent}`, voiceNext: 'Changes with the next call', tune: 'While it thinks', tunes: { voice: 'Its own voice, then soft bells', bells: 'Soft bells', music: 'Music box', typing: 'Quiet typing', off: 'Silence' },
     // Calls that were made
     calls: 'Calls', fresh: 'New call', answerCount: (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'}`, usuallyAfter: (ms: number) => `usually after ${span(ms)}`, write: 'Write my side down', writeHelp: 'Turns your recordings into text', writeNeeds: 'Load a model that writes down speech, such as Whisper.', goOn: 'Go on as chat', goOnHelp: 'Makes a chat from this call', remove: 'Delete call', sure: 'Delete this call with its sound?',
     hearing: 'Microphone sensitivity', hearings: { low: 'Low', normal: 'Normal', high: 'High' },
@@ -293,7 +295,7 @@ export const strings = {
     autoLoadHelp: 'The model in use finishes its answers first. The app waits until the new one is ready.', autoRefuseHelp: 'Only you choose the model.',
     closing: 'Closing the window', stopAll: 'Stops everything', stay: 'Keeps the API running',
     stopHelp: 'The model is unloaded and other apps lose the API.', stayHelp: 'Open or quit Lomodo with its icon next to the clock.',
-    theme: 'Theme', themes: { system: 'Same as Windows', light: 'Light', dark: 'Dark' }, accent: 'Colour', accents: { green: 'Green', teal: 'Teal', blue: 'Blue', purple: 'Purple', pink: 'Pink', grey: 'Grey' }, missing: 'Engine not found',
+    theme: 'Theme', themes: { system: 'Same as Windows', light: 'Light', dark: 'Dark' }, accent: 'Colour', iconAccent: 'Logo and taskbar icon', cliAccent: 'Text in a terminal', sameColour: 'Same as the app', accents: { green: 'Green', olive: 'Olive', teal: 'Teal', blue: 'Blue', indigo: 'Indigo', purple: 'Purple', pink: 'Pink', brown: 'Brown', grey: 'Grey' }, anyColour: 'Any other colour', tint: 'Colour in the window', tints: { little: 'A little', normal: 'Some', medium: 'More' }, missing: 'Engine not found',
     changes: 'What is new',
     updates: {
       name: 'Updates', check: 'Check now', checking: 'Asking GitHub', current: 'You have the newest version.',

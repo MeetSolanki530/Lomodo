@@ -2,6 +2,7 @@ import type { Agent } from '../src/lib/backend/agents.ts';
 import type { Download, Model, RepoFile, Settings, Status } from '../src/lib/backend/types.ts';
 import { gigabytes, memoryGb, thousands } from '../src/lib/format.ts';
 import { version } from '../src/lib/releases.ts';
+import { bar, bold, gpu, grey, inked, main, pad, ram, sign } from './ink.ts';
 
 // What a person reads in a terminal. The commands themselves are in actions.ts.
 export const usage = `Lomodo ${version}
@@ -21,15 +22,24 @@ export const usage = `Lomodo ${version}
 
   lomodo agents                   Show your agents.
 
+  lomodo colour [name]            Choose the colour of this text, also as #rrggbb.
   lomodo key                      Show the API key.
   lomodo version                  Show the version.
 
 A part of the model name is enough, except for rm. ls, ps and stop work too, for list, status and unload.
 status, load and unload need a running Lomodo: the app, or "lomodo serve".`;
 
+/** The same with colours: the commands stand out, what one fills in is grey. */
+export const usageText = () => (inked() ? usage.replace(/^Lomodo (.*)$/m, `${sign()} ${bold('Lomodo')} ${grey('$1')}`).replace(/^  lomodo (\w+)(.*?)( {2,}|(?<=\]) )(.*)$/gm, (_, name, rest, gap, about) => `  ${grey('lomodo')} ${main(name)}${grey(rest)}${gap}${about}`) : usage);
+
 const job = (m: Model) => (m.embeds ? ', embeddings' : m.transcribes ? ', speech to text' : m.decides ? ', decisions' : '');
 export const modelList = (models: Model[]) => {
   const wide = (pick: (m: Model) => string) => Math.max(...models.map((m) => pick(m).length));
+  if (inked()) {
+    const kind = (m: Model) => job(m).slice(2) || 'chat';
+    const kinds = Math.max(...models.map((m) => kind(m).length));
+    return models.map((m) => `${pad(main(m.short), wide((x) => x.short))}   ${`${gigabytes(m.bytes)} GB`.padStart(8)}   ${kind(m).padEnd(kinds)}   ${grey(m.quant || m.id.split('/').at(-1)!)}`).join('\n');
+  }
   return models.map((m) => `${m.short.padEnd(wide((x) => x.short))}   ${m.id.padEnd(wide((x) => x.id))}   ${gigabytes(m.bytes)} GB${job(m)}`).join('\n');
 };
 
@@ -72,7 +82,7 @@ export function exactModel<T extends Model>(models: T[], wanted?: string): T {
   throw new Error(models.length ? `Type the full name of the model to delete, for example: lomodo rm ${models[0]!.short}\n\n${modelList(models)}` : NO_MODELS);
 }
 
-const rows = (all: [string, string | false][]) => all.filter(([, value]) => value).map(([name, value]) => `${name.padEnd(12)}${value}`).join('\n');
+const rows = (all: [string, string | false][]) => all.filter(([, value]) => value).map(([name, value]) => `${grey(name.padEnd(12))}${value}`).join('\n');
 
 export function modelDetails(m: Model): string {
   const reads = [...(m.transcribes ? [] : ['text']), ...(m.vision ? ['images'] : []), ...(m.audioIn ? ['sound'] : [])].join(', ');
@@ -83,15 +93,19 @@ export function modelDetails(m: Model): string {
   ]);
 }
 
+/** No graphics card that can be used, or one that crashed the engine. */
+export const onCpu = ({ memoryTotal, onlyCpu }: Status) => !memoryTotal || Boolean(onlyCpu);
+
 export function statusText(status: Status, settings: Settings, models: Model[], downloads: Download[] = []): string {
   const model = models.find((m) => m.id === (status.modelId ?? status.resting));
   const named = model ? `${model.short} (${gigabytes(model.bytes)} GB)` : '';
   const state = { running: named, loading: `${named}, still loading`, failed: `none. ${status.error ?? ''}`, stopped: model ? `${named}, unloaded until it is needed` : settings.autoLoad ? 'none, a request can load one' : 'none' }[status.state];
-  const memory = (used: number, all: number) => `${memoryGb(used)} of ${memoryGb(all)} GB in use`;
+  const memory = (used: number, all: number, paint = ram) => `${inked() ? `${bar(used / all, paint)}  ` : ''}${memoryGb(used)} of ${memoryGb(all)} GB in use`;
   return rows([
-    ['Model', state], ['API', `${status.address}/v1`],
+    ['Model', status.state === 'running' ? main(state) : state], ['API', `${status.address}/v1`],
     ['Idle', status.state === 'running' && (settings.idleMinutes ? `unloads after ${settings.idleMinutes} min without use` : 'stays in memory')],
-    ['GPU', status.memoryTotal > 0 && `${status.device}, ${memory(status.memoryUsed, status.memoryTotal)}`], ['RAM', memory(status.ramUsed, status.ramTotal)],
+    ['GPU', !status.memoryTotal ? 'none found, models run on the processor' : (inked() ? `${memory(status.memoryUsed, status.memoryTotal, gpu)}  ${grey(status.device)}` : `${status.device}, ${memory(status.memoryUsed, status.memoryTotal)}`)], ['RAM', memory(status.ramUsed, status.ramTotal)],
+    ['Runs on', status.state === 'running' && status.memoryTotal > 0 && Boolean(status.onlyCpu) && 'the processor, because the graphics card stopped the engine'],
     ['Engine', status.setup ? 'not installed yet' : status.engine],
     ...downloads.filter((d) => d.state === 'downloading' || d.state === 'checking').map((d): [string, string] => ['Download', `${d.name}, ${Math.floor((100 * d.done) / d.total)}%`]),
   ]);

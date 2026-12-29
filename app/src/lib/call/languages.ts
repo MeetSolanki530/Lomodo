@@ -25,6 +25,9 @@ const lettersOf = (languages: string[]) => [
 /** The language of a voice of Windows, in English. */
 export const languageName = (code: string) => { try { return new Intl.DisplayNames('en', { type: 'language' }).of(code.split('-')[0]!) ?? code; } catch { return code; } };
 
+/** The accent of a voice, such as Indian English. */
+export const accentName = (code: string) => { try { return new Intl.DisplayNames('en', { type: 'language' }).of(code) ?? code; } catch { return code; } };
+
 /** The usual voice, or another one when only that knows the letters of the text. Null when none does. */
 export const voiceFor = (text: string, voices: WindowsVoice[]) => voices.find((v) => !isForeign(text, [languageName(v.language)])) ?? null;
 

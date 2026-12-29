@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/lib/app.svelte.ts';
 import { REQUEST, cleanName } from '../../src/lib/naming.ts';
-import type { AppEvent, Backend, Chat, ChatRequest, Settings } from '../../src/lib/backend/types.ts';
+import type { AppEvent, Backend, Chat, ChatRequest, Settings, Status } from '../../src/lib/backend/types.ts';
 
 const model = { id: 'm', name: 'Test', short: 'test', chats: true, transcribes: false, whisper: false, decides: false, bytes: 1, quant: '', contextMax: 0, vision: true, audioIn: true, audioOut: false, thinking: true, embeds: false, licence: '' };
 const status = (modelId: string | null): AppEvent => ({
@@ -12,6 +12,7 @@ const status = (modelId: string | null): AppEvent => ({
 let saved: Map<string, Chat>;
 let backend: Backend;
 let app: App;
+let tell: (event: AppEvent) => void;
 /** What the model answers when it is asked for the name of a chat. */
 let name: string;
 let asked: string[][];
@@ -19,9 +20,9 @@ beforeEach(async () => {
   [name, asked] = ['', []];
   saved = new Map();
   let emit: (event: AppEvent) => void = () => {};
-  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 0, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, voice: '', readAloud: false, theme: 'system', accent: 'green' as const, sidebar: true, autoLoad: true, tray: false, updates: true };
+  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 0, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, callPace: 1, windowsVoice: '', voice: '', readAloud: false, theme: 'system', accent: 'green', iconAccent: '', cliAccent: '', tint: 'normal', sidebar: true, autoLoad: true, tray: false, updates: true };
   backend = {
-    onEvent(listener) { emit = listener; return () => {}; },
+    onEvent(listener) { emit = tell = listener; return () => {}; },
     chats: async () => [...saved.values()].map(({ messages: _, ...rest }) => rest),
     chat: async (id: string) => saved.get(id) ?? null,
     saveChat: async (chat: Chat) => void saved.set(chat.id, chat),
@@ -103,6 +104,29 @@ describe('App', () => {
     expect(['Conversation topic', 'Greeting', 'Casual greeting exchange', 'General chat'].map(cleanName)).toEqual(['', '', '', '']);
     expect(cleanName('Greeting cards for a wedding')).toBe('Greeting cards for a wedding');
   });
+  it('shows a load from the click on, and remembers how long it took', async () => {
+    localStorage.clear();
+    const at = (state: string, modelId: string | null) => { const event = status(modelId) as { status: Status }; Object.assign(event.status, { state }); tell(event as AppEvent); };
+    let done: () => void = () => {};
+    backend.load = () => new Promise<void>((end) => { done = end; });
+    // The same model again, as with "Reload model": it still says "running" for a moment.
+    const loading = app.load('m');
+    expect(app.loading).toMatchObject({ id: 'm', name: 'Test', usual: 0 });
+    at('running', 'm');
+    at('stopped', null);
+    expect(app.loading?.id).toBe('m');
+    at('loading', 'm');
+    at('running', 'm');
+    expect(app.loading).toBeNull();
+    done();
+    await loading;
+    expect(Number(localStorage.getItem('load-time:m'))).toBeGreaterThanOrEqual(0);
+    // One that another app asked for, and one that fails.
+    at('loading', 'm');
+    expect(app.loading?.id).toBe('m');
+    at('failed', 'm');
+    expect(app.loading).toBeNull();
+  });
   it('ignores empty messages and messages without a loaded model', async () => {
     await app.send('   ');
     await app.unload();
@@ -125,6 +149,33 @@ describe('App', () => {
     backend.streamChat = async function* () { yield { type: 'text', text: 'full' }; };
     await app.retry();
     expect(app.chat!.messages.map((m) => m.text)).toEqual(['hi', 'full']);
+  });
+  it('asks a question again in other words, here or in a new chat', async () => {
+    await app.send('First?');
+    await app.send('Second?');
+    const { id, messages } = app.chat!;
+    await app.ask(messages[0]!.id, ' ', false);
+    await app.ask(messages[1]!.id, 'An answer cannot be asked', false);
+    expect(app.chat!.messages).toHaveLength(4);
+    await app.ask(messages[2]!.id, ' Second, better? ', true);
+    expect(app.chat!.id).not.toBe(id);
+    expect(saved.get(app.chat!.id)).toMatchObject({ title: 'First? (2)', messages: [{ text: 'First?' }, { text: 'answer' }, { text: 'Second, better?' }, { text: 'answer' }] });
+    expect(saved.get(id)!.messages.map((m) => m.text)).toEqual(['First?', 'answer', 'Second?', 'answer']);
+    await app.openChat(id);
+    await app.ask(app.chat!.messages[0]!.id, 'Else?');
+    expect(saved.get(id)!.messages.map((m) => m.text)).toEqual(['Else?', 'answer']);
+  });
+  it('goes on from an earlier answer in a new chat', async () => {
+    await app.send('First?');
+    await app.send('Second?');
+    const { id, messages } = app.chat!;
+    await app.branch(messages[1]!.id);
+    expect(saved.get(app.chat!.id)).toMatchObject({ title: 'First? (2)', messages: [{ text: 'First?' }, { text: 'answer' }] });
+    expect(app.chat!.messages[0]!.id).not.toBe(messages[0]!.id);
+    await app.branch(app.chat!.messages[1]!.id);
+    expect(app.chat!.title).toBe('First? (3)');
+    expect(saved.get(id)!.messages).toHaveLength(4);
+    expect(app.chats).toHaveLength(3);
   });
   it('shows a failed reply with its reason, and keeps the question', async () => {
     backend.streamChat = async function* () { throw new Error('GPU ran out of memory'); };

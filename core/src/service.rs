@@ -62,10 +62,13 @@ impl Service {
         let closing = Arc::new(AtomicBool::new(false));
         let ours = closing.clone();
         thread::spawn(move || {
-            // The service says when the setting for closing the window changes, and when a call begins or ends.
+            // The service says when the setting for closing the window or the colour changes, and when a call begins or ends.
             for line in output.lines().map_while(Result::ok) {
                 if let Some(choice) = line.strip_prefix("tray ") {
                     crate::tray::show(&app, choice == "on");
+                }
+                if let Some(colour) = line.strip_prefix("colour ") {
+                    crate::look::choose(&app, colour);
                 }
                 if let Some(what) = line.strip_prefix("call ") {
                     crate::call::tell(&app, what);

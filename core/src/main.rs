@@ -3,6 +3,7 @@
 
 mod call;
 mod job;
+mod look;
 mod service;
 mod tray;
 mod update;
@@ -166,6 +167,7 @@ fn build(app: &AppHandle, home: &Url) -> tauri::Result<()> {
             NewWindowResponse::Deny
         })
         .build()?;
+    look::apply(app);
     Ok(())
 }
 

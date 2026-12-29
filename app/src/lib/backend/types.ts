@@ -194,14 +194,24 @@ export interface Settings {
   /** Signals and waiting music of a call. */
   callMusic: boolean;
   captions: boolean;
+  /** How fast answers are spoken in a call. 1 is as the voice speaks by itself. */
+  callPace: number;
+  /** The voice of Windows that reads answers in a call. Empty is the usual one. */
+  windowsVoice: string;
   /** The last choice of thinking for each model. */
   efforts: Record<string, string>;
   /** Empty is the first voice of the model. */
   voice: string;
   readAloud: boolean;
   theme: 'system' | 'light' | 'dark';
-  /** The colour of buttons and of what is chosen. */
-  accent: 'green' | 'teal' | 'blue' | 'purple' | 'pink' | 'grey';
+  /** The colour of buttons and of what is chosen: a name from accent.ts, or #rrggbb. */
+  accent: string;
+  /** Of the logo and the icons of the window. Empty is the same as the app. */
+  iconAccent: string;
+  /** Of the commands in a terminal. Empty is the same as the app. */
+  cliAccent: string;
+  /** How much of its colour the window shows. */
+  tint: 'little' | 'normal' | 'medium';
   /** The list of chats is shown beside the chat. */
   sidebar: boolean;
   /** A request of another app loads the model it names. */

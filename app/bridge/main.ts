@@ -2,13 +2,15 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { type Server, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, resolve, sep } from 'node:path';
-import type { EngineSetup } from '../src/lib/backend/types.ts';
+import type { EngineSetup, Settings } from '../src/lib/backend/types.ts';
+import { brandOf } from '../src/lib/accent.ts';
 import { version } from '../src/lib/releases.ts';
 import * as actions from './actions.ts';
-import { pickModel, served, usage, waiting } from './command.ts';
+import { pickModel, served, usage, usageText, waiting } from './command.ts';
 import { type Listeners, type Service, createService, folders, homeFolder } from './service.ts';
 import { Setup } from './engine/setup.ts';
 import { NOTICE, atDoor, cookieFor, newPageKey, withKey } from './door.ts';
+import { red } from './ink.ts';
 import { takeSeat } from './single.ts';
 
 // The service of the installed app. The window starts it and reads the address from its output.
@@ -150,9 +152,10 @@ async function command([name, ...rest]: string[]): Promise<boolean> {
     case 'show': actions.show(wanted); break;
     case 'pull': await actions.pull(wanted); break;
     case 'rm': await actions.remove(wanted); break;
+    case 'colour': case 'color': await actions.colour(wanted); break;
     case 'key': actions.key(); break;
     case 'version': case '--version': case '-v': console.log(version); break;
-    case 'help': case '--help': case '-h': console.log(usage); break;
+    case 'help': case '--help': case '-h': actions.desk(); console.log(usageText()); break;
     default: return false;
   }
   process.exit(0);
@@ -172,7 +175,7 @@ async function main() {
     process.exit(0);
   }
   if (mode) {
-    const done = await command(process.argv.slice(2)).catch((error) => { console.error(error instanceof Error ? error.message : error); process.exit(1); });
+    const done = await command(process.argv.slice(2)).catch((error) => { console.error(red(error instanceof Error ? error.message : String(error))); process.exit(1); });
     if (!done) { console.error(`Unknown command: ${mode}\n\n${usage}`); process.exit(1); }
     return;
   }
@@ -186,7 +189,13 @@ async function main() {
     console.log(`ready ${seat.address}`);
     return;
   }
-  const tray = ({ tray }: { tray: boolean }) => console.log(`tray ${tray ? 'on' : 'off'}`);
+  let painted = '';
+  const tray = ({ tray, accent, iconAccent }: Settings) => {
+    const colour = brandOf(iconAccent || accent);
+    if (colour !== painted) console.log(`colour ${colour}`);
+    painted = colour;
+    console.log(`tray ${tray ? 'on' : 'off'}`);
+  };
   // The window reads these lines (core/src/service.rs).
   const { service, address } = await open({ onSettings: tray, onCall: (what) => console.log(`call ${what}`), onInstall: (file) => console.log(`install ${file}`) });
   seat.tell(address);

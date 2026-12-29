@@ -14,6 +14,7 @@
   --action: #1b6242;
   --action-hover: #134b32;
   --on-action: #ffffff;
+  --brand: #17452f;
   --gpu: #2c8a5d;
   --spill: #e39a14;
   --danger: #a3291d;
@@ -49,19 +50,52 @@
   --code-text: #92d3ac;
   --code-value: #93c0ee;
 }
-/* The colour that the person chose. Its shades tint the panels a little. Green, amber and red keep their meaning. */
-:root[data-accent] { --ground: color-mix(in srgb, var(--action) 4%, #f7f7f7); --hover: color-mix(in srgb, var(--action) 9%, var(--surface)); --selected: color-mix(in srgb, var(--action) 17%, var(--surface)); --line: color-mix(in srgb, var(--action) 16%, #e4e4e4); }
-:root[data-accent][data-theme='dark'] { --ground: color-mix(in srgb, var(--action) 3%, #171717); --hover: color-mix(in srgb, var(--action) 10%, var(--surface)); --selected: color-mix(in srgb, var(--action) 19%, var(--surface)); --line: color-mix(in srgb, var(--action) 15%, #2c2c2c); }
+/* The colour that the person chose. Its shades tint the whole window, as much as was chosen. Green, amber and red keep their meaning. */
+:root[data-tint] { --tint: 2.2; }
+:root[data-tint='little'] { --tint: 1; }
+:root[data-tint='medium'] { --tint: 3.6; }
+:root[data-accent] {
+  /* The deep shade of the colour, also in the dark. The logo is painted with it. */
+  --tone: var(--action);
+  --brand: color-mix(in srgb, var(--tone) 80%, black);
+  --surface: color-mix(in srgb, var(--action) calc(1.2% * (var(--tint) - 1)), #ffffff);
+  --ground: color-mix(in srgb, var(--action) calc(4% * var(--tint)), #f9f9f9);
+  --hover: color-mix(in srgb, var(--action) calc(6% + 3% * var(--tint)), var(--surface));
+  --selected: color-mix(in srgb, var(--action) calc(12% + 4% * var(--tint)), var(--surface));
+  --line: color-mix(in srgb, var(--action) calc(8% + 7% * var(--tint)), #e4e4e4);
+  --muted: color-mix(in srgb, var(--action) 12%, #4b4f4b);
+}
+:root[data-accent][data-theme='dark'] {
+  /* The light shade of the buttons would only make a dark panel grey. */
+  --brand: var(--tone);
+  --surface: color-mix(in srgb, var(--tone) calc(5% * var(--tint)), #1b1c1b);
+  --ground: color-mix(in srgb, var(--tone) calc(11% * var(--tint)), #131413);
+  --panel: color-mix(in srgb, var(--tone) calc(8% * var(--tint)), #262826);
+  --hover: color-mix(in srgb, var(--tone) calc(14% + 9% * var(--tint)), #232523);
+  --selected: color-mix(in srgb, var(--tone) calc(26% + 12% * var(--tint)), #2b2d2b);
+  --line: color-mix(in srgb, var(--tone) calc(16% + 10% * var(--tint)), #333533);
+  --code: color-mix(in srgb, var(--tone) calc(4% * var(--tint)), #131413);
+  --muted: color-mix(in srgb, var(--action) 10%, #c8ccc8);
+}
+:root[data-accent='green'][data-theme='dark'] { --tone: #1b6242; }
+:root[data-accent='own'] { --action: var(--own-light); --action-hover: var(--own-lightHover); }
+:root[data-accent='own'][data-theme='dark'] { --tone: var(--own-light); --action: var(--own-dark); --action-hover: var(--own-darkHover); --on-action: #0b0d0b; }
+:root[data-accent='olive'] { --action: #596212; --action-hover: #434a0b; }
+:root[data-accent='olive'][data-theme='dark'] { --tone: #596212; --action: #b3bd5e; --action-hover: #c5ce7c; --on-action: #14170a; }
+:root[data-accent='indigo'] { --action: #4348b0; --action-hover: #33378c; }
+:root[data-accent='indigo'][data-theme='dark'] { --tone: #4348b0; --action: #a0a6f2; --action-hover: #b8bcf6; --on-action: #0d0f2c; }
+:root[data-accent='brown'] { --action: #7c4a26; --action-hover: #5f371a; }
+:root[data-accent='brown'][data-theme='dark'] { --tone: #7c4a26; --action: #d3a27c; --action-hover: #dfb697; --on-action: #1f1107; }
 :root[data-accent='teal'] { --action: #0f6470; --action-hover: #0a4c56; }
-:root[data-accent='teal'][data-theme='dark'] { --action: #5bb5c2; --action-hover: #79c8d3; --on-action: #04171a; }
+:root[data-accent='teal'][data-theme='dark'] { --tone: #0f6470; --action: #5bb5c2; --action-hover: #79c8d3; --on-action: #04171a; }
 :root[data-accent='blue'] { --action: #1f5aa8; --action-hover: #174683; }
-:root[data-accent='blue'][data-theme='dark'] { --action: #7eb0ee; --action-hover: #9cc3f3; --on-action: #06162b; }
+:root[data-accent='blue'][data-theme='dark'] { --tone: #1f5aa8; --action: #7eb0ee; --action-hover: #9cc3f3; --on-action: #06162b; }
 :root[data-accent='purple'] { --action: #6b3fa0; --action-hover: #54307f; }
-:root[data-accent='purple'][data-theme='dark'] { --action: #b79ae8; --action-hover: #c9b3ef; --on-action: #170a2b; }
+:root[data-accent='purple'][data-theme='dark'] { --tone: #6b3fa0; --action: #b79ae8; --action-hover: #c9b3ef; --on-action: #170a2b; }
 :root[data-accent='pink'] { --action: #9c2f6c; --action-hover: #7b2354; }
-:root[data-accent='pink'][data-theme='dark'] { --action: #e394be; --action-hover: #ebadce; --on-action: #2a0a1b; }
+:root[data-accent='pink'][data-theme='dark'] { --tone: #9c2f6c; --action: #e394be; --action-hover: #ebadce; --on-action: #2a0a1b; }
 :root[data-accent='grey'] { --action: #454b47; --action-hover: #313632; }
-:root[data-accent='grey'][data-theme='dark'] { --action: #c3c8c4; --action-hover: #d8dcd9; --on-action: #141614; }
+:root[data-accent='grey'][data-theme='dark'] { --tone: #454b47; --action: #c3c8c4; --action-hover: #d8dcd9; --on-action: #141614; }
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
 /* Windows pulls a page along at its end, like rubber. The window of a program stands still. */

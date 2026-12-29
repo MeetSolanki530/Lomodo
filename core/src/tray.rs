@@ -7,7 +7,7 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
-const ID: &str = "tray";
+pub const ID: &str = "tray";
 static ON: AtomicBool = AtomicBool::new(false);
 
 /// Whether the app goes on without its window.
@@ -50,6 +50,7 @@ fn build(app: &AppHandle) -> tauri::Result<()> {
         icon = icon.icon(image.clone());
     }
     icon.build(app)?;
+    crate::look::apply(app);
     crate::windows::watch_hidden_windows();
     Ok(())
 }

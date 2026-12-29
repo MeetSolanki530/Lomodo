@@ -89,7 +89,7 @@ export class App {
 
   constructor(readonly backend: Backend) {
     this.#off = backend.onEvent((event) => {
-      if (event.type === 'status') this.status = event.status;
+      if (event.type === 'status') { this.status = event.status; this.#follow(); }
       else if (event.type === 'downloads') this.downloads = event.downloads;
       else if (event.type === 'models') this.models = event.models;
       else if (event.type === 'update') this.update = event.update;
@@ -148,6 +148,7 @@ export class App {
       const phrases = prepared?.made.finally(() => { clearTimeout(free); if (prepared.control.signal.aborted && this.#phrases === prepared) this.#phrases = null; });
       const call = new Call(this.backend, model, this.status!.context, undefined, {
         hearing: settings?.hearing, microphone: settings?.microphone, tune: settings?.thinkingSound, music: settings?.callMusic,
+        pace: settings?.callPace, voice: model.audioOut ? (this.status!.voices.includes(settings?.voice ?? '') ? settings!.voice : '') : settings?.windowsVoice,
         effort: settings?.callThinks ? this.#thinkingOf(model) : 'off',
       });
       call.voiceStops = this.call?.voiceStops ?? true;
@@ -190,6 +191,16 @@ export class App {
   setCallMusic(callMusic: boolean) {
     this.call?.setMusic(callMusic);
     return this.change({ callMusic });
+  }
+  setCallPace(callPace: number) {
+    if (this.call) this.call.pace = callPace;
+    return this.change({ callPace });
+  }
+  /** A voice of Windows speaks from the next sentence. A model takes another voice of its own only when a call begins. */
+  setCallVoice(name: string) {
+    if (this.call?.model.audioOut) return this.change({ voice: name });
+    if (this.call) this.call.voice = name;
+    return this.change({ windowsVoice: name });
   }
   setCallThinks(callThinks: boolean) {
     if (this.call) this.call.effort = callThinks ? this.#thinkingOf(this.call.model) : 'off';
@@ -286,6 +297,37 @@ export class App {
     const chat = this.chat;
     chat.messages.push({ id: crypto.randomUUID(), role: 'user', text: text.trim(), ...(images.length ? { images } : {}), ...(audio.length ? { audio } : {}) });
     await this.#answer(chat);
+  }
+
+  /** Asks a question again in other words. What came after it goes away, or stays in the old chat when this one goes on in a new chat. */
+  async ask(id: string, words: string, apart = false) {
+    const at = this.chat?.messages.findIndex((m) => m.id === id && m.role === 'user') ?? -1;
+    if (at < 0 || !this.canChat || this.replying) return;
+    const { images, audio } = this.chat!.messages[at]!;
+    if (!words.trim() && !images?.length && !audio?.length) return;
+    if (apart && !(await this.#copyUntil(at))) return;
+    const chat = this.chat!;
+    const { spoken: _, ...question } = chat.messages[at]!;
+    chat.messages = [...chat.messages.slice(0, at), { ...question, text: words.trim() }];
+    await this.#answer(chat);
+  }
+
+  /** Goes on from an earlier answer in a new chat. The old one stays as it is. */
+  async branch(id: string) {
+    const at = this.chat?.messages.findIndex((m) => m.id === id) ?? -1;
+    if (at >= 0 && !this.replying) await this.#copyUntil(at);
+  }
+  /** Opens a copy of the chat that ends with this message. */
+  async #copyUntil(last: number) {
+    const { id: from, title, messages } = $state.snapshot(this.chat!) as Chat;
+    const plain = title.replace(/ \(\d+\)$/, '');
+    let number = 2;
+    while (this.chats.some((c) => c.title === `${plain} (${number})`)) number++;
+    const copy: Chat = { id: crypto.randomUUID(), title: `${plain} (${number})`, updated: Date.now(), messages: messages.slice(0, last + 1).map((m) => ({ ...m, id: crypto.randomUUID() })) };
+    if (!(await this.attempt(() => this.#save(copy))) || this.chat?.id !== from) return false;
+    this.silence();
+    this.chat = copy;
+    return true;
   }
 
   async retry() {
@@ -458,7 +500,29 @@ export class App {
     await this.attempt(() => this.backend.nameModel(id, name));
   }
 
+  /** The model that is on its way into the memory, from the click on. 'usual' is how long it took the last time, in ms. */
+  loading = $state<{ id: string; name: string; began: number; usual: number; seen: boolean } | null>(null);
+  /** Chosen here. The service says so a moment later, because it frees the memory and looks for room first. */
+  #wanted: string | null = null;
+  #follow() {
+    const { state, modelId } = this.status ?? {};
+    const now = this.loading;
+    if (now && state === 'running' && modelId === now.id && now.seen) {
+      try { localStorage.setItem(`load-time:${now.id}`, String(Date.now() - now.began)); } catch { /* It is only a help for the next time. */ }
+      this.loading = null;
+      return;
+    }
+    const id = state === 'loading' ? modelId! : this.#wanted;
+    if (!id || state === 'failed') { this.loading = null; return; }
+    if (now?.id !== id) this.loading = { id, name: this.models.find((m) => m.id === id)?.name ?? '', began: Date.now(), usual: Number(globalThis.localStorage?.getItem(`load-time:${id}`)) || 0, seen: state === 'loading' };
+    else if (state === 'loading') now.seen = true;
+  }
+
   async load(id: string) {
+    this.#wanted = id;
+    this.loading = null;
+    if (this.status?.state !== 'failed') this.#follow();
+    else this.loading = { id, name: this.models.find((m) => m.id === id)?.name ?? '', began: Date.now(), usual: 0, seen: false };
     this.call?.hangUp('busy');
     this.stop();
     this.stopTranscribing();
@@ -468,6 +532,9 @@ export class App {
     if (this.#phrases?.model !== id) { this.#phrases?.control.abort(); this.#phrases = null; }
     // A failed load is shown through the status, with the reason from the engine.
     await this.backend.load(id).catch((error) => { if (this.status?.state !== 'failed') this.problem = reason(error); });
+    if (this.#wanted !== id) return;
+    this.#wanted = null;
+    if (this.status?.state !== 'loading') this.loading = null;
   }
 
   /** Opens the page that shows the progress. */
@@ -483,6 +550,8 @@ export class App {
   }
 
   async unload() {
+    this.#wanted = null;
+    this.loading = null;
     this.call?.hangUp('busy');
     this.stop();
     this.stopTranscribing();

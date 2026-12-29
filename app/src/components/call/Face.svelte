@@ -17,7 +17,7 @@
   </svg>
 {:else}
   <svg viewBox="0 0 100 100" class={{ talks, thinks }}>
-    <rect width="100" height="100" fill="#17452f" />
+    <rect width="100" height="100" fill="var(--brand)" />
     <path d="M50 13v12" stroke="#dfe8e2" stroke-width="3" /><circle class="lamp" cx="50" cy="12" r="4.5" fill="#f2ae2e" />
     <path fill="#dfe8e2" d="M22 100c0-17 11-25 28-25s28 8 28 25z" /><rect x="43" y="64" width="14" height="14" fill="#a9bbb0" />
     <rect x="15" y="38" width="9" height="17" rx="4" fill="#a9bbb0" /><rect x="76" y="38" width="9" height="17" rx="4" fill="#a9bbb0" />

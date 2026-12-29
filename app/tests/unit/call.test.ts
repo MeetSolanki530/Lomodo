@@ -255,6 +255,41 @@ describe('a call', () => {
     expect(mute.note).toBe('voiceless');
   });
 
+  it('speaks faster, and with the voice that was chosen', async () => {
+    const writes = { id: 'g', name: 'Gemma', audioOut: false } as Model;
+    const three = { ...backend, windowsVoices: async () => [...await backend.windowsVoices(), { name: 'Zira', language: 'en-US' }] };
+    const call = new Call(three, writes, 8192, open, { pace: 1.5, voice: 'Zira' });
+    await call.start();
+    emit({ type: 'open' });
+    emit({ type: 'session.updated' });
+    ask();
+    emit({ type: 'response.output_text.delta', delta: 'Turn left there. नमस्ते मेरे दोस्त। ' });
+    done(12);
+    // Two sentences of 0.1 seconds.
+    await vi.waitFor(() => expect(call.turns[1]!.seconds).toBeGreaterThan(0.12));
+    expect(call.turns[1]!.seconds).toBeLessThan(0.18);
+    expect(read).toEqual(['Zira:  ', 'Zira: Turn left there.', 'Kalpana: नमस्ते मेरे दोस्त।']);
+    // Both can be changed during the call.
+    playing = false;
+    sound.quiet();
+    [call.pace, call.voice] = [1, 'Heera'];
+    ask();
+    emit({ type: 'response.output_text.delta', delta: 'And then right.' });
+    done(5);
+    await vi.waitFor(() => expect(call.turns.at(-1)!.seconds).toBeCloseTo(0.1));
+    expect(read.at(-1)).toBe('Heera: And then right.');
+    // A model with a voice of its own is told which one when the call begins, and plays the end of its answer.
+    const own = new Call(backend, model, 8192, open, { pace: 1.5, voice: 'female' });
+    await own.start();
+    emit({ type: 'open' });
+    emit({ type: 'session.updated' });
+    expect(sent.at(-1)).toMatchObject({ session: { audio: { output: { voice: 'female' } } } });
+    ask();
+    for (let i = 0; i < 10; i++) emit(audio);
+    done(9);
+    expect(own.turns[1]!.seconds).toBeCloseTo(0.5 / 1.5, 1);
+  });
+
   it('keeps what is said before the model is ready, from the bell on', async () => {
     hums.length = 0;
     let made: (phrases: []) => void = () => {};

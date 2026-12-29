@@ -8,7 +8,8 @@
 
   let { app }: { app: App } = $props();
   const text = strings.chats;
-  const screens = ['chat', 'talk', 'transcribe', 'embeddings', 'decisions', 'agents', 'models', 'downloads', 'api'] as const satisfies readonly Screen[];
+  /** For every day, the models, and what one needs to build apps. */
+  const groups: Screen[][] = [['chat', 'talk', 'agents', 'transcribe'], ['models', 'downloads'], ['embeddings', 'decisions', 'api']];
   const name = (screen: Screen) =>
     screen === 'downloads' && app.running ? strings.running(app.running)
     : screen === 'talk' && app.talking && app.screen !== 'talk' ? strings.talk.going(clock(app.call!.seconds))
@@ -46,7 +47,7 @@
       {#if open}<Logo />{/if}
       <button class="plain icon" aria-label={open ? text.hide : text.show} title={open ? text.hide : text.show} aria-expanded={open} onclick={toggle}><Icon name="side" /></button>
     </div>
-    {#each screens as screen (screen)}{@render page(screen)}{/each}
+    {#each groups as screens}<div class="group">{#each screens as screen (screen)}{@render page(screen)}{/each}</div>{/each}
     {#if open}<ChatList {app} onopen={() => (over = false)} />
     {:else}<button class="plain item new" aria-label={text.create} title={text.create} onclick={() => app.openChat(null)}><Icon name="plus" /></button>{/if}
     <div class="last">{@render page('settings')}</div>
@@ -69,6 +70,8 @@
   .side:not(.open) .top { padding: 0 3px; }
   .open .top { justify-content: space-between; }
   .item { position: relative; flex: none; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 10px; border: 0; text-align: left; }
+  .group { flex: none; }
+  .group + .group { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
   .new { margin-top: 8px; }
   .last { margin-top: auto; flex: none; }
   .open .last { padding-top: 4px; border-top: 1px solid var(--line); }

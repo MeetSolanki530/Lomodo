@@ -50,7 +50,7 @@
     return () => dark.removeEventListener('change', apply);
   });
 
-  $effect(() => { if (app.settings) paint(app.settings.accent); });
+  $effect(() => { if (app.settings) paint(app.settings.accent, app.settings.tint, app.settings.iconAccent); });
 
   function shortcut(event: KeyboardEvent) {
     if (!event.ctrlKey || event.altKey || event.shiftKey) return;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tints } from '../lib/accent.ts';
   import type { Snippet } from 'svelte';
   import Choice from '../components/Choice.svelte';
   import Colours from '../components/Colours.svelte';
@@ -58,6 +59,9 @@
       <h1>{text.groups.look}</h1>
       {@render row(text.theme, '', '', theme)}
       {@render row(text.accent, '', '', colour)}
+      {@render row(text.tint, '', '', tint)}
+      {@render row(text.iconAccent, '', '', iconColour)}
+      {@render row(text.cliAccent, '', '', cliColour)}
     </section>
     <section id="updates">
       <h1>{news.name}</h1>
@@ -129,7 +133,10 @@
     <option value="refuse">{text.autoRefuse}</option>
   </select>
 {/snippet}
-{#snippet colour()}<Colours value={s!.accent} onpick={(accent) => app.change({ accent })} />{/snippet}
+{#snippet iconColour()}<Colours same label={text.iconAccent} value={s!.iconAccent} onpick={(iconAccent) => app.change({ iconAccent })} />{/snippet}
+{#snippet cliColour()}<Colours same label={text.cliAccent} value={s!.cliAccent} onpick={(cliAccent) => app.change({ cliAccent })} />{/snippet}
+{#snippet colour()}<Colours label={text.accent} value={s!.accent} onpick={(accent) => app.change({ accent })} />{/snippet}
+{#snippet tint()}<Choice label={text.tint} options={tints} names={text.tints} value={s!.tint} onpick={(tint) => app.change({ tint })} />{/snippet}
 {#snippet look()}<input id="look" type="checkbox" aria-describedby="look-help" checked={s!.updates} onchange={(e) => app.change({ updates: e.currentTarget.checked })} />{/snippet}
 {#snippet closing()}
   <select id="closing" aria-describedby="closing-help" value={s!.tray ? 'tray' : 'stop'} onchange={(e) => app.change({ tray: e.currentTarget.value === 'tray' })}>

@@ -6,6 +6,7 @@ mod job;
 mod ogg;
 mod path;
 mod sound;
+mod terminal;
 mod voice;
 
 use std::{env, error::Error, io, process::Command};
@@ -54,10 +55,13 @@ fn awake() -> Result<i32, Box<dyn Error>> {
 fn run(args: &[std::ffi::OsString]) -> Result<i32, Box<dyn Error>> {
     let program = env::current_exe()?;
     let folder = program.ancestors().nth(2).ok_or("The program folder is missing.")?;
-    let mut child = Command::new(folder.join("node.exe")).arg(folder.join("service.mjs")).args(args).spawn()?;
+    let utf8 = terminal::Utf8::begin();
+    let mut child = Command::new(folder.join("node.exe")).arg(folder.join("service.mjs")).args(args).env("APP_PTY", terminal::hidden()).spawn()?;
     job::end_with_us(&child)?;
     // Ctrl+C reaches the service too. It unloads the model first, and this program waits for that.
     // SAFETY: no handler is given, which means "ignore Ctrl+C". Set after the start, because a child inherits it.
     unsafe { SetConsoleCtrlHandler(None, TRUE) };
-    Ok(child.wait()?.code().unwrap_or(1))
+    let code = child.wait()?.code().unwrap_or(1);
+    drop(utf8);
+    Ok(code)
 }

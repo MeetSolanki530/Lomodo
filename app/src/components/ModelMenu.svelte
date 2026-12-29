@@ -11,7 +11,7 @@
   const status = $derived(app.status);
   const models = $derived(app.models.filter((m) => !chatting || m.chats || m.id === status?.modelId));
   const label = $derived(
-    status?.state === 'loading' ? text.loading(app.model?.name ?? '') : status?.state === 'failed' ? text.failed : (app.model?.name ?? text.choose),
+    app.loading ? text.loading(app.loading.name) : status?.state === 'failed' ? text.failed : (app.model?.name ?? text.choose),
   );
   // The chat has two of them: one in the message box, one in the bar at the bottom.
   const id = $derived(chatting ? 'chat-model-menu' : 'model-menu');
@@ -30,7 +30,7 @@
         {const on = $derived(model.id === status?.modelId)}
         {const choices = $derived(chatting ? app.effortsOf(model) : [])}
         {const warn = $derived(app.warnOf(model))}
-        {const locked = $derived(status?.state === 'loading' && !on)}
+        {const locked = $derived(app.loading !== null && !on)}
         <ThinkingChoice {choices} {locked} chosen={app.effortOf(model)} name={model.name} onpick={(choice) => { app.setEffort(model, choice); pick(model.id); }}>
           {#snippet row(attributes)}
             <button type="button" class="plain row" aria-current={on ? 'true' : undefined} aria-label={on ? model.name : `${text.load} ${model.name}${warn ? `, ${text.places[warn]}` : ''}`} disabled={locked} {...attributes} onclick={() => pick(model.id)}>

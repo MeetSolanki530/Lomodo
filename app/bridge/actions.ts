@@ -1,13 +1,17 @@
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { text as readText } from 'node:stream/consumers';
+import { buffer } from 'node:stream/consumers';
 import type { Calls, Download } from '../src/lib/backend/types.ts';
+import { accents, isOwn } from '../src/lib/accent.ts';
 import { Answer } from '../src/lib/answer.ts';
 import { readEvents } from '../src/lib/backend/sse.ts';
 import { gigabytes } from '../src/lib/format.ts';
 import { AgentBook } from './agents/book.ts';
-import { NOT_RUNNING, agentsText, exactModel, modelDetails, modelList, pageOf, pickAgent, pickFile, pickModel, statusText } from './command.ts';
+import { NOT_RUNNING, agentsText, exactModel, modelDetails, modelList, onCpu, pageOf, pickAgent, pickFile, pickModel, statusText } from './command.ts';
+import { Prose } from './prose.ts';
+import { bar, bold, field, grey, inked, main, red, seen, sign, typed, useColour, wordsFrom } from './ink.ts';
+import { pick } from './picker.ts';
 import { Library } from './models/library.ts';
 import { folders, homeFolder } from './service.ts';
 import { HEADER, takeKey } from './door.ts';
@@ -45,6 +49,8 @@ async function mustRun(): Promise<Remote> {
 export function desk() {
   const { data, models } = folders();
   const store = new Store(join(data, 'app.db'), { folder: models });
+  const { accent, cliAccent } = store.settings();
+  useColour(cliAccent || accent);
   return { store, library: new Library(() => store.settings().folder, () => {}, undefined, undefined, store) };
 }
 
@@ -57,10 +63,30 @@ export function agents() { console.log(agentsText(agentsHere(), desk().library.m
 export function show(wanted?: string) { console.log(modelDetails(pickModel(desk().library.models(), wanted, 'show'))); }
 export function key() { console.log(desk().store.settings().key); }
 
+/** The colour of the text in a terminal. The app and its icons have their own, in Settings. */
+export async function colour(wanted?: string) {
+  const { store } = desk();
+  const names = accents as readonly string[];
+  const { accent, cliAccent } = store.settings();
+  const now = cliAccent || accent;
+  const choice = wanted?.toLowerCase().replace(/^(?=[\da-f]{6}$)/, '#') ?? (typed() && seen() ? await pick(now) : null);
+  if (!choice) {
+    if (!wanted && !process.stdin.isTTY) console.log(`${[...names, ...(isOwn(now) ? [now] : [])].map((name) => `${inked() ? `${field(name)} ` : ''}${name === now ? bold(name) : name}`).join('\n')}\n\n${grey('Change it with, for example: lomodo colour blue, or: lomodo colour "#c2571a"')}`);
+    return;
+  }
+  if (choice !== 'app' && !names.includes(choice) && !isOwn(choice)) throw new Error(`There is no colour "${wanted}". Choose ${names.join(', ')}, a number such as "#c2571a", or app for the colour of the app.`);
+  const next = { cliAccent: choice === 'app' ? '' : choice };
+  const running = await findRunning();
+  if (running) await running.saveSettings({ ...await running.settings(), ...next });
+  else store.saveSettings({ ...store.settings(), ...next });
+  useColour(next.cliAccent || accent);
+  console.log(`The text in a terminal is now ${main(choice === 'app' ? 'like the app' : choice)}.`);
+}
+
 export async function status() {
+  const { store, library } = desk();
   const running = await mustRun();
   const { status, downloads } = await running.overview();
-  const { store, library } = desk();
   console.log(statusText(status, store.settings(), library.models(), downloads));
 }
 
@@ -71,7 +97,7 @@ export async function load(wanted?: string) {
   await running.load(model.id);
   const { status } = await running.overview();
   if (status.state !== 'running' || status.modelId !== model.id) throw new Error(status.error ?? 'Another model was chosen in the meantime.');
-  console.log(`${model.name} is ready.`);
+  console.log(`${main(model.name)} is ready.`);
 }
 
 export async function unload() {
@@ -110,11 +136,11 @@ export async function pull(wanted?: string) {
     if (!item) throw new Error('The download was cancelled.');
     if (item.state === 'failed') throw new Error(item.error);
     const percent = Math.floor((100 * item.done) / item.total);
-    const line = item.state === 'checking' ? 'Checking the file' : `${live ? percent : percent - (percent % 10)}% of ${gigabytes(item.total)} GB${live && item.speed ? `, ${(item.speed / 1e6).toFixed(1)} MB/s` : ''}`;
-    if (item.state !== 'done' && line !== said) { if (live) process.stdout.write(`\r${line.padEnd(40)}`); else console.log(line); said = line; }
+    const line = item.state === 'checking' ? 'Checking the file' : `${live ? `${bar(item.done / item.total)}  ` : ''}${live ? percent : percent - (percent % 10)}% of ${gigabytes(item.total)} GB${live && item.speed ? `, ${(item.speed / 1e6).toFixed(1)} MB/s` : ''}`;
+    if (item.state !== 'done' && line !== said) { if (live) process.stdout.write(`\r${line}\x1b[K`); else console.log(line); said = line; }
     if (item.state === 'done') {
       const name = library.models().find((m) => m.id === item.modelId)?.short ?? item.modelId;
-      if (live) process.stdout.write(`\r${' '.repeat(40)}\r`);
+      if (live) process.stdout.write('\r\x1b[K');
       return console.log(`${item.name} is on this PC as ${name}.`);
     }
     await new Promise((done) => setTimeout(done, 300));
@@ -127,7 +153,7 @@ type Ask = (words: string, signal: AbortSignal, question: (text: string) => Prom
 /** Asks once, or goes on line by line until /bye. */
 async function converse(name: string, question: string, ask: Ask) {
   const { stdin, stdout } = process;
-  const lines = stdin.isTTY ? createInterface({ input: stdin, output: stdout, prompt: '\n> ' }) : null;
+  const lines = typed() ? createInterface({ input: stdin, output: stdout, terminal: Boolean(stdin.isTTY && stdout.isTTY), prompt: `\n${main('>')} ` }) : null;
   const answer = (text: string) => (lines ? new Promise<string>((done) => lines.question(text, done)) : Promise.resolve(''));
   let reply: AbortController | null = null;
   const turn = async (words: string) => {
@@ -138,11 +164,11 @@ async function converse(name: string, question: string, ask: Ask) {
   lines?.on('SIGINT', () => { if (reply) reply.abort(); else lines.close(); });
   try {
     if (question || !lines) return await turn(question);
-    console.log(`${name} is ready. Ctrl+C stops an answer, /bye ends the chat.`);
+    console.log(`${sign()} ${bold(name)} is ready. ${grey('Ctrl+C stops an answer, /bye ends the chat.')}`.trimStart());
     lines.prompt();
     for await (const line of lines) {
       if (/^\/(bye|exit|quit)$/.test(line.trim())) break;
-      if (line.trim()) await turn(line.trim()).catch((error: Error) => console.error(error.message));
+      if (line.trim()) await turn(line.trim()).catch((error: Error) => console.error(red(error.message)));
       lines.prompt();
     }
   } finally { lines?.close(); }
@@ -157,14 +183,15 @@ export async function run([wanted, ...words]: string[], open: () => Promise<Open
   if (model && !model.chats) throw new Error(`${model.name} cannot chat. ${model.embeds ? 'It makes embeddings.' : model.transcribes ? 'It writes down speech.' : 'It answers typed questions.'} Use it in the app or through the API.`);
   const { stdin } = process;
   const name = agent ? `agent/${agent.name}` : model!.short;
-  const question = words.join(' ') || (stdin.isTTY ? '' : (await readText(stdin)).trim());
-  if (!question && !stdin.isTTY) throw new Error(`Type a question, for example: lomodo run ${name} "Why did my bread come out flat?"`);
+  const question = words.join(' ') || (typed() ? '' : wordsFrom(await buffer(stdin)).trim());
+  if (!question && !typed()) throw new Error(`Type a question, for example: lomodo run ${name} "Why did my bread come out flat?"`);
   const running = await findRunning();
   const at = running ?? await open();
   if (model && (!running || (await running.overview()).status.modelId !== model.id)) {
     console.error(`Loading ${model.name}`);
     await at.load(model.id);
   }
+  if (model && running) { const { status } = await running.overview(); if (seen() && onCpu(status)) console.error(grey('It runs on the processor, so answers are slower.')); }
   const { port, key } = store.settings();
   const send = async (path: string, body: object, signal?: AbortSignal) => {
     const response = await fetch(`http://127.0.0.1:${port}/v1${path}`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body) });
@@ -179,7 +206,6 @@ export async function run([wanted, ...words]: string[], open: () => Promise<Open
 }
 
 type Send = (path: string, body: object, signal?: AbortSignal) => Promise<Response>;
-const grey = (text: string) => (process.stdout.isTTY ? `\x1b[90m${text}\x1b[0m` : text);
 
 function withModel(model: string, send: Send): Ask {
   const { stdout } = process;
@@ -187,17 +213,21 @@ function withModel(model: string, send: Send): Ask {
   return async (content, signal) => {
     messages.push({ role: 'user', content });
     const answer = new Answer(true, () => 0);
+    const ink = new Prose();
     let [thought, said] = [0, 0];
     const tell = () => {
       // Thinking is for people. A program that reads the output only wants the answer.
-      if (stdout.isTTY && answer.thinking.length > thought) { stdout.write(grey(answer.thinking.slice(thought))); thought = answer.thinking.length; }
-      if (answer.text.length > said) { stdout.write(`${!said && thought ? '\n\n' : ''}${answer.text.slice(said)}`); said = answer.text.length; }
+      if (seen() && answer.thinking.length > thought) { stdout.write(grey(answer.thinking.slice(thought))); thought = answer.thinking.length; }
+      if (answer.text.length > said) { stdout.write(`${!said && thought ? '\n\n' : ''}${ink.add(answer.text.slice(said))}`); said = answer.text.length; }
     };
     try {
       const response = await send('/chat/completions', { model, messages, stream: true }, signal);
       const decoder = new TextDecoder();
       for await (const chunk of response.body!) { answer.add(decoder.decode(chunk, { stream: true })); tell(); }
+      stdout.write(ink.add('', true));
       if (answer.error) throw new Error(answer.error);
+      const speed = /"predicted_n":(\d+)(?:.*?)"predicted_per_second":([\d.]+)/.exec(answer.raw);
+      if (seen() && speed) stdout.write(grey(`\n${Number(speed[2]).toFixed(1)} tokens/s, ${speed[1]} tokens`));
     } catch (error) {
       if (!signal.aborted) { messages.pop(); throw error; }
     }
@@ -219,11 +249,11 @@ function withAgent(name: string, send: Send): Ask {
       else if (event.type === 'run.requires_approval') {
         console.error(`${step.agent} wants to use ${step.name} ${short(step.input)}`);
         const said = (await question('Allow it? y = yes, a = always in this run, n = no: ')).trim().toLowerCase();
-        if (!process.stdin.isTTY) console.error('Nobody can be asked here, so it is refused.');
+        if (!typed()) console.error('Nobody can be asked here, so it is refused.');
         await send(`/runs/${id}/approve`, { step_id: step.id, approve: /^(y|yes|a)$/.test(said), always: said === 'a' });
       } else if (event.type === 'step.completed' && step.type === 'handoff') console.error(grey(`${step.agent} hands over to ${step.name}`));
       else if (event.type === 'step.completed' && step.type === 'tool') console.error(grey(`${step.name} ${short(step.input)}${step.status === 'completed' ? '' : `: ${step.error?.message ?? step.status}`}`));
-      else if (event.type === 'run.completed') process.stdout.write(whole.output);
+      else if (event.type === 'run.completed') process.stdout.write(new Prose().add(whole.output, true));
       else if (event.type === 'run.failed') throw new Error(whole.error.message);
     }
   };

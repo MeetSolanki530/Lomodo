@@ -2,6 +2,7 @@
   import type { App } from '../lib/app.svelte.ts';
   import { memoryGb, thousands } from '../lib/format.ts';
   import { strings } from '../lib/strings.ts';
+  import Loading from './Loading.svelte';
   import ModelMenu from './ModelMenu.svelte';
 
   // What the whole PC is doing right now. Green is the GPU, amber the CPU side.
@@ -38,7 +39,7 @@
 </script>
 
 <footer>
-  <ModelMenu {app} />
+  <div class="model"><ModelMenu {app} />{#if app.loading}<Loading {app} slim />{/if}</div>
   <dl class="facts" aria-label={text.facts}>
     {#each facts as fact (fact.name)}<div><dt>{fact.name}</dt><dd data-content>{fact.value}</dd></div>{/each}
   </dl>
@@ -55,7 +56,8 @@
 
 <style>
   footer { user-select: none; flex: none; height: 32px; display: flex; align-items: center; gap: 16px; padding: 0 16px 0 6px; background: var(--ground); border-top: 1px solid var(--line); font-size: 13px; white-space: nowrap; }
-  footer > :global(.opener) { height: 28px; min-height: 0; min-width: 0; }
+  .model { position: relative; flex: none; align-self: stretch; display: flex; align-items: center; max-width: 40%; }
+  .model > :global(.opener) { height: 28px; min-height: 0; min-width: 0; }
   dl { flex: none; display: flex; align-items: center; gap: 28px; margin: 0 0 0 auto; }
   /* What does not fit goes to a second line, which nobody sees. */
   .facts { flex: 1; min-width: 0; flex-wrap: wrap; align-content: flex-start; gap: 0 28px; height: 30px; margin: 0 0 0 12px; overflow: hidden; }
