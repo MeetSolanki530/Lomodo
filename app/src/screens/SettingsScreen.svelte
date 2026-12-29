@@ -2,6 +2,7 @@
   import { tints } from '../lib/accent.ts';
   import type { Snippet } from 'svelte';
   import Choice from '../components/Choice.svelte';
+  import Progress from '../components/Progress.svelte';
   import Colours from '../components/Colours.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import { gigabytes, thousands } from '../lib/format.ts';
@@ -74,7 +75,7 @@
         <div class="control">
           {#if update.state === 'found'}<button class="primary" onclick={() => app.attempt(() => app.backend.getUpdate())}>{news.get}</button>
           {:else if update.state === 'downloading'}
-            <span class="muted amount">{strings.engine.amount(update.done!, update.total!)}</span><progress max={update.total} value={update.done} aria-label={about}></progress>
+            <span class="muted amount">{strings.engine.amount(update.done!, update.total!)}</span><div class="slot"><Progress value={update.done} max={update.total} label={about} /></div>
             <button onclick={() => app.attempt(() => app.backend.stopUpdate())}>{news.stop}</button>
           {:else if update.state === 'ready'}<button class="primary" onclick={() => app.attempt(() => app.backend.installUpdate())}>{news.install}</button>
           {:else if update.state === 'failed' && update.version}<button onclick={() => app.attempt(() => app.backend.getUpdate())}>{news.again}</button>
@@ -158,7 +159,7 @@
   .control select { width: 210px; }
   .about a { font-size: 13px; color: var(--action); }
   .amount { font-size: 13px; font-variant-numeric: tabular-nums; }
-  .control progress { width: 140px; }
+  .control .slot { width: 140px; }
   .wide .about { flex: 0 1 160px; }
   .wide .control { flex: 1; min-width: 0; }
   .wide input { flex: 1; min-width: 0; font-family: var(--mono); font-size: 13px; }

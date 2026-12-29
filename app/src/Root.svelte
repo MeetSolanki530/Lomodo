@@ -4,6 +4,8 @@
   import Icon from './components/Icon.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import StatusBar from './components/StatusBar.svelte';
+  import Progress from './components/Progress.svelte';
+  import UpdateBox from './components/UpdateBox.svelte';
   import Tip from './components/Tip.svelte';
   import { App } from './lib/app.svelte.ts';
   import { createBackend } from './lib/backend/index.ts';
@@ -100,7 +102,10 @@
   /** A new version that was not put aside yet. Settings shows it by itself, and a call is not disturbed. */
   const news = strings.settings.updates;
   let seen = $state(localStorage.getItem('update-seen') ?? '');
-  const fresh = $derived(app.screen !== 'settings' && !calling && ['found', 'ready'].includes(app.update.state) && app.update.version !== seen ? app.update.version! : '');
+  const fresh = $derived(app.screen !== 'settings' && !calling && app.update.state === 'found' && app.update.version !== seen ? app.update.version! : '');
+  /** On its way, or ready to install. */
+  const coming = $derived(app.screen !== 'settings' && !app.talking && (['downloading', 'verifying'].includes(app.update.state) || (app.update.state === 'ready' && `${app.update.version} ready` !== seen)));
+  const putAside = (what: string) => { seen = what; localStorage.setItem('update-seen', what); };
   async function showUpdate() {
     app.screen = 'settings';
     await tick();
@@ -126,11 +131,11 @@
     <div class={['notice', { error: state === 'failed' }]} role="status">
       <p>{state === 'failed' ? strings.engine.failed(error ?? '') : state === 'unpacking' ? strings.engine.unpacking : strings.engine.downloading}</p>
       {#if state === 'failed'}<button onclick={() => app.attempt(() => app.backend.setUpEngine())}>{strings.engine.again}</button>
-      {:else if state === 'downloading'}<span class="amount">{strings.engine.amount(done, total)}</span><progress max={total} value={done} aria-label={strings.engine.downloading}></progress>{/if}
+      {:else if state === 'downloading'}<span class="amount">{strings.engine.amount(done, total)}</span><div class="slot"><Progress value={done} max={total} label={strings.engine.downloading} /></div>{/if}
     </div>
   {:else if fresh}
     <div class="notice" role="status"><p>{news.notice(fresh)}</p>
-      <span><button onclick={showUpdate}>{news.show}</button><button class="plain icon" aria-label={strings.dismiss} onclick={() => { seen = fresh; localStorage.setItem('update-seen', fresh); }}><Icon name="close" /></button></span>
+      <span><button onclick={showUpdate}>{news.show}</button><button class="plain icon" aria-label={strings.dismiss} onclick={() => putAside(fresh)}><Icon name="close" /></button></span>
     </div>
   {:else if app.status?.onlyCpu && app.model && app.ready}
     <div class="notice" role="status"><p>{strings.onlyCpu(app.model.name)}</p><button onclick={() => app.load(app.model!.id)}>{strings.reload}</button></div>
@@ -153,6 +158,7 @@
  </div>
  {#if !calling}<StatusBar {app} />{/if}
  {#if app.talking && !calling}<CallPop {app} />{/if}
+ {#if coming}<UpdateBox {app} onhide={() => putAside(`${app.update.version} ready`)} />{/if}
  <Tip />
  <RightClick />
 </div>
@@ -165,6 +171,6 @@
   .amount { margin-left: auto; font-variant-numeric: tabular-nums; }
   .notice button { color: var(--text); }
   .notice span:has(button) { display: flex; align-items: center; gap: 4px; }
-  .notice progress { width: 160px; }
+  .notice .slot { width: 160px; }
   .notice { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 20px; min-height: 44px; background: var(--ground); border-bottom: 1px solid var(--line); }
 </style>

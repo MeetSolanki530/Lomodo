@@ -9,10 +9,10 @@ const SIZE: u32 = 64;
 const FINE: u32 = 4;
 const WHITE: [u8; 3] = [255, 255, 255];
 const AMBER: [u8; 3] = [0xf2, 0xae, 0x2e];
-/// Left, top, width and height on 32 by 32, as in app/public/icon.svg.
-const SHAPES: [(f32, f32, f32, f32, [u8; 3]); 5] =
-    [(5., 7., 9., 5., WHITE), (5., 13.5, 12., 5., WHITE), (5., 20., 6., 5., WHITE), (21., 13.5, 6., 5., AMBER), (18., 5., 2., 22., WHITE)];
-const CORNER: f32 = 6.;
+/// Left, top, width and height on 32 by 32, as in app/public/icon.svg. All have round corners.
+const SHAPES: [(f32, f32, f32, f32, [u8; 3]); 3] = [(7., 6., 5., 20., WHITE), (7., 21., 18., 5., WHITE), (15.5, 8.5, 9., 9., AMBER)];
+const CORNER: f32 = 8.;
+const SMALL_CORNER: f32 = 2.5;
 
 static COLOUR: Mutex<Option<[u8; 3]>> = Mutex::new(None);
 
@@ -42,13 +42,16 @@ fn read(text: &str) -> Option<[u8; 3]> {
     Some([r, g, b])
 }
 
-/// The colour at one place, or none outside the round corners.
+/// Whether a place is in a rectangle with round corners.
+fn inside(x: f32, y: f32, (left, top, width, height): (f32, f32, f32, f32), corner: f32) -> bool {
+    let past = |v: f32, from: f32, long: f32| (from + corner - v).max(v - (from + long - corner)).max(0.);
+    past(x, left, width).hypot(past(y, top, height)) <= corner
+}
+
+/// The colour at one place, or none outside the icon.
 fn at(x: f32, y: f32, ground: [u8; 3]) -> Option<[u8; 3]> {
-    let past = |v: f32| (CORNER - v).max(v - (32. - CORNER)).max(0.);
-    if past(x).hypot(past(y)) > CORNER {
-        return None;
-    }
-    Some(SHAPES.iter().find(|(l, t, w, h, _)| x >= *l && x < l + w && y >= *t && y < t + h).map_or(ground, |s| s.4))
+    inside(x, y, (0., 0., 32., 32.), CORNER)
+        .then(|| SHAPES.iter().find(|&&(l, t, w, h, _)| inside(x, y, (l, t, w, h), SMALL_CORNER)).map_or(ground, |s| s.4))
 }
 
 fn draw(ground: [u8; 3]) -> Vec<u8> {
@@ -84,10 +87,10 @@ mod tests {
         let icon = draw([1, 2, 3]);
         let pixel = |x: usize, y: usize| &icon[(y * SIZE as usize + x) * 4..][..4];
         assert_eq!(icon.len(), (SIZE * SIZE * 4) as usize);
-        // The corner is empty, then the ground, a white bar and the amber one.
+        // The corner is empty, then the ground, the white letter and the amber block.
         assert_eq!(pixel(0, 0)[3], 0);
         assert_eq!(pixel(4, 32), [1, 2, 3, 255]);
-        assert_eq!(pixel(20, 32), [255, 255, 255, 255]);
-        assert_eq!(pixel(48, 32), [0xf2, 0xae, 0x2e, 255]);
+        assert_eq!(pixel(19, 32), [255, 255, 255, 255]);
+        assert_eq!(pixel(40, 26), [0xf2, 0xae, 0x2e, 255]);
     }
 }

@@ -4,6 +4,7 @@
   import { strings } from '../lib/strings.ts';
   import Formatted from './Formatted.svelte';
   import Icon from './Icon.svelte';
+  import Mark from './Mark.svelte';
   import SoundPlayer from './SoundPlayer.svelte';
 
   interface Props { message: Message; live?: boolean; last?: boolean; canSpeak?: boolean; speaking?: boolean; onretry: () => void; onspeak: () => void; waiting?: string;
@@ -28,6 +29,25 @@
     ask(false);
   }
   const begin = (box: HTMLTextAreaElement) => { box.focus(); box.setSelectionRange(box.value.length, box.value.length); };
+
+  /** Thoughts pass by in a low panel, until a person opens it. */
+  const thinks = $derived(live && !message.text && !message.error);
+  /** Not the text itself, or each new word would start the clock again. */
+  const ticks = $derived(thinks && Boolean(message.thinking));
+  let whole = $state(false);
+  let began = 0;
+  let passed = $state(0);
+  $effect(() => {
+    if (!ticks) return;
+    began ||= Date.now();
+    const timer = setInterval(() => (passed = Math.floor((Date.now() - began) / 1000)), 1000);
+    return () => clearInterval(timer);
+  });
+  function unfold(event: Event) {
+    if (!thinks) return;
+    event.preventDefault();
+    whole = !whole;
+  }
 
   async function copy() {
     await navigator.clipboard.writeText(message.text);
@@ -58,11 +78,11 @@
 {:else}
   <div class="answer" data-content>
     {#if message.thinking}
-      <details open={live && !message.text}>
-        <summary><Icon name="right" />{message.thinkingMs === undefined ? text.thinking : text.thought(seconds(message.thinkingMs))}</summary>
+      <details open={thinks || whole} class={{ thinks, passes: thinks && !whole }}>
+        <summary onclick={unfold}>{#if thinks}<Mark size={20} does="thinks" />{:else}<Icon name="right" />{/if}<span>{message.thinkingMs === undefined ? text.thinking : text.thought(seconds(message.thinkingMs))}</span>{#if thinks && passed}<span class="time">{text.thinkingFor(passed)}</span>{/if}</summary>
         <div class="thought"><Formatted source={message.thinking} {live} /></div>
       </details>
-    {:else if live && !message.text}<p class="muted">{waiting ?? text.reading}</p>{/if}
+    {:else if live && !message.text}<p class="muted waits"><Mark size={20} does="thinks" />{waiting ?? text.reading}</p>{/if}
     <Formatted source={message.text} {live} />
     {#if message.error}<p class="error" role="alert">{message.error}</p>{/if}
     {#if message.shortened && !live}<p class="muted note">{text.shortened}</p>{/if}
@@ -97,7 +117,16 @@
   details { margin-bottom: 12px; color: var(--muted); }
   summary { display: flex; align-items: center; gap: 8px; width: fit-content; padding: 4px 0; list-style: none; cursor: pointer; }
   summary :global(svg) { transition: transform 120ms; }
-  details[open] summary :global(svg) { transform: rotate(90deg); }
+  details[open]:not(.thinks) summary :global(svg) { transform: rotate(90deg); }
+  .time { font-variant-numeric: tabular-nums; }
+  .waits { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+  /* It folds up smoothly once the answer begins. */
+  details { interpolate-size: allow-keywords; }
+  details::details-content { height: 0; overflow: clip; transition: height 260ms ease, content-visibility 260ms allow-discrete; }
+  details[open]::details-content { height: auto; }
+  /* The newest line is at the bottom, and older ones leave at the top. */
+  .passes .thought { display: flex; flex-direction: column; justify-content: flex-end; max-height: 118px; overflow: hidden; mask-image: linear-gradient(transparent, #000 34px); }
+  .passes .thought > :global(*) { flex: none; }
   .thought { --text: 15px; padding: 2px 0 4px 24px; }
   .after { display: flex; align-items: center; gap: 2px; min-height: 34px; margin: 10px 0 0 -8px; font-size: 13px; color: var(--muted); }
   .note { font-size: 13px; margin-top: 8px; }

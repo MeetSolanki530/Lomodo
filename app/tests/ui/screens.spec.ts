@@ -203,6 +203,26 @@ test('the name is a drawing, and only what was said can be selected', async ({ p
   for (const label of ['Lomodo', 'Settings', 'GPU memory', 'Chats']) expect(marked).not.toContain(label);
 });
 
+test('thoughts pass by in a low panel, which can be opened and folds up when the answer begins', async ({ page }) => {
+  await load(page);
+  await ask(page, 'slow thoughts');
+  const panel = page.locator('details .thought');
+  const height = async () => (await panel.boundingBox())?.height ?? 0;
+  await expect(page.locator('details')).toContainText('Thought 9:');
+  // Low, with the newest thought in sight, and a clock.
+  expect(await height()).toBeLessThan(125);
+  await expect(panel.locator('p').last()).toBeInViewport();
+  await expect(page.locator('summary')).toContainText(/Thinking\s*\d+ s/);
+  await page.screenshot({ path: 'shots/thinking-panel.png' });
+  await page.locator('summary').click();
+  await expect.poll(height).toBeGreaterThan(300);
+  await page.locator('summary').click();
+  await expect.poll(height).toBeLessThan(125);
+  await expect(page.getByText('Thought for')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('details')).not.toHaveAttribute('open');
+  await expect(page.getByRole('log')).toContainText('Test reply');
+});
+
 test('opening the thinking stays where it is, and the list of chats can be hidden', async ({ page }) => {
   await load(page);
   await page.setViewportSize({ width: 1180, height: 480 });
@@ -1345,7 +1365,15 @@ test.describe('with a newer version on GitHub', () => {
     await page.screenshot({ path: 'shots/update-notice.png' });
     await button(page, 'Show').click();
     await button(page, 'Download').click();
-    await expect(button(page, 'Install')).toBeVisible({ timeout: 15_000 });
+    // On its way, and later ready: a small box says so on every page.
+    await open(page, 'Models');
+    const box = page.getByRole('region', { name: 'Updates' });
+    await expect(box).toBeVisible();
+    await page.screenshot({ path: 'shots/update-box.png' });
+    await expect(box.getByRole('button', { name: 'Install' })).toBeVisible({ timeout: 15_000 });
+    await open(page, 'Settings');
+    await expect(box).toHaveCount(0);
+    await expect(button(page, 'Install')).toBeVisible();
     await expect(page.getByText('the app closes for about a minute')).toBeVisible();
     await page.screenshot({ path: 'shots/update-ready.png' });
     await open(page, 'Models');
@@ -1398,7 +1426,7 @@ for (const theme of ['Light', 'Dark']) for (const part of [0, 1]) test(`colours 
 test('the app, its icons and the terminal have colours of their own, which are kept', async ({ page }) => {
   await open(page, 'Settings');
   const root = page.locator('html');
-  const logo = () => page.locator('svg[aria-label=Lomodo] rect').evaluate((r) => getComputedStyle(r).fill);
+  const logo = () => page.locator('[aria-label=Lomodo] .mark svg > rect').evaluate((r) => getComputedStyle(r).fill);
   const group = (name: string) => page.getByRole('radiogroup', { name, exact: true });
   const green = await logo();
   // The logo follows the app until it gets a colour of its own.

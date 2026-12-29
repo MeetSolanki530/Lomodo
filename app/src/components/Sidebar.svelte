@@ -44,7 +44,7 @@
 <div class={['side', { open, narrow }]}>
   <nav class="panel" aria-label={strings.nav.label}>
     <div class="top">
-      {#if open}<Logo />{/if}
+      {#if open}<Logo loads={app.loading !== null} />{/if}
       <button class="plain icon" aria-label={open ? text.hide : text.show} title={open ? text.hide : text.show} aria-expanded={open} onclick={toggle}><Icon name="side" /></button>
     </div>
     {#each groups as screens}<div class="group">{#each screens as screen (screen)}{@render page(screen)}{/each}</div>{/each}

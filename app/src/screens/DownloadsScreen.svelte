@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from '../components/Icon.svelte';
   import ModelDetails from '../components/ModelDetails.svelte';
+  import Progress from '../components/Progress.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import type { Download, Model } from '../lib/backend/types.ts';
   import { gigabytes, size, timeLeft } from '../lib/format.ts';
@@ -63,7 +64,7 @@
               <span class="amount">{text.amount(gigabytes(item.done), gigabytes(item.total))}</span>
               {#if item.state === 'failed'}<button onclick={() => app.download(item.repo, item.file, item.withHelper)}>{text.again}</button>{/if}
               <button class="plain" onclick={() => app.attempt(() => app.backend.cancelDownload(item.id))}>{item.state === 'failed' ? text.clear : text.cancel}</button>
-              {#if item.state !== 'failed'}<progress value={item.done} max={item.total} aria-label={item.name}></progress>{/if}
+              {#if item.state !== 'failed'}<Progress value={item.done} max={item.total} label={item.name} moves={item.speed > 0} high={4} />{/if}
               <p class={item.state === 'failed' ? 'error' : 'muted'}>{progress(item)}{item.error ? `. ${item.error}` : ''}</p>
             </li>
           {/each}
@@ -113,7 +114,6 @@
   .running li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 12px 12px 12px 20px; border-bottom: 1px solid var(--line); }
   h3 { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .amount { font-variant-numeric: tabular-nums; }
-  progress { width: 100%; height: 4px; }
   .running p { width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
 
   table { width: 100%; border-collapse: collapse; }

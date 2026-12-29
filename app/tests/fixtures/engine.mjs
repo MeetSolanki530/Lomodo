@@ -182,6 +182,8 @@ createServer(async (request, response) => {
   const say = (delta, more = {}) => response.write(`data: ${JSON.stringify({ choices: [{ delta }], ...more })}\n\n`);
   // The name of a chat. Most tests look for the first words, so only this one gets a better name.
   if (asked.includes('Name the topic of this conversation')) { if (JSON.stringify(messages).includes('sailing')) say({ content: '**Title:** "Sailing to Skye"' }); return response.end('data: [DONE]\n\n'); }
+  // Thoughts that take their time, for the panel in which they pass by.
+  if (how.enable_thinking && asked.includes('slow thoughts')) for (let i = 1; i <= 24; i++) { say({ reasoning_content: `Thought ${i}: the train leaves at ${i} past nine, so the way to the station has to be shorter than that.\n\n` }); await wait(250); }
   if (how.enable_thinking) say({ reasoning_content: `Checking the **question**.${asked.includes('much thinking') ? Array.from({ length: 40 }, (_, i) => `\n\nstep ${i + 1}`).join('') : ''}` });
   for (let i = 0; asked.includes('long') && i < 500 && !response.destroyed; i++) { say({ content: 'word ' }, { timings: { predicted_n: i + 1, predicted_per_second: 41.5 } }); await wait(20); }
   if (asked.includes('formula')) for (const part of ['So \\( \\fr', 'ac{2}{3} \\times 12 = 8 \\) holds.\n\n\\[\nx', '^2 = 4\n\\]\n\nIt costs $5.\n\n']) { say({ content: part }); await wait(20); }
