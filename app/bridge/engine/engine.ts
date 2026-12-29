@@ -256,6 +256,9 @@ export class Engine {
     if (!model.chats && !model.transcribes) { /* It writes no answers. */ }
     else if (model.audioOut && !model.thinking) args.push('--reasoning', 'off');
     else if (settings.thinkTokens) args.push('--reasoning-budget', String(settings.thinkTokens));
+    // Guesses the next words from what is in the chat already, and the model only checks them. The answers stay the same.
+    // Measured with Gemma 4 E2B and LFM3 Omni 2B: 1 to 3% slower for new text, 22% faster for a corrected one, up to 80% for changed code.
+    if (model.chats) args.push('--spec-type', 'ngram-simple');
     return this.#run({ command: this.#command }, args, inner, onCpu || !this.status.memoryTotal ? false : 'crash', onCpu);
   }
 

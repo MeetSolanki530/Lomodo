@@ -3,6 +3,18 @@ export interface Release { version: string; date: string; changes: string[] }
 /** Newest first. The first entry is the version of the app; a test compares it with package.json. */
 export const releases: Release[] = [
   {
+    version: '1.7.0', date: '2026-12-29',
+    changes: [
+      'Dictation: hold Ctrl and Win in any program, speak, and let go to write it there. Press them once, and it is written while you speak.',
+      'A model that is loading shows its name, a bar, the time and a button to stop, from the first click on. Thoughts pass by in a small panel that can be opened.',
+      'Change a question and ask it again, here or in a new chat, or go on from any earlier answer in a new chat.',
+      'During a call you can choose how fast the model speaks, and its voice.',
+      'A new logo, more colours and a picker for any other one, with colours of their own for the taskbar icon and the terminal.',
+      'In a terminal, answers come with colours, tables and code, and "lomodo talk" calls a model with your microphone.',
+      'Changed code and corrected texts come faster. The progress of an update shows on every page, and Lomodo can start with Windows.',
+    ],
+  },
+  {
     version: '1.6.1', date: '2026-12-29', changes: [
       'Settings has six colours for the app: green, teal, blue, purple, pink and grey, each for light and dark.',
       'Only the window of the app can open its page now, not a browser. Other programs use the API with your key, as before.',
