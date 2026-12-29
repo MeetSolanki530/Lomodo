@@ -45,8 +45,8 @@ export class Engine {
   #closed = false;
   /** A model that stays although nobody uses it. */
   keeps: (id: string) => boolean = () => false;
-  /** Why no model may come or go now. Empty when it may. */
-  held: () => string = () => '';
+  /** Why the model in use may not leave for this one now. Empty when it may. */
+  held: (id?: string) => string = () => '';
   /** Replaced in tests. */
   freeMemory = freemem;
   #cpu = cpuTimes();
@@ -148,7 +148,7 @@ export class Engine {
   }
 
   async load(model: LocalModel) {
-    const held = this.gateway.target?.id !== model.id && this.held();
+    const held = this.gateway.target?.id !== model.id && this.held(model.id);
     if (held) throw new Error(held);
     const coming = { id: model.id, done: this.#load(model) };
     this.#coming = coming;

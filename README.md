@@ -31,13 +31,15 @@ New versions: Lomodo looks for them on GitHub when it opens and once a day. It d
 
 Paste a picture, attach a recording or talk into the microphone, if the model can use them. You see the model's thinking, its speed, and how much of your GPU and memory is in use. Formulas, tables and code are formatted.
 
+You can change a question and ask it again, or go on from any earlier answer in a new chat.
+
 Thinking is set in the menu of the model: on or off, or low, medium and high for models with levels.
 
 ![Reading a receipt from a photo with a local vision model](docs/picture.png)
 
 ### Talk to a model
 
-Call a model on the **Talk** page and speak with it. It answers about a second after your last word, and you can interrupt it by speaking. The call fills the window, with captions, a box to type names or numbers, and the response time. On another page, or over other programs, it goes on in a small window. Every call is kept with its sound, and you can go on in writing.
+Call a model on the **Talk** page and speak with it. It answers about a second after your last word, and you can interrupt it by speaking. The call fills the window, with captions, a box to type names or numbers, and the response time. In the settings of the call you choose the voice and how fast it speaks. On another page, or over other programs, the call goes on in a small window. Every call is kept with its sound, and you can go on in writing.
 
 LFM3 Omni answers with its own voice, in 18 languages such as English, Spanish and Arabic. For models that only hear, such as Gemma 4, Windows reads the answers aloud. These can also think before they answer.
 
@@ -56,6 +58,14 @@ Press **Run agent** and watch what it does. **Logs** shows what the model was as
 - Tools that write, run or send something ask you first. You can turn that off for each tool.
 
 Small models make mistakes, such as a wrong number in a file. Look at the steps before you rely on a result.
+
+### Write in any program by speaking
+
+Switch on **Dictation** in **Settings**. Then hold **Ctrl** and **Win** in any program, speak, and let go: your words are typed where the cursor is. If you press the two keys only once, Lomodo writes while you speak, until you press them again or click **End**.
+
+A small bar shows that it is listening. Whisper does the writing on your PC, and stays in the memory while dictation is on. You can choose another speech model, the language and other keys.
+
+![The bar while you dictate, pause, and while Whisper loads](docs/dictation.png)
 
 ### Find GGUF models on Hugging Face
 
@@ -393,12 +403,16 @@ The setup adds the `lomodo` command.
 | `lomodo list`, `lomodo show gemma-4` | The models on your PC, and the details of one |
 | `lomodo run gemma-4` | Chat in the terminal |
 | `lomodo run gemma-4 "Why do onions make me cry?"` | Get one answer |
+| `lomodo talk lfm3-omni` | Call a model with your microphone |
 | `lomodo agents` | Your agents |
 | `lomodo run agent/boat-keeper` | Chat with an agent. It shows the tools it uses, and asks before some of them |
 | `lomodo serve` | Run the API without a window |
 | `lomodo load gemma-4`, `lomodo unload` | Load a model, or free the memory |
 | `lomodo status` | What is loaded, and the memory in use |
 | `lomodo rm gemma-4` | Delete a model |
+| `lomodo colour` | Choose the colour of the text |
+
+Answers are shown with colours, tables and highlighted code. If a program reads the output, it gets plain text.
 
 ## Questions
 
@@ -416,7 +430,11 @@ The setup adds the `lomodo` command.
 
 **Can I open Lomodo in a browser?** No. Its chats and settings only open in its own window. Browsers and other programs on your PC can use the API, and need your key.
 
-**Does it keep running when I close the window?** Only if you want. In **Settings**, set **Closing the window** to **Keeps the API running**. Lomodo then stays next to the clock.
+**Does it keep running when I close the window?** Only if you want. In **Settings**, set **Closing the window** to **Keeps the API running**. Lomodo then stays next to the clock. While dictation is on, it always does.
+
+**Can it start with Windows?** Yes, with **Start with Windows** in **Settings**. Then only the icon next to the clock opens.
+
+**Does dictation work everywhere?** It types into normal programs and web pages. Windows does not let it type into programs that run as administrator. It needs the app itself: with only `lomodo serve` running, the keys do nothing.
 
 ## Build it yourself
 

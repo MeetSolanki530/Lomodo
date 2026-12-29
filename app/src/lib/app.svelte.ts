@@ -578,6 +578,9 @@ export class App {
     if (!this.settings) return;
     const before = $state.snapshot(this.settings);
     this.settings = { ...before, ...update };
+    // "lomodo colour" changes this one in a terminal, and the page would put the old one back.
+    const { cliAccent } = update.cliAccent === undefined ? await this.backend.settings().catch(() => before) : update;
+    this.settings.cliAccent = cliAccent!;
     const saved = await this.attempt(() => this.backend.saveSettings($state.snapshot(this.settings!)));
     if (!saved) this.settings = before;
   }

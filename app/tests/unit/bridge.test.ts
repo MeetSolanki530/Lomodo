@@ -292,6 +292,27 @@ const loaded = async (engine: Engine) => (await (await engine.tryApi({ method: '
 
 describe('Engine', () => {
 
+  it('keeps a model that is needed for dictation, and lets no other one in while somebody speaks', async () => {
+    const { engine, model, change } = setup(18438);
+    await engine.start();
+    await engine.load(model('good'));
+    let speaking = true;
+    engine.keeps = (id) => id === 'good';
+    engine.held = (id = '') => (speaking && !engine.keeps(id) ? 'You are dictating now.' : '');
+    await expect(engine.load(model('spare'))).rejects.toThrow('You are dictating now.');
+    await engine.load(model('good'));
+    expect(engine.status).toMatchObject({ state: 'running', modelId: 'good' });
+    // Nobody used it for long, but it stays.
+    change({ idleMinutes: 1 });
+    engine.gateway.turns.last = Date.now() - 120_000;
+    await engine.guard();
+    expect(engine.status.modelId).toBe('good');
+    speaking = false;
+    engine.keeps = () => false;
+    engine.gateway.turns.last = Date.now() - 120_000;
+    await engine.guard();
+    expect(engine.status).toMatchObject({ modelId: null, resting: 'good' });
+  });
   it('loads, reports stale settings, and unloads', async () => {
     const { engine, model, change } = setup(18431);
     await engine.start();

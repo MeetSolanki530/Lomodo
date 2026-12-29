@@ -30,6 +30,9 @@ export function writerFor(models: LocalModel[], wanted: string): LocalModel | un
   return able.find((m) => m.id === wanted) ?? ['base', 'small', 'tiny'].map((size) => able.find((m) => m.whisper && m.short.startsWith(`whisper-${size}`))).find(Boolean) ?? able[0];
 }
 
+/** There is no model that writes down speech. */
+class Missing extends Error {}
+
 /** Somebody holds two keys and speaks, and the words go to the program in front (core/cli/src/dictate.rs). After a short press they are written while one speaks. */
 export class Dictation {
   #child: ChildProcess | null = null;
@@ -37,6 +40,8 @@ export class Dictation {
   #coming: Promise<LocalModel> | null = null;
   #closed = false;
   #told = '';
+  /** The speech model that was wanted at the last look at the settings. */
+  #chosen = '';
   /** What is being said now. */
   #follow: Follow | null = null;
   /** The keys are up and it goes on, so words can be typed at once. */
@@ -56,23 +61,28 @@ export class Dictation {
   tell() {
     if (!this.#child) return;
     const writer = this.#writer();
-    const line = writer && this.desk.loaded() === writer.id ? 'ready' : `loading ${writer ? text.loading(writer.name) : text.noModel}`;
+    const line = writer && this.desk.loaded() === writer.id ? 'ready' : `loading ${writer ? `${text.loading}\t${writer.name}` : ''}`;
     if (line !== this.#told) this.#say(line);
     this.#told = line;
   }
 
   /** After each change of the settings. Nothing runs while it is switched off. */
   follow() {
+    // The app may close while it is still starting. Then there are no settings any more.
+    if (this.#closed) return;
     const { dictation, dictationKeys, accent, iconAccent } = this.desk.settings();
-    if (!dictation || this.#closed) return this.#off();
+    if (!dictation) return this.#off();
+    const fresh = !this.#child;
     this.#child ??= this.#start();
     this.#say(`keys ${dictationKeys}`);
     this.#say(`colour ${brandOf(accent)} ${brandOf(iconAccent || accent)}`);
-    this.#say(`buttons ${text.pause}\t${text.goOn}\t${text.end}`);
+    this.#say(`buttons ${text.pause}\t${text.goOn}\t${text.end}\t${text.cancel}\t${text.close}`);
     this.#say(`note ${text.letGo}`);
     this.tell();
-    // Before the first word, so that nobody waits for it.
-    if (this.#writer()) this.#ready().catch(() => {});
+    // Before the first word, so that nobody waits for it. Not after each other setting, or it would push out a chat model.
+    const chosen = this.#writer()?.id ?? '';
+    if (chosen && (fresh || chosen !== this.#chosen)) this.#ready().catch(() => {});
+    this.#chosen = chosen;
   }
   close() { this.#closed = true; this.#stop(); }
 
@@ -83,7 +93,8 @@ export class Dictation {
     const model = this.#writer();
     const before = this.#before;
     this.#before = null;
-    if (model && !this.#closed) void this.desk.leave(model.id, before).catch(() => {});
+    // It may still be on its way into the memory.
+    if (model && !this.#closed) void Promise.resolve(this.#coming).catch(() => {}).then(() => (this.#child || this.#closed ? undefined : this.desk.leave(model.id, before))).catch(() => {});
   }
 
   #stop() { const child = this.#child; [this.#child, this.#follow, this.#told] = [null, null, '']; child?.kill(); }
@@ -133,28 +144,37 @@ export class Dictation {
 
   #hear(line: string) {
     if (line === 'begin') this.#begin();
-    else if (line === 'wanted') this.#ready().catch((error: Error) => { this.#say(`loading ${error.message}`); this.#told = ''; });
+    else if (line === 'wanted') this.#ready().catch((error) => this.#fail(error));
     else if (line === 'free') { this.#free = true; if (this.#kept) this.#say(`type ${this.#kept}`); this.#kept = ''; }
     else if (line === 'cancel') this.#follow = null;
-    else if (line === 'silent') this.#show(text.nothing, text.checkMicrophone);
+    else if (line === 'silent') { this.#follow = null; this.#show(text.nothing, text.checkMicrophone); }
     else if (line === 'refused') this.#show(text.refused, text.refusedWhy);
-    else if (line.startsWith('microphone')) this.#show(text.noMicrophone, text.checkMicrophone);
+    else if (line.startsWith('microphone')) { this.#follow = null; this.#show(text.noMicrophone, text.checkMicrophone); }
   }
 
   /** The model for this in the memory, and no other. */
-  #ready(): Promise<LocalModel> {
+  async #ready(): Promise<LocalModel> {
+    const model = await this.#bring();
+    // Another one was chosen while it was loading.
+    return this.#child && this.#writer() && this.#writer()!.id !== model.id ? this.#ready() : model;
+  }
+  #bring(): Promise<LocalModel> {
     return (this.#coming ??= (async () => {
       const model = this.#writer();
-      if (!model) throw new Error(text.noModel);
+      if (!model) throw new Missing(text.getModel);
       // An answer is finished first.
-      for (let left = 300; this.desk.busy() && left; left--) await new Promise((done) => setTimeout(done, 200));
+      for (let left = 300; this.desk.busy() && this.desk.loaded() !== model.id && left; left--) await new Promise((done) => setTimeout(done, 200));
+      if (this.desk.busy() && this.desk.loaded() !== model.id) throw new Error(text.busy);
       const now = this.desk.current();
-      if (now && now !== model.id) this.#before = now;
+      // A speech model that was chosen before is not what the person chats with.
+      if (now && now !== model.id && !this.desk.models().find((m) => m.id === now)?.transcribes) this.#before = now;
       if (this.desk.loaded() !== model.id) await this.desk.load(model.id);
       this.tell();
       return model;
     })().finally(() => { this.#coming = null; }));
   }
+
+  #fail(error: unknown) { this.#show(error instanceof Missing ? text.noModel : text.failed, error instanceof Error ? error.message : String(error)); }
 
   #begin() {
     [this.#free, this.#kept] = [false, ''];
@@ -184,7 +204,7 @@ export class Dictation {
       else if (!this.#free) this.#say(`type ${all}`);
       else this.#say('hide');
     } catch (error) {
-      this.#show(text.failed, error instanceof Error ? error.message : String(error));
+      this.#fail(error);
     } finally {
       if (this.#follow === follow) this.#follow = null;
     }

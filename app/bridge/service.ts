@@ -139,7 +139,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
   });
   const dictate = dictation;
   engine.keeps = (id) => dictate.keeps(id);
-  engine.held = () => (dictate.speaking ? strings.dictation.inUse : '');
+  engine.held = (id = '') => (dictate.speaking && !dictate.keeps(id) ? strings.dictation.inUse : '');
   gateway.agents = new AgentApi(agents, store, gateway.say);
   agents.runner.on((event) => { if (listeners.size) { const line = `data: ${JSON.stringify({ type: 'agent', event })}\n\n`; listeners.forEach((listener) => listener.write(line)); } });
 

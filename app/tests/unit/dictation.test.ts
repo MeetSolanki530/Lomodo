@@ -103,7 +103,7 @@ describe('dictation', () => {
   it('loads the model while one speaks, and types the words', async () => {
     start('begin', 'sound');
     await vi.waitFor(() => expect(log()).toContain('type Hello there.'), { timeout: 5000 });
-    expect(log().slice(0, 4)).toEqual(['keys f8', 'colour #164e35 #164e35', 'buttons Pause\tGo on\tEnd', 'note Let go to write']);
+    expect(log().slice(0, 4)).toEqual(['keys f8', 'colour #164e35 #164e35', 'buttons Pause\tGo on\tEnd\tCancel\tClose', 'note Let go to write']);
     expect(log()).toContain('show Writing it down');
     // 44 bytes in front of the 16000 of the sound.
     expect(did.filter((d) => d !== 'load whisper-base')).toEqual(['write 16044 en']);
@@ -128,16 +128,16 @@ describe('dictation', () => {
     start();
     await vi.waitFor(() => expect(log().at(-1)).toBe('ready'), { timeout: 5000 });
     expect(did).toEqual(['load whisper-base']);
-    expect(log()).toContain('loading whisper-base is loading');
+    expect(log()).toContain('loading Loading\twhisper-base');
     expect([dictation.keeps('whisper-base'), dictation.keeps('gemma'), dictation.speaking]).toEqual([true, false, false]);
     // Another model was loaded meanwhile. The keys bring this one back.
     now = 'gemma';
     dictation.tell();
-    await vi.waitFor(() => expect(log().at(-1)).toBe('loading whisper-base is loading'));
+    await vi.waitFor(() => expect(log().at(-1)).toBe('loading Loading\twhisper-base'));
     settings.dictation = false;
     now = 'whisper-base';
     dictation.follow();
-    expect(did.at(-1)).toBe('leave whisper-base for gemma');
+    await vi.waitFor(() => expect(did.at(-1)).toBe('leave whisper-base for gemma'));
     expect(dictation.keeps('whisper-base')).toBe(false);
   });
   it('brings the model back when the keys are pressed, and holds it while somebody speaks', async () => {
@@ -151,11 +151,55 @@ describe('dictation', () => {
     desk.transcribe = async () => '[BLANK_AUDIO]';
     start('silent', 'refused', 'begin', 'sound');
     await vi.waitFor(() => expect(log().at(-1)).toMatch(/^show Nothing was heard\tSpeak/), { timeout: 5000 });
-    expect(log()).toEqual(expect.arrayContaining(['show Nothing was heard\tCheck the microphone', 'show Windows did not allow typing there\tThe program runs as administrator']));
+    expect(log()).toEqual(expect.arrayContaining(['show Nothing was heard\tCheck the microphone', 'show Typing is blocked here\tThe program runs as administrator']));
     dictation.close();
     desk.models = () => [];
     start('begin', 'sound');
-    await vi.waitFor(() => expect(log().at(-1)).toBe('show That did not work.\tDownload a Whisper model first.'), { timeout: 5000 });
+    await vi.waitFor(() => expect(log().at(-1)).toBe('show No speech model\tDownload Whisper in Lomodo'), { timeout: 5000 });
+  });
+  it('lets other models in again after a microphone that did not work', async () => {
+    for (const trouble of ['microphone There is none.', 'silent']) {
+      start('begin', trouble);
+      await vi.waitFor(() => expect(log().at(-1)).toMatch(/^show /), { timeout: 5000 });
+      expect(dictation.speaking).toBe(false);
+      dictation.close();
+      rmSync(join(folder, 'log'), { force: true });
+    }
+  });
+  it('does not push out a chat model because of another setting', async () => {
+    start();
+    await vi.waitFor(() => expect(did).toEqual(['load whisper-base']));
+    now = 'gemma';
+    settings.accent = 'blue';
+    dictation.follow();
+    await new Promise((done) => setTimeout(done, 50));
+    expect(did).toHaveLength(1);
+    // Another speech model is loaded at once.
+    settings.dictationModel = 'whisper-tiny';
+    dictation.follow();
+    await vi.waitFor(() => expect(did.at(-1)).toBe('load whisper-tiny'));
+    settings.dictationModel = 'whisper-base';
+    dictation.follow();
+    await vi.waitFor(() => expect(did.at(-1)).toBe('load whisper-base'));
+    // The chat model comes back, not the other speech model.
+    settings.dictation = false;
+    dictation.follow();
+    await vi.waitFor(() => expect(did.at(-1)).toBe('leave whisper-base for gemma'));
+  });
+  it('waits for a model that is still loading before it lets it go', async () => {
+    let done!: () => void;
+    desk.load = async (id) => { await new Promise<void>((ok) => { done = ok; }); did.push(`load ${id}`); now = id; };
+    start();
+    settings.dictation = false;
+    dictation.follow();
+    expect(did).toEqual([]);
+    await vi.waitFor(() => done());
+    await vi.waitFor(() => expect(did).toEqual(['load whisper-base', 'leave whisper-base for gemma']));
+  });
+  it('asks nothing any more after the app was closed', () => {
+    dictation = new Dictation({ ...desk, settings: () => { throw new Error('database is not open'); } }, () => [process.execPath, '--version']);
+    dictation.close();
+    expect(() => dictation.follow()).not.toThrow();
   });
   it('runs nothing while it is switched off', async () => {
     settings.dictation = false;

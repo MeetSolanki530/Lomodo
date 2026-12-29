@@ -123,8 +123,8 @@ export const strings = {
   },
   /** Writing in any program by speaking. The first part is shown over other programs. */
   dictation: {
-    letGo: 'Let go to write', pause: 'Pause', goOn: 'Go on', end: 'End', writing: 'Writing it down', nothing: 'Nothing was heard', checkMicrophone: 'Check the microphone', speakUp: 'Speak a little louder', noMicrophone: 'The microphone did not start',
-    refused: 'Windows did not allow typing there', refusedWhy: 'The program runs as administrator', failed: 'That did not work.', noModel: 'Download a Whisper model first.', loading: (name: string) => `${name} is loading`, inUse: 'You are dictating now. End it first, then load or unload a model.',
+    letGo: 'Let go to write', pause: 'Pause', goOn: 'Go on', end: 'End', cancel: 'Cancel', close: 'Close', writing: 'Writing it down', nothing: 'Nothing was heard', checkMicrophone: 'Check the microphone', speakUp: 'Speak a little louder', noMicrophone: 'No microphone',
+    refused: 'Typing is blocked here', refusedWhy: 'The program runs as administrator', failed: 'That did not work', noModel: 'No speech model', getModel: 'Download Whisper in Lomodo', busy: 'The model still answers', loading: 'Loading', inUse: 'You are dictating now. End it first, then load or unload a model.',
     name: 'Dictation', on: 'Write in any program by speaking', onHelp: 'Hold the keys, speak and let go. Or press them once, and the words are written while you speak, until you press them again or click End. Lomodo stays next to the clock for it.',
     keys: 'Keys for speaking', keysOf: { 'ctrl+win': 'Ctrl + Win', 'right-ctrl': 'Right Ctrl', f8: 'F8', f9: 'F9' },
     model: 'Speech model', modelHelp: 'It stays in the memory while dictation is on. If you load another model meanwhile, it comes back when you press the keys.', find: 'Find a speech model', language: 'Spoken language', anyLanguage: 'Found out by the model',

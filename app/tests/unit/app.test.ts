@@ -150,6 +150,13 @@ describe('App', () => {
     await app.retry();
     expect(app.chat!.messages.map((m) => m.text)).toEqual(['hi', 'full']);
   });
+  it('keeps the colour that was chosen in a terminal meanwhile', async () => {
+    await backend.saveSettings({ ...await backend.settings(), cliAccent: 'blue' });
+    await app.change({ sidebar: false });
+    expect(await backend.settings()).toMatchObject({ sidebar: false, cliAccent: 'blue' });
+    await app.change({ cliAccent: 'pink' });
+    expect(await backend.settings()).toMatchObject({ cliAccent: 'pink' });
+  });
   it('asks a question again in other words, here or in a new chat', async () => {
     await app.send('First?');
     await app.send('Second?');

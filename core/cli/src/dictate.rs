@@ -3,8 +3,8 @@
 //!
 //! Held, the keys record until they go up. After a short press it goes on by itself until the next one, and the words are typed meanwhile.
 //!
-//! Lines from the service: "keys ctrl+win", "colour <of the bar> <of the sign>", "note <while the keys are held>", "buttons <pause>\t<go on>\t<end>",
-//! "show <text>\t<more>", "hide", "type <text>", and "ready", or "loading <text>" while the model is not in the memory.
+//! Lines from the service: "keys ctrl+win", "colour <of the bar> <of the sign>", "note <while the keys are held>", "buttons <pause>\t<go on>\t<end>\t<cancel>\t<close>",
+//! "show <text>\t<more>", "hide", "type <text>", and "ready", or "loading <text>\t<name>" while the model is not in the memory.
 //! Lines to it: "wanted" (the keys are held, but the model is not ready), "begin", "free" (it goes on by itself), "cancel", "refused", "silent", "microphone <reason>", and "part <bytes>" or, for
 //! the last one, "sound <bytes>", followed by the new samples: 16 kHz, 16 bits.
 
@@ -25,7 +25,11 @@ use std::{
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::{Dwm::*, Gdi::*},
-    System::LibraryLoader::GetModuleHandleW,
+    Security::TOKEN_QUERY,
+    System::{
+        LibraryLoader::GetModuleHandleW,
+        Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION},
+    },
     UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
@@ -36,6 +40,8 @@ const HOLD: Duration = Duration::from_millis(180);
 const PRESS: Duration = Duration::from_millis(400);
 /// How often the service gets what is new.
 const PART: usize = RATE as usize / 2;
+/// After this, nobody waits for an answer of the service any more.
+const LONGEST_WRITING: Duration = Duration::from_secs(60);
 const SHORTEST: usize = RATE as usize * 3 / 10;
 const LONGEST: Duration = Duration::from_secs(300);
 /// A key that no keyboard has. After it, Windows does not open the Start menu when the Win key goes up.
@@ -48,6 +54,8 @@ type Rgb = [u8; 3];
 const WHITE: Rgb = [255, 255, 255];
 const QUIET: Rgb = [178, 184, 180];
 const AMBER: Rgb = [0xf2, 0xae, 0x2e];
+/// For what went wrong, as in the dark theme of the app.
+const RED: Rgb = [0xf5, 0xa1, 0x93];
 
 /// 'part' of the second colour in the first one.
 fn mix(one: Rgb, two: Rgb, part: f32) -> Rgb {
@@ -84,7 +92,9 @@ struct View {
     /// How loud the last moments were, while it listens.
     levels: Option<[u8; BARS]>,
     paused: bool,
-    /// Something is loaded or written down: where the moving part is.
+    /// The text says what went wrong.
+    wrong: bool,
+    /// Something is loaded or written down: how often the moving part has moved.
     busy: Option<usize>,
     /// To click on. They never take the cursor out of the program in which one writes.
     buttons: Vec<String>,
@@ -120,6 +130,32 @@ impl Keys {
             matches!(key, VK_CONTROL | VK_LCONTROL | VK_RCONTROL | VK_LWIN | VK_RWIN | NO_KEY) || self == Self::One(key)
         };
         (0x08..=0xFE).filter(|&key| !own(key)).any(down)
+    }
+}
+
+/// One press of the keys, from going down to going up.
+#[derive(Default)]
+struct Press {
+    since: Option<Instant>,
+    /// Another key came along, so it was meant for Windows or for the program in front. Until all keys are up.
+    spoiled: bool,
+}
+impl Press {
+    /// Gives the moment they went down, once they are up again. Never for a shortcut, however quick it was.
+    fn look(&mut self, held: bool, other: bool, now: Instant) -> Option<Instant> {
+        if !held {
+            self.spoiled = false;
+            return self.since.take();
+        }
+        if other {
+            self.spoil();
+        } else if !self.spoiled {
+            self.since.get_or_insert(now);
+        }
+        None
+    }
+    fn spoil(&mut self) {
+        (self.spoiled, self.since) = (true, None);
     }
 }
 
@@ -231,15 +267,17 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
     });
     let mut bar = Bar::new()?;
     let (mut keys, mut note) = (Keys::CtrlWin, String::new());
-    let mut names = [String::new(), String::new(), String::new()];
-    let mut since: Option<Instant> = None;
+    let mut names: [String; 5] = Default::default();
+    let mut press_now = Press::default();
+    // Words that wait until Ctrl and Win are up, because with them they would be shortcuts.
+    let mut pending: Vec<String> = vec![];
+    // Since when the service writes something down.
+    let mut writing: Option<Instant> = None;
     // Why nothing can be written down yet. Without it, listening begins at once.
     let mut loading = Some(String::new());
     // The keys were pressed while the model was loading. True when they went up again and it goes on by itself.
     let mut wanted: Option<bool> = None;
     let mut recording: Option<Recording> = None;
-    // Until all keys are up, a shortcut that was not meant for this cannot begin a recording.
-    let mut spoiled = false;
     // What the service wants to have shown. Without an explanation it is something that takes a moment, so it moves.
     let mut told = View::default();
     let start = Instant::now();
@@ -264,37 +302,48 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
                     }
                 }
                 "show" if recording.is_none() => {
+                    // Whoever waits for the model hears why it does not come.
+                    (wanted, waits) = (None, false);
                     let (text, more) = rest.split_once('\t').unwrap_or((rest, ""));
-                    told = View { text: text.into(), more: more.into(), ..View::default() };
+                    // With an explanation it is something that went wrong.
+                    let wrong = !more.is_empty();
+                    told = View { text: text.into(), more: more.into(), wrong, buttons: if wrong { vec![names[4].clone()] } else { vec![] }, ..View::default() };
+                    writing = (!wrong).then(Instant::now);
                     bar.show(told.clone());
                     // An explanation goes away by itself.
-                    hide_at = (!more.is_empty()).then(|| Instant::now() + Duration::from_secs(4));
+                    hide_at = (!more.is_empty()).then(|| Instant::now() + Duration::from_secs(6));
                 }
-                "hide" if recording.is_none() => bar.hide(),
+                "hide" if recording.is_none() => {
+                    writing = None;
+                    bar.hide();
+                }
                 "type" => {
+                    writing = None;
                     if recording.is_none() {
                         bar.hide();
                     }
-                    if !write(rest) {
-                        say("refused")?;
-                    }
+                    pending.push(rest.into());
                 }
                 _ => {}
             }
         }
+        let clicked = bar.clicked();
         let held = keys.held(is_down);
-        if !held {
-            spoiled = false;
-        } else if keys.other(is_down) {
-            spoiled = true;
+        if !pending.is_empty() && ![VK_CONTROL, VK_LWIN, VK_RWIN, VK_MENU, VK_SHIFT].into_iter().any(is_down) {
+            for text in pending.drain(..) {
+                if !write(&text) {
+                    say("refused")?;
+                }
+            }
         }
-        if held && !spoiled {
-            let began = *since.get_or_insert_with(|| {
+        let first = press_now.since.is_none();
+        let up = press_now.look(held, held && keys.other(is_down), Instant::now());
+        if let Some(began) = press_now.since {
+            if first {
                 // At once, or the Start menu opens when the keys go up.
                 press(&[(NO_KEY, 0, false), (NO_KEY, 0, true)]);
-                Instant::now()
-            });
-            if recording.is_none() && wanted.is_none() && began.elapsed() >= HOLD {
+            }
+            if recording.is_none() && wanted.is_none() && !ended && began.elapsed() >= HOLD {
                 wanted = Some(false);
                 if loading.is_some() {
                     say("wanted")?;
@@ -302,11 +351,11 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
             }
         }
         let mut stop = false;
-        if !held && let Some(began) = since.take() {
+        if let Some(began) = up {
             let short = began.elapsed() < PRESS;
             match &mut recording {
                 // Still loading: a short press waits for it, longer ones gave up. A second press gives up too.
-                None if !ended && wanted == Some(true) => (wanted, spoiled) = (None, false),
+                None if !ended && wanted == Some(true) => wanted = None,
                 None if !ended && wanted == Some(false) && !short => wanted = None,
                 // The second press ends it.
                 Some(now) if now.free => stop = now.began < began,
@@ -327,11 +376,12 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
         if !held {
             ended = false;
         }
-        if spoiled && wanted == Some(false) {
+        if press_now.spoiled && wanted == Some(false) {
             wanted = None;
         }
         match (wanted, &loading) {
-            (Some(free), None) => {
+            // The words from before are written first, or they would get lost.
+            (Some(free), None) if writing.is_none_or(|since| since.elapsed() > LONGEST_WRITING) => {
                 let mut now = begin()?;
                 if free {
                     now.free = true;
@@ -340,15 +390,17 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
                 (recording, wanted, hide_at) = (Some(now), None, None);
                 waits = false;
             }
+            // Cancel.
+            (Some(_), Some(_)) if waits && clicked == Some(0) => wanted = None,
             (Some(_), Some(text)) if !text.is_empty() => {
-                bar.show(View { text: text.clone(), busy: Some(step(start)), ..View::default() });
+                let (text, more) = text.split_once('\t').unwrap_or((text, ""));
+                bar.show(View { text: text.into(), more: more.into(), busy: Some(step(start)), buttons: vec![names[3].clone()], over: bar.over(), ..View::default() });
                 (waits, hide_at) = (true, None);
             }
             (None, _) if mem::take(&mut waits) => bar.hide(),
             _ => {}
         }
         if let Some(now) = &mut recording {
-            let clicked = bar.clicked();
             match clicked {
                 Some(0) if now.free => now.pause(),
                 Some(1) if now.free => stop = true,
@@ -369,12 +421,13 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
             if let Some(part) = now.fresh(PART) {
                 give("part", &part)?;
             }
-            let wrong = spoiled && !now.free;
+            let wrong = press_now.spoiled && !now.free;
             if stop || wrong || now.passed() > LONGEST || now.done.is_finished() {
                 // The keys must go up before the next one.
                 ended = held;
-                spoiled |= held;
-                since = None;
+                if held {
+                    press_now.spoil();
+                }
                 let done = recording.take().unwrap().end();
                 match done {
                     Ok((all, rest)) if !wrong && all.len() >= SHORTEST && audio::loudness(&all) >= 0.0005 => give("sound", &rest)?,
@@ -389,10 +442,10 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
                 }
             }
         }
-        if recording.is_none() && bar.shown && !waits && told.more.is_empty() && !told.text.is_empty() {
-            bar.show(View { busy: Some(step(start)), ..told.clone() });
+        if recording.is_none() && bar.shown && !waits && !told.text.is_empty() {
+            bar.show(View { busy: (!told.wrong).then(|| step(start)), over: bar.over(), ..told.clone() });
         }
-        if hide_at.is_some_and(|at| Instant::now() >= at) {
+        if hide_at.is_some_and(|at| Instant::now() >= at) || (recording.is_none() && bar.shown && told.wrong && !waits && clicked == Some(0)) {
             hide_at = None;
             bar.hide();
         }
@@ -402,7 +455,7 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
 
 /// Where the moving part is now.
 fn step(start: Instant) -> usize {
-    (start.elapsed().as_millis() / 90) as usize % (BARS + 4)
+    (start.elapsed().as_millis() / 70) as usize
 }
 
 fn begin() -> io::Result<Recording> {
@@ -450,15 +503,31 @@ fn letters(text: &str) -> Vec<(u16, u16, bool)> {
     line.encode_utf16().chain([u16::from(b' ')]).flat_map(|unit| [(0, unit, false), (0, unit, true)]).collect()
 }
 
+/// Whether the program in front runs as administrator and this one does not. Windows throws such letters away without a word.
+fn is_above_us() -> bool {
+    // SAFETY: each handle that was opened is closed.
+    unsafe {
+        let mut id = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), &mut id);
+        let program = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id);
+        if program.is_null() {
+            return id != 0 && GetLastError() == ERROR_ACCESS_DENIED;
+        }
+        let mut token = null_mut();
+        // Only a program with more rights keeps this from us.
+        let above = OpenProcessToken(program, TOKEN_QUERY, &mut token) == 0 && GetLastError() == ERROR_ACCESS_DENIED;
+        if !token.is_null() {
+            CloseHandle(token);
+        }
+        CloseHandle(program);
+        above
+    }
+}
+
 /// False when Windows does not let this program type there, as in a window of an administrator.
 fn write(text: &str) -> bool {
-    // With Ctrl or Win still down, letters would be shortcuts.
-    let began = Instant::now();
-    while [VK_CONTROL, VK_LWIN, VK_RWIN, VK_MENU, VK_SHIFT].into_iter().any(is_down) {
-        if began.elapsed() > Duration::from_secs(3) {
-            return false;
-        }
-        thread::sleep(Duration::from_millis(20));
+    if is_above_us() {
+        return false;
     }
     // In parts, because some programs lose letters when all come at once.
     letters(text).chunks(64).all(|part| {
@@ -623,20 +692,15 @@ impl Picture {
             blend(dc, px(11.), (high - icon) / 2, icon, icon, looks.ground, &sign);
 
             let mut x = px(11.) + icon + px(14.);
-            if view.levels.is_some() || view.busy.is_some() {
-                let paint = if view.paused { AMBER } else { looks.bright };
-                for i in 0..BARS {
-                    let level = match (&view.levels, view.busy) {
-                        (Some(levels), _) => f32::from(levels[i]),
-                        // A small wave that passes by.
-                        (None, Some(at)) => 60. / (1. + (at as f32 - 2. - i as f32).powi(2)),
-                        _ => 0.,
-                    };
+            let bars = |x: i32, tall: &[f32], paint: Rgb, part: &dyn Fn(usize) -> f32| {
+                for (i, level) in tall.iter().enumerate() {
                     let tall = px(3.) + (level / 100. * scale * 25.) as i32;
-                    // The newest moment is the brightest.
-                    let part = if view.busy.is_some() { 0.45 + level / 110. } else { 0.4 + 0.6 * i as f32 / BARS as f32 };
-                    round(dc, (x + px(i as f32 * 6.), (high - tall) / 2, px(3.), tall), px(1.5), looks.ground, mix(looks.ground, paint, part));
+                    round(dc, (x + px(i as f32 * 6.), (high - tall) / 2, px(3.), tall), px(1.5), looks.ground, mix(looks.ground, paint, part(i)));
                 }
+            };
+            if let Some(levels) = &view.levels {
+                // The newest moment is the brightest.
+                bars(x, &levels.map(f32::from), if view.paused { AMBER } else { looks.bright }, &|i| 0.4 + 0.6 * i as f32 / BARS as f32);
                 x += px(BARS as f32 * 6. + 10.);
             }
             if !view.clock.is_empty() {
@@ -650,7 +714,7 @@ impl Picture {
             let mut to = wide - px(10.);
             for (i, name) in view.buttons.iter().enumerate().rev() {
                 let last = i + 1 == view.buttons.len();
-                let from = to - px(if last { 52. } else { 64. });
+                let from = to - px(if !last { 64. } else if view.buttons.len() > 1 { 52. } else { 62. });
                 let usual = if last { looks.strong } else { looks.soft };
                 let ground = if view.over == Some(i) { mix(usual, WHITE, 0.16) } else { usual };
                 round(dc, (from, px(9.), to - from, high - px(18.)), px(8.), looks.ground, ground);
@@ -678,11 +742,23 @@ impl Picture {
             // An explanation has a line of its own below.
             let two = !view.text.is_empty() && !view.more.is_empty();
             let middle = high / 2;
-            put(x, if two { middle - px(9.) } else { middle }, &fit(&view.text), WHITE);
+            if two || view.busy.is_some() {
+                SelectObject(dc, thick);
+            }
+            let first = put(x, if two { middle - px(9.) } else { middle }, &fit(&view.text), if view.wrong { RED } else { WHITE });
+            SelectObject(dc, font);
             if two {
                 SelectObject(dc, small);
             }
-            put(x, if two { middle + px(9.) } else { middle }, &fit(&view.more), QUIET);
+            let second = put(x, if two { middle + px(9.) } else { middle }, &fit(&view.more), QUIET);
+            if let Some(at) = view.busy {
+                // A wave that passes by fills the rest, up to the button or the end.
+                let from = x + first.max(second) + px(16.);
+                let count = ((to - px(6.) - from).max(0) / px(6.)) as usize;
+                let middle = (at % (count + 8)) as f32 - 4.;
+                let wave: Vec<f32> = (0..count).map(|i| 70. / (1. + ((i as f32 - middle) / 1.6).powi(2))).collect();
+                bars(from, &wave, looks.bright, &|i| 0.35 + wave[i] / 110.);
+            }
             SelectObject(dc, old_font);
             DeleteObject(font);
             DeleteObject(thick);
@@ -763,6 +839,22 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_never_counts_as_a_press() {
+        let (start, mut press) = (Instant::now(), Press::default());
+        let after = |ms: u64| start + Duration::from_millis(ms);
+        // Ctrl and Win are seen first, then the arrow, and all go up quickly.
+        assert_eq!(press.look(true, false, after(0)), None);
+        assert_eq!(press.look(true, true, after(40)), None);
+        assert_eq!(press.look(true, false, after(80)), None);
+        assert_eq!(press.look(false, false, after(120)), None);
+        // The next one is meant for us.
+        assert_eq!(press.look(true, false, after(200)), None);
+        assert_eq!(press.look(true, false, after(240)), None);
+        assert_eq!(press.look(false, false, after(280)), Some(after(200)));
+        assert_eq!(press.look(false, false, after(320)), None);
+    }
+
+    #[test]
     fn pauses_without_losing_the_time_or_the_sound() {
         let mut now = Recording {
             going: Arc::new(AtomicBool::new(true)),
@@ -809,9 +901,10 @@ mod tests {
             ("held", View { more: "Let go to write".into(), ..speaks.clone() }),
             ("free", View { buttons: buttons("Pause"), over: Some(1), ..speaks.clone() }),
             ("paused", View { buttons: buttons("Go on"), paused: true, levels: Some([0; BARS]), ..speaks }),
-            ("loads", View { text: "Whisper base is loading".into(), busy: Some(7), ..View::default() }),
-            ("says", View { text: "Nothing was heard".into(), more: "Check the microphone".into(), ..View::default() }),
-            ("long", View { text: "Windows did not allow typing there, in this program".into(), more: "The program runs as administrator".into(), ..View::default() }),
+            ("loads", View { text: "Loading".into(), more: "Whisper base".into(), busy: Some(9), buttons: vec!["Cancel".into()], ..View::default() }),
+            ("writes", View { text: "Writing it down".into(), busy: Some(12), ..View::default() }),
+            ("says", View { text: "Nothing was heard".into(), more: "Check the microphone".into(), wrong: true, buttons: vec!["Close".into()], ..View::default() }),
+            ("long", View { text: "Windows did not allow typing there, in this program".into(), more: "The program runs as administrator".into(), wrong: true, buttons: vec!["Close".into()], ..View::default() }),
         ];
         for (name, view) in views {
             // SAFETY: the picture is read while it lives.
