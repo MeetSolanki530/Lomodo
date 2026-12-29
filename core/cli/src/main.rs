@@ -6,6 +6,7 @@ mod call;
 mod dictate;
 #[path = "../../src/job.rs"]
 mod job;
+mod links;
 mod ogg;
 mod path;
 #[path = "../../src/sign.rs"]
@@ -31,6 +32,7 @@ fn main() {
         Some("--awake") => awake(),
         Some("--decode") => sound::decode(&text(&args, 1), text(&args, 2).parse().unwrap_or(usize::MAX)),
         Some("--voices") => voice::list(),
+        Some("--icon") => links::colour(&text(&args, 1), &text(&args, 2)),
         Some("--call") => call::run(),
         Some("--dictate") => dictate::run(),
         Some("--speak") => voice::speak(&text(&args, 1)),

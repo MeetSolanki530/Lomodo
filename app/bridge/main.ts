@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { type Server, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -8,6 +9,7 @@ import { version } from '../src/lib/releases.ts';
 import * as actions from './actions.ts';
 import { pickModel, served, usage, usageText, waiting } from './command.ts';
 import { type Listeners, type Service, createService, folders, homeFolder } from './service.ts';
+import { program } from './api/decode.ts';
 import { Setup } from './engine/setup.ts';
 import { NOTICE, atDoor, cookieFor, newPageKey, withKey } from './door.ts';
 import { red } from './ink.ts';
@@ -194,7 +196,12 @@ async function main() {
   let begins: boolean | null = null;
   const tray = ({ tray, accent, iconAccent, dictation, startup }: Settings) => {
     const colour = brandOf(iconAccent || accent);
-    if (colour !== painted) console.log(`colour ${colour}`);
+    if (colour !== painted) {
+      console.log(`colour ${colour}`);
+      // The shortcuts too, which Windows shows while the app is closed. Without the helper they stay as they are.
+      const helper = program();
+      if (helper) execFile(helper, ['--icon', colour], { windowsHide: true, timeout: 20_000 }, () => {});
+    }
     painted = colour;
     if (startup !== begins) console.log(`startup ${startup ? 'on' : 'off'}`);
     begins = startup;

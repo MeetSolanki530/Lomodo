@@ -123,6 +123,7 @@
     ${For} $R1 1 10
       RMDir /r "$R0\engine"
       RMDir /r "$R0\window"
+      RMDir /r "$R0\icons"
       ${IfNot} ${FileExists} "$R0\engine\*.*"
       ${AndIfNot} ${FileExists} "$R0\window\*.*"
         ${ExitFor}

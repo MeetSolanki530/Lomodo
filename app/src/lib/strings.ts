@@ -309,7 +309,7 @@ export const strings = {
     autoLoadHelp: 'The model in use finishes its answers first. The app waits until the new one is ready.', autoRefuseHelp: 'Only you choose the model.',
     closing: 'Closing the window', stopAll: 'Stops everything', stay: 'Keeps the API running',
     stopHelp: 'The model is unloaded and other apps lose the API.', stayHelp: 'Open or quit Lomodo with its icon next to the clock.',
-    theme: 'Theme', themes: { system: 'Same as Windows', light: 'Light', dark: 'Dark' }, accent: 'Colour', iconAccent: 'Logo and taskbar icon', cliAccent: 'Text in a terminal', sameColour: 'Same as the app', accents: { green: 'Green', olive: 'Olive', teal: 'Teal', blue: 'Blue', indigo: 'Indigo', purple: 'Purple', pink: 'Pink', brown: 'Brown', grey: 'Grey' }, anyColour: 'Any other colour', tint: 'Colour in the window', tints: { little: 'A little', normal: 'Some', medium: 'More' }, missing: 'Engine not found',
+    theme: 'Theme', themes: { system: 'Same as Windows', light: 'Light', dark: 'Dark' }, accent: 'Colour', iconAccent: 'Logo and taskbar icon', iconHelp: 'Also for the shortcuts. An icon pinned to the taskbar changes when you sign in to Windows again.', cliAccent: 'Text in a terminal', sameColour: 'Same as the app', accents: { green: 'Green', olive: 'Olive', teal: 'Teal', blue: 'Blue', indigo: 'Indigo', purple: 'Purple', pink: 'Pink', brown: 'Brown', grey: 'Grey' }, anyColour: 'Any other colour', tint: 'Colour in the window', tints: { little: 'A little', normal: 'Some', medium: 'More' }, missing: 'Engine not found',
     changes: 'What is new',
     updates: {
       name: 'Updates', check: 'Check now', checking: 'Asking GitHub', current: 'You have the newest version.',

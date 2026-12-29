@@ -1,5 +1,5 @@
 //! The icon of the window, the taskbar and the tray, in the colour that the person chose.
-//! Shortcuts and pinned icons belong to Windows and stay as they are.
+//! The shortcuts show their icon while the app is closed. They are changed in core/cli/src/links.rs.
 
 use crate::sign;
 use std::sync::Mutex;

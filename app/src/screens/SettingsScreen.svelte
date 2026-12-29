@@ -78,7 +78,7 @@
       {@render row(text.theme, '', '', theme)}
       {@render row(text.accent, '', '', colour)}
       {@render row(text.tint, '', '', tint)}
-      {@render row(text.iconAccent, '', '', iconColour)}
+      {@render row(text.iconAccent, '', text.iconHelp, iconColour)}
       {@render row(text.cliAccent, '', '', cliColour)}
     </section>
     <section id="updates">
