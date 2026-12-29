@@ -43,6 +43,10 @@ export class Engine {
   /** After an emergency no request may load a model for a minute, or the PC would run full again. */
   #restUntil = 0;
   #closed = false;
+  /** A model that stays although nobody uses it. */
+  keeps: (id: string) => boolean = () => false;
+  /** Why no model may come or go now. Empty when it may. */
+  held: () => string = () => '';
   /** Replaced in tests. */
   freeMemory = freemem;
   #cpu = cpuTimes();
@@ -113,7 +117,7 @@ export class Engine {
     const { idleMinutes } = this.settings();
     const { turns, busy, target } = this.gateway;
     if (busy || this.active) turns.last = Date.now();
-    else if (target && idleMinutes && Date.now() - turns.last > idleMinutes * 60_000) return this.#rest(target.id);
+    else if (target && idleMinutes && Date.now() - turns.last > idleMinutes * 60_000 && !this.keeps(target.id)) return this.#rest(target.id);
     this.#low = this.#child && this.freeMemory() < DANGER ? this.#low + 1 : 0;
     if (this.#low < 3) return;
     this.#low = 0;
@@ -144,6 +148,8 @@ export class Engine {
   }
 
   async load(model: LocalModel) {
+    const held = this.gateway.target?.id !== model.id && this.held();
+    if (held) throw new Error(held);
     const coming = { id: model.id, done: this.#load(model) };
     this.#coming = coming;
     try { await coming.done; } finally { if (this.#coming === coming) this.#coming = null; }

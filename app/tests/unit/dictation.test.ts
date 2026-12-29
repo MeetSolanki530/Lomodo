@@ -2,7 +2,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Desk, Dictation, wordsOf, writerFor } from '../../bridge/dictation.ts';
+import { type Desk, Dictation, writerFor } from '../../bridge/dictation.ts';
+import { Follow, alreadyIn, voiceIn, wordsOf } from '../../bridge/follow.ts';
 import type { LocalModel } from '../../bridge/models/library.ts';
 import type { Settings } from '../../src/lib/backend/types.ts';
 
@@ -20,6 +21,63 @@ it('leaves out what a model writes about silence', () => {
   expect(['[BLANK_AUDIO]', ' (wind blowing) ', '♪♪', '*coughs*', ' Hello\n there. [Music]'].map(wordsOf)).toEqual(['', '', '', '', 'Hello there.']);
 });
 
+describe('following speech', () => {
+  const tone = (seconds: number, loud = 0.2) => Float32Array.from({ length: seconds * 16_000 }, (_, i) => loud * Math.sin(i / 6));
+  it('knows speech from silence, and how long it has been quiet', () => {
+    expect(voiceIn(tone(1, 0.001)).spoken).toBe(false);
+    const one = voiceIn(new Float32Array([...tone(1), ...tone(0.7, 0.001)]));
+    expect([one.spoken, one.quiet]).toEqual([true, expect.closeTo(0.7, 1)]);
+  });
+  it('settles what two looks agree on, and everything before a pause', async () => {
+    const looks = ['I think we', 'I think we should', 'I think we should go.', 'Then', 'Then we eat.'];
+    const heard: [number, string][] = [];
+    const told: string[] = [];
+    const follow = new Follow(async (sound, before) => { heard.push([sound.length / 16_000, before]); return looks.shift()!; }, (settled) => { if (settled) told.push(settled); });
+    const next = async (sound: Float32Array) => { const count = heard.length; follow.add(sound); await vi.waitFor(() => expect(heard.length).toBe(count + 1)); await new Promise((done) => setTimeout(done)); };
+    await next(tone(0.5));
+    await next(tone(0.5));
+    expect(told).toEqual(['I think we']);
+    await next(tone(0.7, 0.0005));
+    expect(told).toEqual(['I think we', 'should go.']);
+    // The next sentence begins anew, and the model knows what was said before.
+    await next(tone(0.5));
+    expect(heard.at(-1)).toEqual([0.5, 'I think we should go.']);
+    follow.add(tone(0.2));
+    expect(await follow.finish()).toBe('I think we should go. Then we eat.');
+    expect(told.join(' ')).toBe('I think we should go. Then we eat.');
+  });
+  it('finds its place again when the model writes the beginning differently', () => {
+    const place = (heard: string, settled: string) => alreadyIn(heard.split(' '), settled.split(' ').filter(Boolean));
+    expect(place('Hi, Priya. Thanks for your message', 'Hi Priya thanks')).toBe(3);
+    expect(place('three in the afternoon because', '3 in the')).toBe(3);
+    // One word fewer, and one more.
+    expect(place('I should go home', 'I think should')).toBe(2);
+    expect(place('Well I think we should', 'I think')).toBe(3);
+    expect(place('Anything', '')).toBe(0);
+  });
+  it('gives the last version of the whole text, although a word was settled differently', async () => {
+    const looks = ['There car', 'There car is', 'Their car is red.'];
+    const told: string[] = [];
+    const follow = new Follow(async () => looks.shift()!, (settled) => { if (settled) told.push(settled); });
+    for (let i = 0; i < 2; i++) { const left = looks.length; follow.add(tone(0.5)); await vi.waitFor(() => expect(looks.length).toBe(left - 1)); await new Promise((done) => setTimeout(done)); }
+    follow.add(tone(0.3), true);
+    expect(await follow.finish()).toBe('Their car is red.');
+    expect(told.join(' ')).toBe('There car is red.');
+  });
+  it('never asks about silence, and cuts speech without a pause', async () => {
+    const long: number[] = [];
+    const follow = new Follow(async (sound) => { long.push(sound.length / 16_000); return 'word'; }, () => {});
+    follow.add(tone(3, 0.0005));
+    await new Promise((done) => setTimeout(done, 10));
+    expect(long).toEqual([]);
+    follow.add(tone(25));
+    await vi.waitFor(() => expect(long.length).toBeGreaterThan(0));
+    await follow.finish();
+    expect(Math.max(...long)).toBeLessThanOrEqual(26);
+    expect(await new Follow(async () => { throw new Error('never'); }, () => {}).finish()).toBe('');
+  });
+});
+
 describe('dictation', () => {
   let folder: string;
   let dictation: Dictation;
@@ -35,7 +93,7 @@ describe('dictation', () => {
     did = [];
     now = 'gemma';
     desk = {
-      settings: () => settings, models: () => models, current: () => now, busy: () => false,
+      settings: () => settings, models: () => models, current: () => now, loaded: () => now, busy: () => false,
       load: async (id) => { did.push(`load ${id}`); now = id; }, leave: async (id, next) => { did.push(`leave ${id} for ${next}`); now = next; },
       transcribe: async (wav, language) => { did.push(`write ${wav.length} ${language}`); return ' Hello\nthere. '; },
     };
@@ -45,29 +103,58 @@ describe('dictation', () => {
   it('loads the model while one speaks, and types the words', async () => {
     start('begin', 'sound');
     await vi.waitFor(() => expect(log()).toContain('type Hello there.'), { timeout: 5000 });
-    expect(log().slice(0, 3)).toEqual(['keys f8', 'colour #164e35', 'note Let go to write it']);
-    expect(log().at(-2)).toBe('show Writing it down');
+    expect(log().slice(0, 4)).toEqual(['keys f8', 'colour #164e35 #164e35', 'buttons Pause\tGo on\tEnd', 'note Let go to write']);
+    expect(log()).toContain('show Writing it down');
     // 44 bytes in front of the 16000 of the sound.
     expect(did.filter((d) => d !== 'load whisper-base')).toEqual(['write 16044 en']);
     expect(did[0]).toBe('load whisper-base');
   });
-  it('gives the place back to the model from before', async () => {
-    const timer = vi.spyOn(globalThis, 'setTimeout');
-    start('begin', 'sound');
-    await vi.waitFor(() => expect(log()).toContain('type Hello there.'), { timeout: 5000 });
-    const rest = timer.mock.calls.find(([, wait]) => wait === 60_000)![0] as () => void;
-    rest();
-    await vi.waitFor(() => expect(did.at(-1)).toBe('leave whisper-base for gemma'));
-    timer.mockRestore();
+  it('writes while one speaks after a short press, and only the rest at the end', async () => {
+    const said = ['The', 'The invoice is', 'The invoice is ready for', 'The invoice is ready for you.'];
+    desk.transcribe = async () => said.shift() ?? 'The invoice is ready for you.';
+    start('begin', 'free', 'part', 'part', 'part', 'end');
+    await vi.waitFor(() => expect(log().at(-1)).toBe('hide'), { timeout: 5000 });
+    const typed = log().filter((l) => l.startsWith('type ')).map((l) => l.slice(5));
+    expect(typed.length).toBeGreaterThan(1);
+    expect(typed.join(' ')).toBe('The invoice is ready for you.');
+  });
+  it('waits while the keys are held, and types everything once', async () => {
+    desk.transcribe = async () => 'All of it at once.';
+    start('begin', 'part', 'part', 'part', 'end');
+    await vi.waitFor(() => expect(log().at(-1)).toBe('type All of it at once.'), { timeout: 5000 });
+    expect(log().filter((l) => l.startsWith('type '))).toHaveLength(1);
+  });
+  it('loads the model when it is switched on, and lets it go only when it is switched off', async () => {
+    start();
+    await vi.waitFor(() => expect(log().at(-1)).toBe('ready'), { timeout: 5000 });
+    expect(did).toEqual(['load whisper-base']);
+    expect(log()).toContain('loading whisper-base is loading');
+    expect([dictation.keeps('whisper-base'), dictation.keeps('gemma'), dictation.speaking]).toEqual([true, false, false]);
+    // Another model was loaded meanwhile. The keys bring this one back.
+    now = 'gemma';
+    dictation.tell();
+    await vi.waitFor(() => expect(log().at(-1)).toBe('loading whisper-base is loading'));
+    settings.dictation = false;
+    now = 'whisper-base';
+    dictation.follow();
+    expect(did.at(-1)).toBe('leave whisper-base for gemma');
+    expect(dictation.keeps('whisper-base')).toBe(false);
+  });
+  it('brings the model back when the keys are pressed, and holds it while somebody speaks', async () => {
+    start('wanted', 'begin');
+    await vi.waitFor(() => expect(dictation.speaking).toBe(true), { timeout: 5000 });
+    expect(did.every((d) => d === 'load whisper-base')).toBe(true);
+    dictation.close();
+    expect(dictation.speaking).toBe(false);
   });
   it('says what went wrong', async () => {
     desk.transcribe = async () => '[BLANK_AUDIO]';
-    start('silent', 'refused', 'sound');
+    start('silent', 'refused', 'begin', 'sound');
     await vi.waitFor(() => expect(log().at(-1)).toMatch(/^show Nothing was heard\tSpeak/), { timeout: 5000 });
     expect(log()).toEqual(expect.arrayContaining(['show Nothing was heard\tCheck the microphone', 'show Windows did not allow typing there\tThe program runs as administrator']));
     dictation.close();
     desk.models = () => [];
-    start('sound');
+    start('begin', 'sound');
     await vi.waitFor(() => expect(log().at(-1)).toBe('show That did not work.\tDownload a Whisper model first.'), { timeout: 5000 });
   });
   it('runs nothing while it is switched off', async () => {

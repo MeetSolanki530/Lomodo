@@ -20,6 +20,7 @@ import { Gateway } from './api/gateway.ts';
 import { Library, type LocalModel } from './models/library.ts';
 import { Setup } from './engine/setup.ts';
 import { Updater } from './update.ts';
+import { strings } from '../src/lib/strings.ts';
 import { Dictation } from './dictation.ts';
 import { Store, checkSettings, createKey } from './store.ts';
 
@@ -96,8 +97,9 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
   const updater = new Updater(join(homeFolder(), 'updates'), () => send('update'), onInstall);
   if (onInstall) updater.watch(() => store.settings().updates);
   let built = false;
+  let dictation: Dictation | undefined;
   const gateway = new Gateway(store, () => store.settings().key, () => library.models(), () => (store.settings().autoLoad ? (id) => load(id, 'bring') : null), new Files(join(home.data, 'files')));
-  const engine: Engine = new Engine(() => setup.root, home.data, join(home.logs, 'engine.log'), () => store.settings(), gateway, () => { send('status'); if (built) onStatus?.(engine.status); });
+  const engine: Engine = new Engine(() => setup.root, home.data, join(home.logs, 'engine.log'), () => store.settings(), gateway, () => { send('status'); if (built) { onStatus?.(engine.status); dictation?.tell(); } });
   built = true;
   gateway.wake = async () => { if (gateway.resting) await load(gateway.resting, 'bring'); };
   const setup: Setup = new Setup(home.engine, (progress) => engine.report(progress));
@@ -119,20 +121,25 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     senses: (id) => { const model = library.models().find((m) => m.id === (id || (engine.status.modelId ?? engine.status.resting))); return model ? { sees: model.vision, hears: model.audioIn } : null; },
     context: () => engine.status.context || store.settings().context,
   }, (name) => gateway.idOf(name));
-  const dictation = new Dictation({
+  dictation = new Dictation({
     settings: () => store.settings(), models: () => library.models(), current: () => engine.status.modelId ?? engine.status.resting,
+    loaded: () => (engine.status.state === 'running' ? engine.status.modelId : null),
     busy: () => gateway.busy || engine.active > 0,
     load: (id) => load(id, 'bring'), leave: (id, next) => engine.leave(id, next),
-    async transcribe(wav, language) {
+    async transcribe(wav, language, before) {
       const form = new FormData();
       form.set('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'speech.wav');
       if (language) form.set('language', language);
+      if (before) form.set('prompt', before);
       const answer = await fetch(`${engine.address()}/v1/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${store.settings().key}` }, body: form });
       const { text, error } = (await answer.json()) as { text?: string; error?: { message: string } };
       if (error) throw new Error(error.message);
       return text ?? '';
     },
   });
+  const dictate = dictation;
+  engine.keeps = (id) => dictate.keeps(id);
+  engine.held = () => (dictate.speaking ? strings.dictation.inUse : '');
   gateway.agents = new AgentApi(agents, store, gateway.say);
   agents.runner.on((event) => { if (listeners.size) { const line = `data: ${JSON.stringify({ type: 'agent', event })}\n\n`; listeners.forEach((listener) => listener.write(line)); } });
 
@@ -148,7 +155,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     },
     nameModel: (id, name) => library.rename(id, name),
     load: (id) => load(id),
-    unload: () => engine.stop(),
+    unload() { const held = engine.held(); if (held) throw new Error(held); return engine.stop(); },
     setUpEngine() { void setup.start().then(() => engine.start()); },
     chats: () => store.chats(),
     chat: (id) => store.chat(id),
@@ -162,7 +169,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
       store.saveSettings(settings);
       engine.settingsChanged();
       onSettings?.(settings);
-      if (window) dictation.follow();
+      if (window) dictate.follow();
       send('models');
     },
     newKey: () => createKey(),
@@ -201,13 +208,14 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     setup.close();
     reader.close();
     agents.close();
-    dictation.close();
+    dictate.close();
     engine.close();
   };
   process.once('exit', stop);
   const prepared = setup.start().then(() => engine.clearLeftover());
   const ready = prepared.then(() => engine.start());
-  if (window) dictation.follow();
+  // The model of the dictation comes at once, when the engine is there.
+  if (window) void ready.then(() => dictate.follow(), () => {});
   /** Until then the right engine for this PC is not known, and a load would lose its engine to the clean-up. */
   async function load(id: string, how: 'load' | 'bring' = 'load') {
     if (!engine.status.setup) await prepared;

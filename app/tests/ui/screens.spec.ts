@@ -1408,10 +1408,10 @@ test.describe('dictation', () => {
     await open(page, 'Settings');
     const on = page.getByLabel('Write in any program by speaking');
     await expect(on).not.toBeChecked();
-    await expect(page.getByLabel('Keys to hold')).toHaveCount(0);
+    await expect(page.getByLabel('Keys for speaking')).toHaveCount(0);
     await expect(page.getByLabel('Start with Windows')).not.toBeChecked();
     await on.check();
-    await expect(page.getByLabel('Keys to hold')).toHaveValue('ctrl+win');
+    await expect(page.getByLabel('Keys for speaking')).toHaveValue('ctrl+win');
     // Only models that write down speech. Base is taken by itself.
     const model = page.getByLabel('Speech model');
     await expect(model.locator('option')).toHaveCount(2);

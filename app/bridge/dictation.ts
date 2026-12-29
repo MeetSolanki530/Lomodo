@@ -4,11 +4,9 @@ import type { Settings } from '../src/lib/backend/types.ts';
 import { strings } from '../src/lib/strings.ts';
 import { wavBytes } from '../src/lib/wav.ts';
 import { program } from './api/decode.ts';
+import { Follow, RATE } from './follow.ts';
 import type { LocalModel } from './models/library.ts';
 
-const RATE = 16_000;
-/** After the last dictation, the model that was there before is the chosen one again. */
-const REST = 60_000;
 const text = strings.dictation;
 
 export interface Desk {
@@ -16,12 +14,14 @@ export interface Desk {
   models(): LocalModel[];
   /** The model in the memory, or the one that rests. */
   current(): string | null;
+  /** The model that can be asked right now. */
+  loaded(): string | null;
   /** An answer is being written, or a call goes on. */
   busy(): boolean;
   load(id: string): Promise<void>;
   /** Takes the model out of the memory. The other one comes back with the next message. */
   leave(id: string, next: string | null): Promise<void>;
-  transcribe(wav: Uint8Array, language: string): Promise<string>;
+  transcribe(wav: Uint8Array, language: string, before: string): Promise<string>;
 }
 
 /** The chosen model, or a small Whisper, or any that writes down speech. */
@@ -30,31 +30,63 @@ export function writerFor(models: LocalModel[], wanted: string): LocalModel | un
   return able.find((m) => m.id === wanted) ?? ['base', 'small', 'tiny'].map((size) => able.find((m) => m.whisper && m.short.startsWith(`whisper-${size}`))).find(Boolean) ?? able[0];
 }
 
-/** What Whisper makes of silence and noise: only a remark in brackets, or a note. */
-export const wordsOf = (heard: string) => heard.replace(/[[(（♪*][^\])）♪*]*[\])）♪*]|♪/g, ' ').replace(/\s+/g, ' ').trim();
-
-/** Two keys are held, somebody speaks, and the words appear in the program in front (core/cli/src/dictate.rs). */
+/** Somebody holds two keys and speaks, and the words go to the program in front (core/cli/src/dictate.rs). After a short press they are written while one speaks. */
 export class Dictation {
   #child: ChildProcess | null = null;
   #before: string | null = null;
-  #rest: ReturnType<typeof setTimeout> | undefined;
   #coming: Promise<LocalModel> | null = null;
   #closed = false;
+  #told = '';
+  /** What is being said now. */
+  #follow: Follow | null = null;
+  /** The keys are up and it goes on, so words can be typed at once. */
+  #free = false;
+  /** Words that were settled before the keys went up. */
+  #kept = '';
 
   constructor(readonly desk: Desk, readonly command: () => string[] = () => [program(), '--dictate']) {}
+
+  /** The model may not leave the memory now, because somebody is speaking. */
+  get speaking() { return this.#follow !== null; }
+  /** While this is switched on, its model stays, however long nobody uses it. */
+  keeps(id: string) { return this.#child !== null && this.#writer()?.id === id; }
+  #writer() { return writerFor(this.desk.models(), this.desk.settings().dictationModel); }
+
+  /** After each change of the engine: listening only begins when the model is ready. */
+  tell() {
+    if (!this.#child) return;
+    const writer = this.#writer();
+    const line = writer && this.desk.loaded() === writer.id ? 'ready' : `loading ${writer ? text.loading(writer.name) : text.noModel}`;
+    if (line !== this.#told) this.#say(line);
+    this.#told = line;
+  }
 
   /** After each change of the settings. Nothing runs while it is switched off. */
   follow() {
     const { dictation, dictationKeys, accent, iconAccent } = this.desk.settings();
-    if (!dictation || this.#closed) return this.#stop();
+    if (!dictation || this.#closed) return this.#off();
     this.#child ??= this.#start();
     this.#say(`keys ${dictationKeys}`);
-    this.#say(`colour ${brandOf(iconAccent || accent)}`);
+    this.#say(`colour ${brandOf(accent)} ${brandOf(iconAccent || accent)}`);
+    this.#say(`buttons ${text.pause}\t${text.goOn}\t${text.end}`);
     this.#say(`note ${text.letGo}`);
+    this.tell();
+    // Before the first word, so that nobody waits for it.
+    if (this.#writer()) this.#ready().catch(() => {});
   }
-  close() { this.#closed = true; clearTimeout(this.#rest); this.#stop(); }
+  close() { this.#closed = true; this.#stop(); }
 
-  #stop() { const child = this.#child; this.#child = null; child?.kill(); }
+  /** Only now its model leaves the memory, and the one from before is the chosen one again. */
+  #off() {
+    if (!this.#child) return;
+    this.#stop();
+    const model = this.#writer();
+    const before = this.#before;
+    this.#before = null;
+    if (model && !this.#closed) void this.desk.leave(model.id, before).catch(() => {});
+  }
+
+  #stop() { const child = this.#child; [this.#child, this.#follow, this.#told] = [null, null, '']; child?.kill(); }
   #say(line: string) { if (this.#child?.stdin?.writable) this.#child.stdin.write(`${line.replace(/[\r\n]+/g, ' ')}\n`); }
   #show(main: string, more = '') { this.#say(`show ${main}${more ? `\t${more}` : ''}`); }
 
@@ -66,12 +98,13 @@ export class Dictation {
     const began = Date.now();
     child.once('close', () => {
       if (this.#child !== child) return;
-      this.#child = null;
+      [this.#child, this.#follow, this.#told] = [null, null, ''];
       // Once more after a crash, but not again and again.
       if (Date.now() - began > 10_000) this.follow();
     });
     let got = Buffer.alloc(0);
     let wanted = 0;
+    let last = false;
     child.stdout.on('data', (part: Buffer) => {
       got = Buffer.concat([got, part]);
       for (;;) {
@@ -80,23 +113,29 @@ export class Dictation {
           const sound = got.subarray(0, wanted);
           got = got.subarray(wanted);
           wanted = 0;
-          void this.#write(sound);
+          this.#add(sound, last);
+          if (last) void this.#finish();
           continue;
         }
         const end = got.indexOf('\n');
         if (end < 0) return;
         const line = got.toString('utf8', 0, end).trim();
         got = got.subarray(end + 1);
-        if (line.startsWith('sound ')) wanted = Number(line.slice(6));
-        else this.#hear(line);
+        const part = /^(part|sound) (\d+)$/.exec(line);
+        if (!part) { this.#hear(line); continue; }
+        [wanted, last] = [Number(part[2]), part[1] === 'sound'];
+        // Nothing new since the part before.
+        if (last && !wanted) void this.#finish();
       }
     });
     return child;
   }
 
   #hear(line: string) {
-    // The model comes while the person speaks, so that nobody has to wait for it afterwards.
-    if (line === 'begin') this.#ready().catch(() => {});
+    if (line === 'begin') this.#begin();
+    else if (line === 'wanted') this.#ready().catch((error: Error) => { this.#say(`loading ${error.message}`); this.#told = ''; });
+    else if (line === 'free') { this.#free = true; if (this.#kept) this.#say(`type ${this.#kept}`); this.#kept = ''; }
+    else if (line === 'cancel') this.#follow = null;
     else if (line === 'silent') this.#show(text.nothing, text.checkMicrophone);
     else if (line === 'refused') this.#show(text.refused, text.refusedWhy);
     else if (line.startsWith('microphone')) this.#show(text.noMicrophone, text.checkMicrophone);
@@ -104,39 +143,50 @@ export class Dictation {
 
   /** The model for this in the memory, and no other. */
   #ready(): Promise<LocalModel> {
-    clearTimeout(this.#rest);
     return (this.#coming ??= (async () => {
-      const model = writerFor(this.desk.models(), this.desk.settings().dictationModel);
+      const model = this.#writer();
       if (!model) throw new Error(text.noModel);
       // An answer is finished first.
       for (let left = 300; this.desk.busy() && left; left--) await new Promise((done) => setTimeout(done, 200));
       const now = this.desk.current();
-      if (now !== model.id) this.#before = now;
-      await this.desk.load(model.id);
+      if (now && now !== model.id) this.#before = now;
+      if (this.desk.loaded() !== model.id) await this.desk.load(model.id);
+      this.tell();
       return model;
     })().finally(() => { this.#coming = null; }));
   }
 
-  async #write(sound: Buffer) {
+  #begin() {
+    [this.#free, this.#kept] = [false, ''];
+    const ready = this.#ready();
+    ready.catch(() => {});
+    const follow: Follow = new Follow(async (sound, before) => {
+      const model = await ready;
+      return this.desk.transcribe(new Uint8Array(wavBytes(sound, RATE)), this.desk.settings().dictationLanguage, model.whisper ? before : '');
+    }, (settled) => {
+      if (this.#follow !== follow) return;
+      if (!this.#free) this.#kept = [this.#kept, settled].filter(Boolean).join(' ');
+      else if (settled) this.#say(`type ${settled}`);
+    });
+    this.#follow = follow;
+  }
+  #add(sound: Buffer, last: boolean) { this.#follow?.add(Float32Array.from({ length: sound.length >> 1 }, (_, i) => sound.readInt16LE(2 * i) / 32768), last); }
+
+  async #finish() {
+    const follow = this.#follow;
+    if (!follow) return;
     this.#show(text.writing);
     try {
-      await this.#ready();
-      const samples = Float32Array.from({ length: sound.length >> 1 }, (_, i) => sound.readInt16LE(2 * i) / 32768);
-      const words = wordsOf(await this.desk.transcribe(new Uint8Array(wavBytes(samples, RATE)), this.desk.settings().dictationLanguage));
-      if (words) this.#say(`type ${words}`); else this.#show(text.nothing, text.speakUp);
+      const all = await follow.finish();
+      if (this.#follow !== follow) return;
+      if (!all) this.#show(text.nothing, text.speakUp);
+      // While it was free, the last words were typed as they came.
+      else if (!this.#free) this.#say(`type ${all}`);
+      else this.#say('hide');
     } catch (error) {
       this.#show(text.failed, error instanceof Error ? error.message : String(error));
     } finally {
-      clearTimeout(this.#rest);
-      this.#rest = setTimeout(() => void this.#leave(), REST).unref();
+      if (this.#follow === follow) this.#follow = null;
     }
-  }
-
-  async #leave() {
-    const model = writerFor(this.desk.models(), this.desk.settings().dictationModel);
-    const before = this.#before;
-    this.#before = null;
-    // Only when nobody uses it for something else meanwhile.
-    if (model && !this.desk.busy() && this.desk.current() === model.id && before) await this.desk.leave(model.id, before).catch(() => {});
   }
 }
