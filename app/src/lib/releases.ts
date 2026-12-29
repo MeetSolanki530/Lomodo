@@ -3,6 +3,20 @@ export interface Release { version: string; date: string; changes: string[] }
 /** Newest first. The first entry is the version of the app; a test compares it with package.json. */
 export const releases: Release[] = [
   {
+    version: '1.6.1', date: '2026-12-29', changes: [
+      'Settings has six colours for the app: green, teal, blue, purple, pink and grey, each for light and dark.',
+      'Only the window of the app can open its page now, not a browser. Other programs use the API with your key, as before.',
+      'Before you load a model, the app says when it will run partly on the processor and be slower. The memory check now counts the context length you chose.',
+      'The bar at the bottom also shows your models, the engine and the graphics card with its temperature. While a model runs, it adds the speed of the last answer, the context length and the compression.',
+      'Chats and calls get a short name from the model after the first answer. A name you typed stays.',
+      'Agents: the answer appears word by word, also after a tool. Drag the line between Chat and Logs to make the chat wider.',
+      'API page: the list of all requests is called "Full API list", and each one has a name that says what it does.',
+      'Tables no longer cut words in narrow places. They move sideways instead.',
+      'The icon next to the clock is there as long as the app runs. What closing the window does is still your choice.',
+      'The right mouse button shows a menu of the app, with cut, copy and paste, instead of that of Edge.',
+    ],
+  },
+  {
     version: '1.6.0', date: '2026-12-29', changes: [
       'Agents: give a model a task, tools and other agents to help it. You build them on a canvas: tools hang below their agent, lines show who works with whom, and notes explain the rest.',
       'Run an agent and watch it work. Open any step to see what went in and what came out, change a result and run again from there, or give a step a fixed answer while you test.',

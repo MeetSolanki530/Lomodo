@@ -1,12 +1,13 @@
 /** Builds a small GGUF file with facts and no weights. */
-export function makeGguf(facts: Record<string, string | number | boolean | string[]>, padding = 0): Buffer {
+export function makeGguf(facts: Record<string, string | number | boolean | string[] | number[]>, padding = 0): Buffer {
   const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
   const u64 = (n: number) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
   const text = (s: string) => Buffer.concat([u64(Buffer.byteLength(s)), Buffer.from(s)]);
   const parts = [Buffer.from('GGUF'), u32(3), u64(0), u64(Object.keys(facts).length)];
   for (const [name, value] of Object.entries(facts)) {
     parts.push(text(name));
-    if (Array.isArray(value)) parts.push(u32(9), u32(8), u64(value.length), ...value.map(text));
+    if (Array.isArray(value) && typeof value[0] === 'number') parts.push(u32(9), u32(4), u64(value.length), ...value.map((n) => u32(Number(n))));
+    else if (Array.isArray(value)) parts.push(u32(9), u32(8), u64(value.length), ...value.map((v) => text(String(v))));
     else if (typeof value === 'boolean') parts.push(u32(7), Buffer.from([Number(value)]));
     else if (typeof value === 'string') parts.push(u32(8), text(value));
     else parts.push(u32(4), u32(value));
@@ -14,7 +15,9 @@ export function makeGguf(facts: Record<string, string | number | boolean | strin
   return Buffer.concat([...parts, Buffer.alloc(padding, 7)]);
 }
 
+/** One with a name that begins with 'Wide' needs 3.1 GB for a conversation of 8K tokens. */
 export const testModel = (name: string, padding = 0) => makeGguf({
+  ...(name.startsWith('Wide') ? { 'llama.block_count': 100, 'llama.embedding_length': 1024, 'llama.attention.head_count': 8 } : {}),
   'general.architecture': 'llama', 'general.name': name, 'tokenizer.ggml.tokens': ['a', 'bc', 'def'],
   'llama.context_length': 32768, 'general.license': 'mit', 'tokenizer.chat_template': '{% if enable_thinking %}',
 }, padding);

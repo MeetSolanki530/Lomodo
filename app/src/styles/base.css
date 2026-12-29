@@ -49,6 +49,19 @@
   --code-text: #92d3ac;
   --code-value: #93c0ee;
 }
+/* The colour that the person chose. Its shades tint the panels a little. Green, amber and red keep their meaning. */
+:root[data-accent] { --ground: color-mix(in srgb, var(--action) 4%, #f7f7f7); --hover: color-mix(in srgb, var(--action) 9%, var(--surface)); --selected: color-mix(in srgb, var(--action) 17%, var(--surface)); --line: color-mix(in srgb, var(--action) 16%, #e4e4e4); }
+:root[data-accent][data-theme='dark'] { --ground: color-mix(in srgb, var(--action) 3%, #171717); --hover: color-mix(in srgb, var(--action) 10%, var(--surface)); --selected: color-mix(in srgb, var(--action) 19%, var(--surface)); --line: color-mix(in srgb, var(--action) 15%, #2c2c2c); }
+:root[data-accent='teal'] { --action: #0f6470; --action-hover: #0a4c56; }
+:root[data-accent='teal'][data-theme='dark'] { --action: #5bb5c2; --action-hover: #79c8d3; --on-action: #04171a; }
+:root[data-accent='blue'] { --action: #1f5aa8; --action-hover: #174683; }
+:root[data-accent='blue'][data-theme='dark'] { --action: #7eb0ee; --action-hover: #9cc3f3; --on-action: #06162b; }
+:root[data-accent='purple'] { --action: #6b3fa0; --action-hover: #54307f; }
+:root[data-accent='purple'][data-theme='dark'] { --action: #b79ae8; --action-hover: #c9b3ef; --on-action: #170a2b; }
+:root[data-accent='pink'] { --action: #9c2f6c; --action-hover: #7b2354; }
+:root[data-accent='pink'][data-theme='dark'] { --action: #e394be; --action-hover: #ebadce; --on-action: #2a0a1b; }
+:root[data-accent='grey'] { --action: #454b47; --action-hover: #313632; }
+:root[data-accent='grey'][data-theme='dark'] { --action: #c3c8c4; --action-hover: #d8dcd9; --on-action: #141614; }
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
 /* Windows pulls a page along at its end, like rubber. The window of a program stands still. */

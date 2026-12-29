@@ -274,9 +274,9 @@ export class Runner {
     const messages: Message[] = [...(system ? [{ role: 'system', content: system }] : []), ...(tools.length ? await this.#withWords(live, agent, model, before, parent) : before)];
     for (let turn = 0; turn < agent.maxTurns; turn++) {
       const input: ModelInput = { model, messages: [...messages], tools, settings: { ...settings, ...(agent.mustUse && !turn && tools.length ? { tool_choice: 'required' } : {}) } };
-      const step = this.#open(live, { kind: 'model', agent: agent.id, name: model || 'model', parent: parent.id, input });
+      // There from the start: the page adds each word to it.
       const answer: ModelOutput = { thinking: '', text: '', calls: [] };
-      step.output = answer;
+      const step = this.#open(live, { kind: 'model', agent: agent.id, name: model || 'model', parent: parent.id, input, output: answer });
       let got;
       try {
         signal.throwIfAborted();

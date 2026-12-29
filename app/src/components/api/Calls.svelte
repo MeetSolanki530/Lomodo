@@ -19,7 +19,7 @@
   const opened = $derived(chosen ?? calls.find((c) => c.need && can(c.need, app.model))?.id ?? 'chat');
   let wanted = $state('');
   const call = $derived(calls.find((c) => c.id === opened));
-  const shown = $derived(groups.map((g) => ({ ...g, endpoints: g.endpoints.filter((e) => `${e.method} ${e.path} ${text.calls[e.id].name} ${text.groups[g.id]}`.toLowerCase().includes(wanted.trim().toLowerCase())) })).filter((g) => g.endpoints.length));
+  const shown = $derived(groups.map((g) => ({ ...g, endpoints: g.endpoints.filter((e) => `${e.method} ${e.path} ${e.path.replace(/\W+/g, ' ')} ${text.calls[e.id].name} ${text.groups[g.id]}`.toLowerCase().includes(wanted.trim().toLowerCase())) })).filter((g) => g.endpoints.length));
   function open(id: EndpointId | 'errors') {
     if (opened !== id) tester.close();
     chosen = id;

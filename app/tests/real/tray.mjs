@@ -8,12 +8,12 @@ const home = process.env.APP_HOME;
 if (!home) throw new Error('Set APP_HOME to a test folder first.');
 const folder = process.argv[2] ?? join(process.env.LOCALAPPDATA, 'Lomodo');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9334' };
+const env = { ...process.env, APP_PAGE_KEY: 'test-key', WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9334' };
 const ps = (script) => execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim();
 const ours = () => ps(`@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '${folder}\\*' -or $_.Name -eq 'llama-server.exe' -or ($_.Name -eq 'msedgewebview2.exe' -and $_.CommandLine -like '*${home}*') } | ForEach-Object Name | Sort-Object -Unique) -join ' '`);
 let bad = 0;
 const check = (name, ok, detail = '') => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', name, detail); };
-const call = (name, ...args) => fetch(`http://127.0.0.1:41734/app/call/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args) }).then((r) => r.json()).then((r) => r.result);
+const call = (name, ...args) => fetch(`http://127.0.0.1:41734/app/call/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-lomodo-page': 'test-key' }, body: JSON.stringify(args) }).then((r) => r.json()).then((r) => r.result);
 const until = async (work, seconds = 20) => { for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(200)) if (await Promise.resolve().then(work).catch(() => false)) return true; return false; };
 const window = () => { const child = spawn(join(folder, 'Lomodo.exe'), { env, stdio: 'ignore' }); child.ended = new Promise((r) => child.once('exit', r)); return child; };
 async function page() {
@@ -41,10 +41,10 @@ try {
   api = await call('settings');
   await call('saveSettings', { ...api, tray: false });
   await wait(300);
-  check('no icon with the setting off', !icon());
+  check('the icon is there with the setting off too', await until(() => icon()));
   await call('saveSettings', { ...api, tray: true });
   check('the icon appears with the setting on', await until(icon));
-  const [model] = await fetch('http://127.0.0.1:41734/app/events').then(async (r) => {
+  const [model] = await fetch('http://127.0.0.1:41734/app/events', { headers: { 'x-lomodo-page': 'test-key' } }).then(async (r) => {
     const reader = r.body.getReader(); let text = '';
     while (!/"type":"models".*\n\n/.test(text)) text += new TextDecoder().decode((await reader.read()).value);
     await reader.cancel();

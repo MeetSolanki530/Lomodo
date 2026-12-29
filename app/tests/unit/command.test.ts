@@ -153,7 +153,9 @@ describe('the lomodo program', () => {
     expect(twice.text()).toContain('already running');
     // The window gets the address of the one that runs, and leaves it running when it closes.
     const window = run();
-    await window.says(/^ready http:\/\/127\.0\.0\.1:18472\r?\n$/);
+    await window.says(/^ready http:\/\/127\.0\.0\.1:18472\/\?key=[\w-]{43}\r?\n$/);
+    // Whoever has only the address sees nothing of the app.
+    expect((await fetch('http://127.0.0.1:18472/')).status).toBe(403);
     window.child.stdin.end();
     expect(await window.ended).toBe(0);
     expect(await ask('models')).toBe(200);
@@ -239,7 +241,8 @@ describe('the lomodo program', () => {
   it('tells the window about the setting for closing it', async () => {
     const window = run();
     await window.says(/ready .*\ntray off/);
-    const call = (name: string, ...args: unknown[]) => fetch(`http://127.0.0.1:18472/app/call/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args) }).then((r) => r.json());
+    const key = /key=([\w-]+)/.exec(window.text())![1]!;
+    const call = (name: string, ...args: unknown[]) => fetch(`http://127.0.0.1:18472/app/call/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-lomodo-page': key }, body: JSON.stringify(args) }).then((r) => r.json());
     const { result } = await call('settings');
     await call('saveSettings', { ...result, tray: true });
     await window.says(/tray off\r?\ntray on/);

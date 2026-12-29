@@ -26,6 +26,38 @@ type Facts = Record<string, unknown>;
 interface Listed { id: string; downloads?: number; lastModified?: string; pipeline_tag?: string; tags?: string[]; gguf?: { architecture?: string; total?: number }; siblings?: { rfilename: string }[] }
 
 const has = (facts: Facts, tag: string) => Array.isArray(facts['general.tags']) && facts['general.tags'].includes(tag);
+/** Every so many layers one sees the whole conversation. For files that do not say it, as llama.cpp knows it. */
+const WHOLE: Record<string, number> = { gemma2: 2, gemma3: 6, gemma3n: 5, cohere2: 4, 'gpt-oss': 2, exaone4: 4 };
+/** Tokens that the engine reads in one step. */
+const STEP = 512;
+/** The memory of a conversation, as the engine sets it up: two numbers of 16 bits for each layer, head and token. */
+export function talkOf(facts: Facts): { fixed: number; each: number } | null {
+  const kind = String(facts['general.architecture']);
+  const at = (name: string, layer: number) => { const v = facts[`${kind}.${name}`]; return Number(Array.isArray(v) ? v[layer] : v); };
+  const layers = at('block_count', 0);
+  if (!layers || facts[`${kind}.attention.causal`] === false) return null;
+  const window = at('attention.sliding_window', 0) || 0;
+  const pattern = facts[`${kind}.attention.sliding_window_pattern`];
+  const every = typeof pattern === 'number' ? pattern : WHOLE[kind] ?? 4;
+  // The last layers of some models use the memory of others.
+  const own = layers - (at('attention.shared_kv_layers', 0) || 0);
+  let [fixed, each] = [0, 0];
+  for (let i = 0; i < own; i++) {
+    const heads = at('attention.head_count_kv', i);
+    const count = Number.isNaN(heads) ? at('attention.head_count', i) : heads;
+    if (!count) continue;
+    const near = window > 0 && (Array.isArray(pattern) ? Boolean(pattern[i]) : (i + 1) % every !== 0);
+    const usual = at('embedding_length', i) / at('attention.head_count', i);
+    const wide = (name: string) => (near && at(`attention.${name}_length_swa`, i)) || at(`attention.${name}_length`, i) || usual;
+    const bytes = 2 * count * (wide('key') + wide('value'));
+    if (!Number.isFinite(bytes)) return null;
+    // Counted in steps of 256 tokens.
+    if (near) fixed += bytes * Math.ceil((window + STEP) / 256) * 256;
+    else each += bytes;
+  }
+  return { fixed, each };
+}
+
 function poolingOf(facts: Facts): number {
   const kind = facts['general.architecture'];
   // Old rerankers do not name their pooling, but read text in both directions, which no chat model does.
@@ -119,6 +151,7 @@ export class Library {
           name: String(facts['general.name'] ?? basename(name, '.gguf')),
           bytes: size + (vision ? statSync(join(root, vision)).size : 0),
           quant: quantOf(name), contextMax: Number(facts[`${kind}.context_length`] ?? 0),
+          ...(embeds || (decision && !chats) ? {} : { talk: talkOf(facts) ?? undefined }),
           audioIn, audioOut,
           vision: sees,
           // The LFM3 models that speak share a template with those that think, but always answer directly.

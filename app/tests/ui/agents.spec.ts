@@ -278,6 +278,56 @@ test.describe('with refused forms', () => {
   });
 });
 
+test('the answer after a tool appears word by word', async ({ page, app }) => {
+  writeFileSync(join(app, 'boat.txt'), 'Berth 27');
+  await make(page, /^Knows your files/);
+  await square(page, 'file-finder').dblclick();
+  await page.getByLabel('Folder for files').fill(app);
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await saved(page, 'file-finder')).folder).toBe(app);
+  await ask(page, 'Answer slowly: call read_file {"path":"boat.txt"}');
+  // The first words are there while the last one is not written yet.
+  await expect(chat(page).locator('.said')).toContainText('First word');
+  expect(await chat(page).locator('.said').innerText()).not.toContain('last.');
+  await expect(button(page, 'Stop run')).toBeVisible();
+  await expect(chat(page).locator('.said')).toHaveText('First word, then the last.');
+});
+
+test('the chat gets wider with the mouse and with the keys, and stays so', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 800 });
+  await make(page, /^Empty/);
+  await ask(page, 'Hello there');
+  await expect(chat(page)).toContainText('Test reply');
+  const line = page.getByRole('separator', { name: 'Width of the chat' });
+  const wide = async () => (await chat(page).boundingBox())!.width;
+  const before = await wide();
+  const at = (await line.boundingBox())!;
+  await page.mouse.move(at.x + 4, at.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 304, at.y + 100, { steps: 5 });
+  await page.mouse.up();
+  expect(Math.abs((await wide()) - before - 300)).toBeLessThan(15);
+  await page.screenshot({ path: 'shots/agent-wide-chat.png' });
+  const dragged = await wide();
+  await line.press('ArrowLeft');
+  await expect.poll(wide).toBeLessThan(dragged - 40);
+  const chosen = await wide();
+  await page.reload();
+  await page.getByRole('navigation').getByRole('button', { name: 'Agents', exact: true }).click();
+  await button(page, 'agent').click();
+  await page.getByRole('button', { name: /^Logs/ }).click();
+  await expect.poll(async () => Math.abs((await wide().catch(() => 0)) - chosen)).toBeLessThan(3);
+  await line.dblclick();
+  await expect.poll(async () => Math.abs((await wide()) - before)).toBeLessThan(3);
+  // Far beyond the edge, both sides stay usable.
+  const now = (await line.boundingBox())!;
+  await page.mouse.move(now.x + 4, now.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(1495, now.y + 100, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByLabel('Stop before every tool')).toBeInViewport();
+});
+
 test('fits a small window, and a run of another app shows up', async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 560 });
   await make(page, /^Empty/);

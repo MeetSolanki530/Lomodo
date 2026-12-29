@@ -1,9 +1,9 @@
 import { closeSync, openSync, readSync } from 'node:fs';
 
-type Value = string | number | boolean | null | string[];
+type Value = string | number | boolean | null | string[] | number[];
 const SIZES: Record<number, number> = { 0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8 };
 
-/** Reads the facts at the start of a GGUF file. Long lists (the vocabulary) are skipped. */
+/** Reads the facts at the start of a GGUF file. Long lists (the vocabulary) are skipped, short ones have a value for each layer. */
 export function parseGguf(data: Buffer): Record<string, Value> {
   if (data.toString('latin1', 0, 4) !== 'GGUF') throw new Error('This is not a GGUF file.');
   const facts: Record<string, Value> = {};
@@ -45,7 +45,10 @@ export function parseGguf(data: Buffer): Record<string, Value> {
       const count = size();
       if (item === 8 && count <= 64) facts[name] = Array.from({ length: count }, text);
       else if (item === 8) for (let i = 0; i < count; i++) { const n = size(); at += n; }
-      else if (SIZES[item]) at += SIZES[item] * count;
+      else if (SIZES[item] && count <= 512) {
+        if (at + SIZES[item] * count > data.length) throw new RangeError('end');
+        facts[name] = Array.from({ length: count }, () => Number(scalar(item)));
+      } else if (SIZES[item]) at += SIZES[item] * count;
       else throw new Error('Nested lists are not supported.');
     }
   } catch (error) {

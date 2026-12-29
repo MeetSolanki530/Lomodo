@@ -8,6 +8,8 @@
   import { App } from './lib/app.svelte.ts';
   import { createBackend } from './lib/backend/index.ts';
   import { shareCall } from './lib/call/window.svelte.ts';
+  import RightClick from './components/RightClick.svelte';
+  import { paint } from './lib/accent.ts';
   import { identity } from './lib/identity.ts';
   import { strings } from './lib/strings.ts';
   import ApiScreen from './screens/ApiScreen.svelte';
@@ -47,6 +49,8 @@
     dark.addEventListener('change', apply);
     return () => dark.removeEventListener('change', apply);
   });
+
+  $effect(() => { if (app.settings) paint(app.settings.accent); });
 
   function shortcut(event: KeyboardEvent) {
     if (!event.ctrlKey || event.altKey || event.shiftKey) return;
@@ -150,6 +154,7 @@
  {#if !calling}<StatusBar {app} />{/if}
  {#if app.talking && !calling}<CallPop {app} />{/if}
  <Tip />
+ <RightClick />
 </div>
 
 <style>

@@ -19,8 +19,8 @@ export const count = (n: number) => new Intl.NumberFormat('en', { notation: 'com
 
 /** Room for the conversation and the engine's own buffers. A rough allowance. */
 export const WORKING_ROOM = 0.6 * 1024 ** 3;
-export function fitOf(bytes: number, gpu: number, ram: number): Fit {
-  const need = bytes + WORKING_ROOM;
+export function fitOf(bytes: number, gpu: number, ram: number, room = WORKING_ROOM): Fit {
+  const need = bytes + room;
   if (need <= gpu) return 'gpu';
   return need <= gpu + ram * 0.7 ? 'split' : 'none';
 }

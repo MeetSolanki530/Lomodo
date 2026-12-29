@@ -149,6 +149,8 @@ fn build(app: &AppHandle, home: &Url) -> tauri::Result<()> {
         // for the microphone. Without this, one wrong click would block it for good, with no way back in this window.
         .on_permission_request(|_, kind| match kind {
             PermissionKind::Microphone => PermissionResponse::Allow,
+            // For "Paste" in the menu of the right mouse button.
+            PermissionKind::ClipboardRead => PermissionResponse::Allow,
             _ => PermissionResponse::Default,
         })
         // Links in answers open in the normal browser, never in this window.

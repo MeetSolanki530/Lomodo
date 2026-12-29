@@ -85,7 +85,7 @@ Ask a yes or no question, let the model pick one of several answers, or place th
 
 ### Test the API inside the app
 
-The **API** page is a playground. Choose a model, instructions, functions or a JSON schema, chat with it, and press **Code** for the same request in Python, JavaScript or curl. It can send as OpenAI Responses, OpenAI Chat or Anthropic Messages. **All calls** lists the whole API with its fields.
+The **API** page is a playground. Choose a model, instructions, functions or a JSON schema, chat with it, and press **Code** for the same request in Python, JavaScript or curl. It can send as OpenAI Responses, OpenAI Chat or Anthropic Messages. **Full API list** lists the whole API with its fields.
 
 ![Trying the OpenAI Responses API on a local model](docs/api.png)
 
@@ -413,6 +413,8 @@ The setup adds the `lomodo` command.
 **Can an agent damage something?** File tools only open the folder you choose. Writing files, PowerShell, web pages and MCP tools ask you first, unless you turn that off. MCP servers and PowerShell are not limited to a folder, so read what they want to do before you allow it.
 
 **Can other devices use the API?** Yes, if you allow it on the **API** page. They need your key.
+
+**Can I open Lomodo in a browser?** No. Its chats and settings only open in its own window. Browsers and other programs on your PC can use the API, and need your key.
 
 **Does it keep running when I close the window?** Only if you want. In **Settings**, set **Closing the window** to **Keeps the API running**. Lomodo then stays next to the clock.
 

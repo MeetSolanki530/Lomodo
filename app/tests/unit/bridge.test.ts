@@ -256,7 +256,7 @@ describe('Library', () => {
 const setup = (port: number) => {
   vi.stubEnv('ENGINE_COMMAND', JSON.stringify([process.execPath, join(import.meta.dirname, '../fixtures/engine.mjs')]));
   vi.stubEnv('GPU_INFO', 'NVIDIA GeForce RTX 3050 Ti Laptop GPU, 4096, 1000, 92');
-  let settings = { port, network: false, key: 'sk-test', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 1024, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, voice: 'male', readAloud: false, theme: 'system' as const, sidebar: true, autoLoad: false, tray: false, updates: true };
+  let settings = { port, network: false, key: 'sk-test', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 1024, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, voice: 'male', readAloud: false, theme: 'system' as const, accent: 'green' as const, sidebar: true, autoLoad: false, tray: false, updates: true };
   const store = new Store(join(home, 'api.db'), { folder: home });
   closers.push(() => store.close());
   const engine = new Engine(() => home, home, join(home, 'engine.log'), () => settings, new Gateway(store, () => settings.key, () => [model('good'), model('spare')]), () => {});
@@ -354,6 +354,23 @@ describe('Engine', () => {
     expect(engine.status).toMatchObject({ state: 'running', modelId: 'e' });
     await engine.load(model('chat'));
     await expect(engine.embed(['x'])).rejects.toThrow('cannot make embeddings');
+  });
+  it('counts the length of the context before it loads, and says which one fits', async () => {
+    const { engine, model, change } = setup(18438);
+    // A graphics card that is full.
+    vi.stubEnv('GPU_INFO', 'Test, 1000, 1000, 0');
+    await engine.start();
+    engine.freeMemory = () => 4 * 1024 ** 3;
+    // 1 GB for 8K tokens. The tests use a context of 4096.
+    const wide = { ...model('wide'), bytes: 1024 ** 3, talk: { fixed: 0, each: 131_072 } };
+    await engine.load(wide);
+    expect(engine.status.modelId).toBe('wide');
+    await engine.stop();
+    engine.freeMemory = () => 2.6 * 1024 ** 3;
+    await expect(engine.load(wide)).rejects.toThrow(/Not enough free memory for wide\. It needs about 3\.0 GB[^K]*$/);
+    change({ context: 8192 });
+    engine.freeMemory = () => 3.2 * 1024 ** 3;
+    await expect(engine.load(wide)).rejects.toThrow('With a context length of 4K tokens in Settings it fits.');
   });
   it('refuses a model without enough memory', async () => {
     const { engine, model } = setup(18438);

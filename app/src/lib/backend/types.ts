@@ -11,6 +11,8 @@ export interface Model {
   bytes: number;
   quant: string;
   contextMax: number;
+  /** Bytes for the memory of a conversation: a fixed part, and for each token. Missing when its file does not say. */
+  talk?: { fixed: number; each: number };
   /** What it can take in and give out, besides text. */
   vision: boolean;
   audioIn: boolean;
@@ -99,6 +101,8 @@ export interface Status {
   /** Percent of the whole PC, not only this app. */
   gpuLoad: number;
   cpuLoad: number;
+  /** Of the graphics card, in degrees Celsius. */
+  gpuHeat?: number;
   engine: string;
   /** Voices of the model in use. Empty when it cannot speak. */
   voices: string[];
@@ -196,6 +200,8 @@ export interface Settings {
   voice: string;
   readAloud: boolean;
   theme: 'system' | 'light' | 'dark';
+  /** The colour of buttons and of what is chosen. */
+  accent: 'green' | 'teal' | 'blue' | 'purple' | 'pink' | 'grey';
   /** The list of chats is shown beside the chat. */
   sidebar: boolean;
   /** A request of another app loads the model it names. */

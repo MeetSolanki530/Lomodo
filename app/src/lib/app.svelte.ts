@@ -8,6 +8,8 @@ import type { Phrase } from './call/tune.ts';
 import { type Kind, questionFrom } from './decisions.ts';
 import { writesSpeech } from './endpoints.ts';
 import { titleFrom } from './format.ts';
+import { nameOf } from './naming.ts';
+import { placeNow } from './room.ts';
 import { strings } from './strings.ts';
 import { choiceOf, choicesOf } from './thinking.ts';
 import { type Comparison, compare, linesOf } from './similarity.ts';
@@ -22,6 +24,8 @@ export class App {
   status = $state<Status | null>(null);
   models = $state<Model[]>([]);
   downloads = $state<Download[]>([]);
+  /** Of the last answer in the chat. */
+  speed = $state<{ modelId: string; perSecond: number } | null>(null);
   /** A newer version of the app itself. */
   update = $state<Update>({ state: 'unknown' });
   chats = $state<ChatSummary[]>([]);
@@ -76,6 +80,9 @@ export class App {
 
   #reply: AbortController | null = null;
   #voice: AbortController | null = null;
+  #naming: AbortController | null = null;
+  /** Names that the model gave. One that a person typed is never replaced. */
+  #named = new Map<string, string>();
   #listening: AbortController | null = null;
   #opening = 0;
   #off: () => void;
@@ -121,6 +128,7 @@ export class App {
   async startCall() {
     if (this.talking || this.calling) return;
     this.calling = true;
+    this.#naming?.abort();
     try {
       // Calling again also works when the model was unloaded, or another one was loaded meanwhile.
       const last = this.models.find((m) => m.id === this.call?.model.id);
@@ -195,6 +203,30 @@ export class App {
     const title = titleFrom(messages.find((m) => m.role === 'assistant')!.text);
     const chat: Chat = { id: crypto.randomUUID(), title, updated: Date.now(), messages, call: { model: call.model.name, began: call.began, seconds: call.seconds, answers: call.answers, usual: Math.round(call.usual) } };
     if (await this.attempt(() => this.#save(chat)) && this.call === call) this.lastCall = chat.id;
+    // The questions are only sound, so the answers have to be enough.
+    const said = messages.filter((m) => m.text).map((m) => (m.role === 'user' ? `Me: ${m.text}` : m.text)).join('\n');
+    await this.#name(chat.id, title, [{ id: '', role: 'user', text: `This was said in a call:\n${said.slice(0, 4000)}` }]);
+  }
+
+  /** Lets the model name a chat that still has the name 'title', which nobody typed. Quietly, and only while nothing else needs the model. */
+  async #name(id: string, title: string, messages: Message[]) {
+    if (!this.ready || !this.model?.chats || this.replying || this.talking) return;
+    this.#naming?.abort();
+    const control = new AbortController();
+    this.#naming = control;
+    const name = await nameOf(this.backend.streamChat, this.model.id, messages, control.signal);
+    if (this.#naming === control) this.#naming = null;
+    if (!name || control.signal.aborted || this.chats.find((c) => c.id === id)?.title !== title) return;
+    this.#named.set(id, name);
+    await this.renameChat(id, name);
+  }
+  /** After the first answer, and again after the second when the chat began with no more than a greeting. */
+  #nameChat(chat: Chat) {
+    const asked = chat.messages.filter((m) => m.role === 'user');
+    const first = asked[0]?.text ?? '';
+    const given = [titleFrom(first), titleFrom(chat.messages.find((m) => m.role === 'assistant')?.text.replace(/[*#`_]/g, '') ?? ''), this.#named.get(chat.id)];
+    if (asked.length > 2 || (asked.length === 2 && first.length > 24) || !given.includes(chat.title)) return;
+    return this.#name(chat.id, chat.title, $state.snapshot(chat.messages) as Message[]);
   }
 
   /** A copy of a call, where it goes on in writing. */
@@ -297,6 +329,7 @@ export class App {
   }
 
   async #answer(chat: Chat) {
+    this.#naming?.abort();
     // The engine does one thing at a time.
     this.call?.hangUp('busy');
     this.silence();
@@ -317,7 +350,7 @@ export class App {
         if (asleep) began = performance.now();
         asleep = false;
         if (delta.type === 'thinking') reply.thinking = (reply.thinking ?? '') + delta.text;
-        else if (delta.type === 'stats') reply.stats = delta.stats;
+        else if (delta.type === 'stats') { reply.stats = delta.stats; this.speed = { modelId: request.modelId, perSecond: delta.stats.perSecond }; }
         else if (delta.type === 'shortened') reply.shortened = true;
         else if (delta.type === 'full') reply.end = 'full';
         else {
@@ -338,7 +371,10 @@ export class App {
       }
       if (this.chats.some((c) => c.id === chat.id)) await this.attempt(() => this.#save(chat));
     }
-    if (!reply.end && reply.text && this.settings?.readAloud && this.model?.audioOut && this.chat === chat) void this.speak(reply);
+    if (reply.end || !reply.text) return;
+    const aloud = this.settings?.readAloud && this.model?.audioOut && this.chat === chat ? this.speak(reply) : null;
+    // The voice comes first, the name of the chat can wait.
+    void Promise.resolve(aloud).then(() => this.#nameChat(chat));
   }
 
   /** Finds the texts that are closest in meaning to the question. */
@@ -437,6 +473,13 @@ export class App {
   /** Opens the page that shows the progress. */
   async download(repo: string, file: string, withHelper: boolean) {
     if (await this.attempt(() => this.backend.download(repo, file, withHelper))) this.screen = 'downloads';
+  }
+
+  /** Said before a model is loaded, when it will not run on the graphics card alone. */
+  warnOf(model: Model): 'split' | 'none' | null {
+    if (!this.status || !this.settings || model.id === this.status.modelId) return null;
+    const place = placeNow(model, this.status, this.settings.context, this.model);
+    return place === 'gpu' ? null : place;
   }
 
   async unload() {

@@ -31,12 +31,13 @@
   .body :global(pre:focus-visible) { outline-offset: -2px; }
   .body :global(pre code) { background: none; padding: 0; }
   .body :global(a) { color: var(--action); text-underline-offset: 3px; }
-  .body :global(table) { border-collapse: collapse; width: 100%; margin-bottom: 12px; }
+  .body :global(.table) { overflow-x: auto; margin-bottom: 12px; scrollbar-width: thin; }
+  .body :global(table) { border-collapse: collapse; width: 100%; overflow-wrap: normal; }
   .body :global(:is(td, th)) { border-bottom: 1px solid var(--line); padding: 8px 12px; }
   .body :global(th) { font-weight: 650; }
   .body :global(:is(td, th):not([align])) { text-align: left; }
   /* A table already ends with a line. */
-  .body :global(table + hr) { display: none; }
+  .body :global(.table + hr) { display: none; }
   .body :global(hr) { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
   .body :global(math) { font-size: 1.1em; }
   .body :global(math[display='block']) { margin: 0 0 14px; padding: 2px 0; overflow-x: auto; overflow-y: hidden; }

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/lib/app.svelte.ts';
-import type { AppEvent, Backend, Chat, Settings } from '../../src/lib/backend/types.ts';
+import { REQUEST, cleanName } from '../../src/lib/naming.ts';
+import type { AppEvent, Backend, Chat, ChatRequest, Settings } from '../../src/lib/backend/types.ts';
 
 const model = { id: 'm', name: 'Test', short: 'test', chats: true, transcribes: false, whisper: false, decides: false, bytes: 1, quant: '', contextMax: 0, vision: true, audioIn: true, audioOut: false, thinking: true, embeds: false, licence: '' };
 const status = (modelId: string | null): AppEvent => ({
@@ -11,10 +12,14 @@ const status = (modelId: string | null): AppEvent => ({
 let saved: Map<string, Chat>;
 let backend: Backend;
 let app: App;
+/** What the model answers when it is asked for the name of a chat. */
+let name: string;
+let asked: string[][];
 beforeEach(async () => {
+  [name, asked] = ['', []];
   saved = new Map();
   let emit: (event: AppEvent) => void = () => {};
-  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 0, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, voice: '', readAloud: false, theme: 'system', sidebar: true, autoLoad: true, tray: false, updates: true };
+  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 0, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, voice: '', readAloud: false, theme: 'system', accent: 'green' as const, sidebar: true, autoLoad: true, tray: false, updates: true };
   backend = {
     onEvent(listener) { emit = listener; return () => {}; },
     chats: async () => [...saved.values()].map(({ messages: _, ...rest }) => rest),
@@ -26,7 +31,8 @@ beforeEach(async () => {
     saveSettings: async (next: Settings) => { if (next.port < 1024) throw new Error('bad port'); settings = next; },
     load: async (id: string) => emit(status(id)),
     unload: async () => emit(status(null)),
-    async *streamChat() {
+    async *streamChat({ messages }: ChatRequest) {
+      if (messages.at(-1)!.text === REQUEST) { asked.push(messages.map((m) => m.text)); if (name) yield { type: 'text', text: name }; return; }
       yield { type: 'thinking', text: 'hm' };
       yield { type: 'text', text: 'answer' };
       yield { type: 'stats', stats: { tokens: 2, perSecond: 30 } };
@@ -59,6 +65,43 @@ describe('App', () => {
   it('names a chat that began with only a sound after its answer', async () => {
     await app.send('', { audio: ['data:audio/wav;base64,UklG'] });
     expect(saved.get(app.chat!.id)!.title).toBe('answer');
+  });
+  it('lets the model name a chat, and never replaces a name that was typed', async () => {
+    const settled = () => new Promise((done) => setTimeout(done, 5));
+    name = '**Title:** "Low tide in Whitby."\n';
+    await app.send('When can I walk under the pier tomorrow?');
+    await settled();
+    // The whole talk stands before the request, as it was sent, so the model need not read it again.
+    expect(asked).toEqual([['When can I walk under the pier tomorrow?', 'answer', REQUEST]]);
+    expect([saved.get(app.chat!.id)!.title, app.chats[0]!.title, app.chat!.title]).toEqual(Array(3).fill('Low tide in Whitby'));
+    await app.send('And on Sunday?');
+    await settled();
+    expect(asked).toHaveLength(1);
+    // After a greeting the second question says more. A third one changes nothing.
+    await app.openChat(null);
+    name = 'Conversation topic';
+    await app.send('hii');
+    await settled();
+    expect(app.chats[0]!.title).toBe('hii');
+    name = 'Fixing a flat tyre';
+    await app.send('My bicycle has a flat tyre');
+    await settled();
+    name = 'Other';
+    await app.send('Thanks');
+    await settled();
+    expect([asked.length, app.chats[0]!.title]).toEqual([3, 'Fixing a flat tyre']);
+    await app.openChat(null);
+    await app.send('hey');
+    await settled();
+    await app.renameChat(app.chat!.id, 'Mine');
+    await app.send('What is a sloop?');
+    await settled();
+    expect(app.chats[0]!.title).toBe('Mine');
+  });
+  it('takes only a name for a name', () => {
+    expect(['"Tide times."', 'Topic: Flat tyre', '\n\n# **Brot backen**\nThis is why', '潮汐时间。', '  ', `This conversation is about ${'many things '.repeat(5)}`].map(cleanName)).toEqual(['Tide times', 'Flat tyre', 'Brot backen', '潮汐时间', '', '']);
+    expect(['Conversation topic', 'Greeting', 'Casual greeting exchange', 'General chat'].map(cleanName)).toEqual(['', '', '', '']);
+    expect(cleanName('Greeting cards for a wedding')).toBe('Greeting cards for a wedding');
   });
   it('ignores empty messages and messages without a loaded model', async () => {
     await app.send('   ');

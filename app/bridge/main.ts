@@ -8,6 +8,7 @@ import * as actions from './actions.ts';
 import { pickModel, served, usage, waiting } from './command.ts';
 import { type Listeners, type Service, createService, folders, homeFolder } from './service.ts';
 import { Setup } from './engine/setup.ts';
+import { NOTICE, atDoor, cookieFor, newPageKey, withKey } from './door.ts';
 import { takeSeat } from './single.ts';
 
 // The service of the installed app. The window starts it and reads the address from its output.
@@ -41,10 +42,17 @@ function writeLine(file: string, line: string) {
   }
 }
 
-export function servePage(page: string, service: Pick<Service, 'handle' | 'upgrade'>): Server {
+/** With a key, only who knows it gets anything. */
+export function servePage(page: string, service: Pick<Service, 'handle' | 'upgrade'>, key = ''): Server {
   const root = resolve(page) + sep;
   const server = createServer((request, response) => {
+    // Such as '//', which is no address and would end the service.
+    if (!URL.canParse(request.url ?? '/', 'http://app')) return void response.writeHead(400).end();
     const { pathname } = new URL(request.url ?? '/', 'http://app');
+    const door = atDoor(request, key);
+    // The key does not stay in the address.
+    if (door === 'enter') return void response.writeHead(303, { Location: pathname, 'Set-Cookie': cookieFor(key), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).end();
+    if (door === 'out') return void response.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" }).end(NOTICE);
     if (pathname.startsWith('/app/')) {
       request.url = request.url!.slice('/app'.length);
       return void service.handle(request, response);
@@ -60,6 +68,7 @@ export function servePage(page: string, service: Pick<Service, 'handle' | 'upgra
     }).end(readFileSync(file));
   });
   return server.on('upgrade', (request, socket, head) => {
+    if (!URL.canParse(request.url ?? '/', 'http://app') || atDoor(request, key) !== 'in') return void socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     request.url = request.url!.replace(/^\/app(?=\/)/, '');
     service.upgrade(request, socket, head);
   });
@@ -75,9 +84,10 @@ async function listen(server: Server, port: number) {
 /** The service and its page, on the usual port or any free one. */
 async function open(listeners: Listeners) {
   const service = createService(listeners);
-  const server = servePage(join(here, 'page'), service);
+  const key = newPageKey();
+  const server = servePage(join(here, 'page'), service, key);
   await listen(server, Number(process.env.APP_PORT ?? PORT)).catch(() => listen(server, 0));
-  return { service, address: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  return { service, address: withKey(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, key) };
 }
 
 async function prepared(service: Service) {

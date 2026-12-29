@@ -161,6 +161,7 @@ createServer(async (request, response) => {
     tell({ reasoning_content: 'I look at the **question**.' });
     await wait(60);
     if (open) tell({ tool_calls: [{ index: 0, id: `c${results.length}`, type: 'function', function: { name: open[1], arguments: open[2] } }] });
+    else if (String(messages[from].content).includes('slowly')) for (const word of ['First ', 'word, ', 'then ', 'the ', 'last.']) { tell({ content: word }); await wait(700); }
     else tell({ content: `I got **${results.map((m) => m.content.split('\n')[0]).join(', ')}**.` });
     tell({}, { timings: { prompt_n: 20, cache_n: 0, predicted_n: 9, predicted_per_second: 41.5 } });
     return response.end('data: [DONE]\n\n');
@@ -179,6 +180,8 @@ createServer(async (request, response) => {
   const asked = JSON.stringify(messages.at(-1).content);
   response.writeHead(200, { 'Content-Type': 'text/event-stream' });
   const say = (delta, more = {}) => response.write(`data: ${JSON.stringify({ choices: [{ delta }], ...more })}\n\n`);
+  // The name of a chat. Most tests look for the first words, so only this one gets a better name.
+  if (asked.includes('Name the topic of this conversation')) { if (JSON.stringify(messages).includes('sailing')) say({ content: '**Title:** "Sailing to Skye"' }); return response.end('data: [DONE]\n\n'); }
   if (how.enable_thinking) say({ reasoning_content: `Checking the **question**.${asked.includes('much thinking') ? Array.from({ length: 40 }, (_, i) => `\n\nstep ${i + 1}`).join('') : ''}` });
   for (let i = 0; asked.includes('long') && i < 500 && !response.destroyed; i++) { say({ content: 'word ' }, { timings: { predicted_n: i + 1, predicted_per_second: 41.5 } }); await wait(20); }
   if (asked.includes('formula')) for (const part of ['So \\( \\fr', 'ac{2}{3} \\times 12 = 8 \\) holds.\n\n\\[\nx', '^2 = 4\n\\]\n\nIt costs $5.\n\n']) { say({ content: part }); await wait(20); }

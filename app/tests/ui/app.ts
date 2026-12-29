@@ -53,7 +53,7 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
     const server = spawn(process.execPath, command, {
       cwd: project, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true,
       env: {
-        ...process.env, APP_PORT: String(port), APP_ENGINES: '', ENGINE_URL: `${hub.url}/release/`, UPDATE_URL: `${hub.url}/latest`, APP_HOME: home, HF_URL: hub.url, VITE_CACHE: `node_modules/.vite-ui-${info.parallelIndex}`,
+        ...process.env, APP_PAGE_KEY: 'test-key', APP_PORT: String(port), APP_ENGINES: '', ENGINE_URL: `${hub.url}/release/`, UPDATE_URL: `${hub.url}/latest`, APP_HOME: home, HF_URL: hub.url, VITE_CACHE: `node_modules/.vite-ui-${info.parallelIndex}`,
         GPU_INFO: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU, 4096, 1000, 92',
         ...(engine === 'ready' ? { ENGINE_COMMAND: JSON.stringify([process.execPath, join(project, 'tests/fixtures/engine.mjs')]) } : {}),
       },
@@ -63,8 +63,8 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
     page.on('console', (m) => { if (m.type() === 'error' && !(refusals && /status of [45]00/.test(m.text()))) errors.push(m.text()); });
     const url = `http://127.0.0.1:${port}`;
     try {
-      await expect.poll(() => fetch(url).then((r) => r.status, () => 0), { timeout: 20_000 }).toBe(200);
-      await page.goto(url);
+      await expect.poll(() => fetch(url).then((r) => r.status, () => 0), { timeout: 20_000 }).toBe(process.env.APP_BUILT ? 403 : 200);
+      await page.goto(`${url}/?key=test-key`);
       await expect(page.getByLabel('Message')).toBeVisible();
       await use(home);
       expect(errors).toEqual([]);

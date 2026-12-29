@@ -1,4 +1,4 @@
-//! The icon next to the clock, which stays when the window is closed.
+//! The icon next to the clock. It is there while the app runs, and stays without the window if the person wants that.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
@@ -15,16 +15,16 @@ pub fn is_on() -> bool {
     ON.load(Ordering::SeqCst)
 }
 
-pub fn show(app: &AppHandle, on: bool) {
+/// 'stays' is what closing the window does: leave the app running, or end it.
+pub fn show(app: &AppHandle, stays: bool) {
     let handle = app.clone();
     // Without an icon there would be no way back, so then closing the window ends the app.
     let _ = app.run_on_main_thread(move || {
         let done = match handle.tray_by_id(ID) {
-            Some(icon) => icon.set_visible(on),
-            None if on => build(&handle),
-            None => Ok(()),
+            Some(_) => Ok(()),
+            None => build(&handle),
         };
-        ON.store(on && done.is_ok(), Ordering::SeqCst);
+        ON.store(stays && done.is_ok(), Ordering::SeqCst);
     });
 }
 

@@ -53,7 +53,8 @@ function convert(marked: Marked, markdown: string): string {
   return drawn.length ? html.replace(place, (_, n) => drawn[Number(n)] ?? '') : html;
 }
 
-export const toHtml = (markdown: string) => convert(reader, markdown);
+/** A wide table moves sideways in its own frame, so that its words need not be cut. */
+export const toHtml = (markdown: string) => convert(reader, markdown).replace(/<table>/g, '<div class="table"><table>').replace(/<\/table>/g, '</table></div>');
 /** The same page, with formulas in words. */
 export const toSpokenHtml = (markdown: string) => convert(speaker, markdown);
 

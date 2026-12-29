@@ -66,6 +66,8 @@ describe('a run', () => {
     const agent = add(at, { name: 'sums', instructions: 'Use the tool.', tools: [own('calculate')], temperature: 0, effort: 'off' });
     const pieces: RunEvent[] = [];
     at.runner.on((e) => pieces.push(e));
+    const begun: unknown[] = [];
+    at.runner.on((e) => { if (e.type === 'step' && e.step.kind === 'model' && e.step.state === 'running') begun.push(JSON.parse(JSON.stringify(e.step.output))); });
     const run = await finish(at, agent, 'How much is 12 times 7?');
     expect(run).toMatchObject({ state: 'done', output: 'It is 84.', tokensIn: 30, tokensOut: 6 });
     expect(names(run)).toEqual(['agent:sums:done', 'model:alpha:done', 'tool:calculate:done', 'model:alpha:done']);
@@ -75,6 +77,8 @@ describe('a run', () => {
       { role: 'assistant', content: '', reasoning_content: 'A sum.', tool_calls: [{ id: 'c10', type: 'function', function: { name: 'calculate', arguments: '{"sum":"12*7"}' } }] },
       { role: 'tool', tool_call_id: 'c10', name: 'calculate', content: '84' },
     ]);
+    // The page puts the words into the answer it was told about first.
+    expect(begun).toEqual([{ thinking: '', text: '', calls: [] }, { thinking: '', text: '', calls: [] }]);
     expect(pieces.filter((e) => e.type === 'piece').map((e) => (e as { text?: string }).text ?? '').join('')).toBe('It is 84.');
     expect(at.book.run(run.id)).toEqual(run);
   });

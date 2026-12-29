@@ -15,7 +15,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   await page.goto(app);
   await page.getByRole('navigation').getByRole('button', { name: 'API', exact: true }).click();
-  await page.getByRole('tab', { name: 'All calls' }).click();
+  await page.getByRole('tab', { name: 'Full API list' }).click();
   const result = page.locator('.result');
   const send = page.getByRole('button', { name: 'Send', exact: true });
 
@@ -42,7 +42,7 @@ try {
   const wanted = { 'Plain text': (t) => /yeast|proof|rise|rose|ferment/i.test(t), 'JSON by schema': json, 'Tool call': (t) => /track_parcel\(.*2218.*\)/is.test(t), Picture: (t) => /blue/i.test(t),
     'Typed question': (t) => /egg|onion|bread|toast/i.test(t), 'Spoken question': (t) => t.trim().length > 3 };
 
-  for (const endpoint of ['Chat completions', 'Responses', 'Messages', 'Text to speech', 'Speech to text', 'Live voice'].filter((e) => e.includes(only))) {
+  for (const endpoint of ['Chat with a model', 'Ask, and keep the answer', 'Chat in the Anthropic form', 'Read a text aloud', 'Write down a recording', 'Talk with a model live'].filter((e) => e.includes(only))) {
     const row = page.getByRole('button', { name: new RegExp(`${endpoint}$`) });
     await row.click();
     if (await send.isDisabled()) { console.log('--  ', endpoint, 'needs another model'); continue; }
@@ -55,10 +55,10 @@ try {
       for (const s of streams) for (const t of thinks) {
         if (s !== undefined) await stream.setChecked(s);
         if (t !== undefined) await think.setChecked(t);
-        const voice = endpoint === 'Live voice';
+        const voice = endpoint === 'Talk with a model live';
         // Text to speech answers with sound only.
-        await run([endpoint, kind, s ? 'stream' : '', t ? 'think' : ''].filter(Boolean).join(', '), endpoint === 'Text to speech' ? () => true : wanted[kind] ?? ((x) => x.length > 5), s || voice, t);
-        if (voice || endpoint === 'Text to speech') {
+        await run([endpoint, kind, s ? 'stream' : '', t ? 'think' : ''].filter(Boolean).join(', '), endpoint === 'Read a text aloud' ? () => true : wanted[kind] ?? ((x) => x.length > 5), s || voice, t);
+        if (voice || endpoint === 'Read a text aloud') {
           const seconds = await page.evaluate(async () => { const a = document.querySelector('.result audio'); if (!a) return 0; const c = new AudioContext(); return (await c.decodeAudioData(await (await fetch(a.src)).arrayBuffer())).duration; });
           if (!(seconds > 0.4)) bad++;
           console.log(seconds > 0.4 ? 'ok  ' : 'FAIL', `  sound of ${seconds.toFixed(1)} s`);

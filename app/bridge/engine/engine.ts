@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { ApiRequest, Decisions, Embeddings, Settings, Status } from '../../src/lib/backend/types.ts';
 import { WORKING_ROOM, fitOf, memoryGb } from '../../src/lib/format.ts';
+import { RESERVE, roomFor } from '../../src/lib/room.ts';
 import { type Gateway, why } from '../api/gateway.ts';
 import { LAST_TOKEN, RANK, type LocalModel } from '../models/library.ts';
 import { WHISPER } from './builds.ts';
@@ -18,8 +19,6 @@ const run = promisify(execFile);
 /** Settings the engine only reads when it starts. */
 const launchKeys = ['context', 'thinkTokens'] as const;
 
-/** RAM that stays free for Windows and other programs when a model is loaded. */
-const RESERVE = 1024 ** 3;
 /** With less free RAM than this for three seconds, the model is unloaded before Windows starts to hang. */
 const DANGER = 512 * 1024 ** 2;
 /** Longest text for an embedding model, in tokens. More takes much memory, and long texts are found less well. */
@@ -101,9 +100,9 @@ export class Engine {
     if (passed > 0) change.cpuLoad = Math.round(100 * (1 - (now.idle - this.#cpu.idle) / passed));
     this.#cpu = now;
     try {
-      const { stdout } = process.env.GPU_INFO ? { stdout: process.env.GPU_INFO } : await run('nvidia-smi', ['--query-gpu=name,memory.total,memory.used,utilization.gpu', '--format=csv,noheader,nounits'], { windowsHide: true });
-      const [name = '', total, used, load] = stdout.trim().split('\n')[0]!.split(', ');
-      const next = { device: name.replace(/^NVIDIA (GeForce )?/, '').replace(/ Laptop GPU$/, ''), memoryTotal: Number(total) * 1024 ** 2, memoryUsed: Number(used) * 1024 ** 2, gpuLoad: Number(load) || 0 };
+      const { stdout } = process.env.GPU_INFO ? { stdout: process.env.GPU_INFO } : await run('nvidia-smi', ['--query-gpu=name,memory.total,memory.used,utilization.gpu,temperature.gpu', '--format=csv,noheader,nounits'], { windowsHide: true });
+      const [name = '', total, used, load, heat] = stdout.trim().split('\n')[0]!.split(', ');
+      const next = { device: name.replace(/^NVIDIA (GeForce )?/, '').replace(/ Laptop GPU$/, ''), memoryTotal: Number(total) * 1024 ** 2, memoryUsed: Number(used) * 1024 ** 2, gpuLoad: Number(load) || 0, gpuHeat: Math.round(Number(heat)) || undefined };
       Object.assign(change, next);
     } catch { /* No NVIDIA card or driver: the GPU display stays hidden. */ }
     this.#set(change);
@@ -149,7 +148,7 @@ export class Engine {
     if (model.kind && !runs(model.kind)) throw new Error(`${model.name} is made for another program and cannot run here.`);
     if (model.pooling === RANK) throw new Error(`${model.name} only sorts search results, which this app cannot use yet.`);
     // Known before anything changes, so the model in use stays loaded.
-    if (fitOf(model.bytes, memoryTotal, ramTotal) === 'none') throw new Error(`${model.name} needs more memory than this PC has.`);
+    if (fitOf(model.bytes, memoryTotal, ramTotal, roomFor(model, this.settings().context)) === 'none') throw new Error(`${model.name} needs more memory than this PC has.${this.#shorter(model, (room) => fitOf(model.bytes, memoryTotal, ramTotal, room) !== 'none')}`);
     const turn = ++this.#turn;
     const started = await this.#inLine(async () => {
       // A resting model stays the chosen one until the next one loads.
@@ -176,11 +175,18 @@ export class Engine {
   /** What does not fit in the free GPU memory goes to RAM, and must leave room for Windows. */
   #checkRoom(model: LocalModel) {
     const gpuFree = Math.max(0, this.status.memoryTotal - this.status.memoryUsed);
-    const inRam = Math.max(0, model.bytes + WORKING_ROOM - gpuFree);
     const free = this.freeMemory();
-    if (inRam && inRam + RESERVE > free) {
-      throw new Error(`Not enough free memory for ${model.name}. It needs about ${memoryGb(inRam + RESERVE)} GB of free RAM, and ${memoryGb(free)} GB is free. Close other programs, or choose a smaller model.`);
+    const inRam = (room: number) => Math.max(0, model.bytes + room - gpuFree);
+    const need = inRam(roomFor(model, this.settings().context));
+    if (need && need + RESERVE > free) {
+      throw new Error(`Not enough free memory for ${model.name}. It needs about ${memoryGb(need + RESERVE)} GB of free RAM, and ${memoryGb(free)} GB is free. Close other programs, or choose a smaller model.${this.#shorter(model, (room) => { const less = inRam(room); return !less || less + RESERVE <= free; })}`);
     }
+  }
+  /** Says so when only the length of the context is too much. */
+  #shorter(model: LocalModel, fits: (room: number) => boolean): string {
+    const { context } = this.settings();
+    const works = [32768, 16384, 8192, 4096].find((n) => n < context && fits(roomFor(model, n)));
+    return works ? ` With a context length of ${works / 1024}K tokens in Settings it fits.` : '';
   }
 
   /** Whisper goes to the graphics card as a whole, or not at all. */

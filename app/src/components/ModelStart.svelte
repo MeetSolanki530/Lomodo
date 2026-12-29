@@ -21,7 +21,7 @@
     <h1>{models.length ? text.idle : text.none}</h1>
     <p class="muted">{text.what}</p>
     <div class="choices">
-      {#if models.length}<ModelChoice {models} label={text.load} hint={text.pick} disabled={app.status.state === 'loading'} onpick={(id) => app.load(id)} />
+      {#if models.length}<ModelChoice {app} {models} label={text.load} hint={text.pick} disabled={app.status.state === 'loading'} onpick={(id) => app.load(id)} />
       {:else}<button class="primary" onclick={() => app.findModels(kind)}>{text.find}</button>{/if}
     </div>
   {/if}

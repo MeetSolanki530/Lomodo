@@ -29,11 +29,12 @@
       {#each models as model (model.id)}
         {const on = $derived(model.id === status?.modelId)}
         {const choices = $derived(chatting ? app.effortsOf(model) : [])}
+        {const warn = $derived(app.warnOf(model))}
         {const locked = $derived(status?.state === 'loading' && !on)}
         <ThinkingChoice {choices} {locked} chosen={app.effortOf(model)} name={model.name} onpick={(choice) => { app.setEffort(model, choice); pick(model.id); }}>
           {#snippet row(attributes)}
-            <button type="button" class="plain row" aria-current={on ? 'true' : undefined} aria-label={on ? model.name : `${text.load} ${model.name}`} disabled={locked} {...attributes} onclick={() => pick(model.id)}>
-              <span class="icon">{#if on}<Icon name="check" />{/if}</span><span class="name">{model.name}</span><span class="size">{gigabytes(model.bytes)} GB</span>{#if on || app.resting === model.id}<span class={['room', { wide: !on }]}></span>{/if}
+            <button type="button" class="plain row" aria-current={on ? 'true' : undefined} aria-label={on ? model.name : `${text.load} ${model.name}${warn ? `, ${text.places[warn]}` : ''}`} disabled={locked} {...attributes} onclick={() => pick(model.id)}>
+              <span class="icon">{#if on}<Icon name="check" />{/if}</span><span class="name">{model.name}{#if warn}<span class="warn">{text.places[warn]}</span>{/if}</span><span class="size">{gigabytes(model.bytes)} GB</span>{#if on || app.resting === model.id}<span class={['room', { wide: !on }]}></span>{/if}
               {#if chatting}<span class="icon more">{#if choices.length > 1}<Icon name="right" />{/if}</span>{/if}
             </button>
             {#if app.resting === model.id}<span class={['muted', 'unload', 'resting', { beside: chatting }]}>{text.resting}</span>{/if}
@@ -55,6 +56,7 @@
   .icon { display: grid; place-items: center; width: 16px; height: 16px; flex: none; color: var(--action); }
   .more { color: var(--muted); }
   .size { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .warn { display: block; margin-top: -2px; padding-bottom: 5px; color: var(--muted); font-size: 12px; line-height: 1.3; }
   .none { padding: 8px 10px; }
   /* It lies over the row of the model in use, because a button cannot hold another one. */
   .room { width: 62px; flex: none; }

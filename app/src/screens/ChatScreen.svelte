@@ -51,7 +51,7 @@
     {:else if app.status && app.status.state !== 'loading'}
       <div class="column empty">
           <h1>{app.model ? text.cannot[app.model.embeds ? 'embeds' : app.model.transcribes ? 'transcribes' : 'decides'](app.model.name) : chatty.length ? text.idle : text.none}</h1>
-          {#if chatty.length}<ModelChoice models={chatty} label={text.load} hint={text.pick} onpick={(id) => app.load(id)} />
+          {#if chatty.length}<ModelChoice {app} models={chatty} label={text.load} hint={text.pick} onpick={(id) => app.load(id)} />
           {:else}<button class="primary" onclick={() => (app.screen = 'models')}>{text.find}</button>{/if}
       </div>
     {/if}

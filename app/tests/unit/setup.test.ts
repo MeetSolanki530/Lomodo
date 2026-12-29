@@ -2,10 +2,11 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { HEADER, newPageKey, takeKey, withKey } from '../../bridge/door.ts';
 import { progressLine, servePage } from '../../bridge/main.ts';
 import { type Build, buildFor, builds } from '../../bridge/engine/builds.ts';
 import { Setup } from '../../bridge/engine/setup.ts';
@@ -136,6 +137,48 @@ describe('engine setup', () => {
     expect(progressLine({ state: 'failed', done: 0, total: 1, error: 'No internet.' })).toBe('fail No internet.');
     expect(progressLine(undefined)).toBe('done');
   });
+});
+
+it('lets only the window and the terminal in, not a browser', async () => {
+  const page = join(home, 'page');
+  mkdirSync(page, { recursive: true });
+  writeFileSync(join(page, 'index.html'), 'the page');
+  const calls: string[] = [];
+  const key = newPageKey();
+  expect(key).toMatch(/^[\w-]{43}$/);
+  expect(newPageKey()).not.toBe(key);
+  const server = servePage(page, { async handle(request, response) { calls.push(request.url!); response.end('service'); }, upgrade(request, socket) { calls.push(`join ${request.url}`); socket.end('HTTP/1.1 200 OK\r\n\r\n'); } }, key);
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  closers.push(() => { server.closeAllConnections(); server.close(); });
+  const { port } = server.address() as AddressInfo;
+  const told = withKey(`http://127.0.0.1:${port}`, key);
+  const { address } = takeKey(told);
+  const get = (path: string, headers: Record<string, string> = {}, method = 'GET') => fetch(address + path, { headers, method, redirect: 'manual' });
+  // A browser that knows the address sees only where the app is.
+  for (const path of ['/', '/settings', '/app/events', '/app/call/settings', '/?key=', '/?key=wrong', `/?key=${encodeURIComponent('ü'.repeat(43))}`]) {
+    const answer = await get(path);
+    expect([path, answer.status, (await answer.text()).includes('opens in its own window')]).toEqual([path, 403, true]);
+  }
+  expect((await get('/app/call/settings', {}, 'POST')).status).toBe(403);
+  expect((await get('/', { cookie: `lomodo=${'a'.repeat(43)}` })).status).toBe(403);
+  expect((await get('/app/call/settings', { [HEADER]: `${key}x` }, 'POST')).status).toBe(403);
+  // The window brings the key, gets a cookie that no script reads, and the key leaves the address.
+  const first = await fetch(told, { redirect: 'manual' });
+  expect([first.status, first.headers.get('location')]).toEqual([303, '/']);
+  const cookie = first.headers.get('set-cookie')!;
+  expect(cookie).toContain('HttpOnly; SameSite=Strict');
+  const mine = { cookie: `other=1; ${cookie.split(';')[0]!}` };
+  expect(await (await get('/', mine)).text()).toBe('the page');
+  expect(await (await get('/app/events', mine)).text()).toBe('service');
+  expect(await (await get('/app/call/overview', { [HEADER]: key }, 'POST')).text()).toBe('service');
+  expect(calls).toEqual(['/events', '/call/overview']);
+  const raw = (lines: string) => new Promise<string>((done) => { let text = ''; const line = connect(port, '127.0.0.1', () => line.write(lines)); line.on('data', (d) => (text += d)).on('close', () => done(text)).on('error', () => done(text)); });
+  const join_ = (more = '') => raw(`GET /app/live HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n${more}\r\n`);
+  expect(await join_()).toContain('403');
+  expect(await join_(`Cookie: ${mine.cookie}\r\n`)).toContain('200');
+  // No address at all does not end the service.
+  expect(await raw('GET // HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n')).toContain('400');
+  expect((await get('/', mine)).status).toBe(200);
 });
 
 it('serves the page and nothing outside it', async () => {

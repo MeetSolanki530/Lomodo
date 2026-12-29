@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { App } from '../lib/app.svelte.ts';
-  import { memoryGb } from '../lib/format.ts';
+  import { memoryGb, thousands } from '../lib/format.ts';
   import { strings } from '../lib/strings.ts';
   import ModelMenu from './ModelMenu.svelte';
 
@@ -19,10 +19,29 @@
       { name: text.ram, value: `${memoryGb(s.ramUsed)} / ${memoryGb(s.ramTotal)} GB`, share: s.ramUsed / s.ramTotal, cpu: true },
     ];
   });
+  /** 'llama.cpp 9.9.9 (b999), whisper.cpp 1.9.6' is too long here. */
+  const engine = $derived(/^(llama\.cpp) .*?\((b\d+)\)/.exec(app.status?.engine ?? '')?.slice(1).join(' ') ?? '');
+  /** Most useful first: in a narrow window the last ones have no room. */
+  const facts = $derived.by(() => {
+    const s = app.status;
+    if (!s) return [];
+    const runs = s.state === 'running' && app.model;
+    return [
+      ...(runs && app.speed?.modelId === s.modelId ? [{ name: text.speed, value: text.rate(app.speed!.perSecond.toFixed(app.speed!.perSecond < 10 ? 1 : 0)) }] : []),
+      ...(runs && app.model!.chats && s.context ? [{ name: text.context, value: text.tokens(thousands(s.context)) }] : []),
+      ...(runs && app.model!.quant ? [{ name: text.quant, value: app.model!.quant }] : []),
+      ...(app.models.length ? [{ name: text.here, value: text.models(app.models.length) }] : []),
+      ...(engine ? [{ name: text.engine, value: engine }] : []),
+      ...(s.device ? [{ name: text.card, value: [s.device, ...(s.gpuHeat ? [text.heat(s.gpuHeat)] : [])].join(', ') }] : []),
+    ];
+  });
 </script>
 
 <footer>
   <ModelMenu {app} />
+  <dl class="facts" aria-label={text.facts}>
+    {#each facts as fact (fact.name)}<div><dt>{fact.name}</dt><dd data-content>{fact.value}</dd></div>{/each}
+  </dl>
   <dl aria-label={text.label}>
     {#each items as item (item.name)}
       <div>
@@ -37,7 +56,10 @@
 <style>
   footer { user-select: none; flex: none; height: 32px; display: flex; align-items: center; gap: 16px; padding: 0 16px 0 6px; background: var(--ground); border-top: 1px solid var(--line); font-size: 13px; white-space: nowrap; }
   footer > :global(.opener) { height: 28px; min-height: 0; min-width: 0; }
-  dl { display: flex; align-items: center; gap: 28px; margin: 0 0 0 auto; }
+  dl { flex: none; display: flex; align-items: center; gap: 28px; margin: 0 0 0 auto; }
+  /* What does not fit goes to a second line, which nobody sees. */
+  .facts { flex: 1; min-width: 0; flex-wrap: wrap; align-content: flex-start; gap: 0 28px; height: 30px; margin: 0 0 0 12px; overflow: hidden; }
+  .facts div { height: 30px; }
   div { display: flex; align-items: center; gap: 8px; }
   dt { color: var(--muted); }
   dd { margin: 0; font-variant-numeric: tabular-nums; }

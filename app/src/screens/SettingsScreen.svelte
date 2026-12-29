@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import Choice from '../components/Choice.svelte';
+  import Colours from '../components/Colours.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import { gigabytes, thousands } from '../lib/format.ts';
   import { releases, version } from '../lib/releases.ts';
@@ -56,6 +57,7 @@
     <section>
       <h1>{text.groups.look}</h1>
       {@render row(text.theme, '', '', theme)}
+      {@render row(text.accent, '', '', colour)}
     </section>
     <section id="updates">
       <h1>{news.name}</h1>
@@ -127,6 +129,7 @@
     <option value="refuse">{text.autoRefuse}</option>
   </select>
 {/snippet}
+{#snippet colour()}<Colours value={s!.accent} onpick={(accent) => app.change({ accent })} />{/snippet}
 {#snippet look()}<input id="look" type="checkbox" aria-describedby="look-help" checked={s!.updates} onchange={(e) => app.change({ updates: e.currentTarget.checked })} />{/snippet}
 {#snippet closing()}
   <select id="closing" aria-describedby="closing-help" value={s!.tray ? 'tray' : 'stop'} onchange={(e) => app.change({ tray: e.currentTarget.value === 'tray' })}>

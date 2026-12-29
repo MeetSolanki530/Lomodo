@@ -1,20 +1,24 @@
 <script lang="ts">
+  import type { App } from '../lib/app.svelte.ts';
   import type { Model } from '../lib/backend/types.ts';
   import { size } from '../lib/format.ts';
   import { strings } from '../lib/strings.ts';
 
-  interface Props { models: Model[]; label: (name: string) => string; hint: string; disabled?: boolean; onpick: (id: string) => void }
-  let { models, label, hint, disabled = false, onpick }: Props = $props();
+  interface Props { app: App; models: Model[]; label: (name: string) => string; hint: string; disabled?: boolean; onpick: (id: string) => void }
+  let { app, models, label, hint, disabled = false, onpick }: Props = $props();
 </script>
 
 {#if models.length === 1}
+  {const warn = $derived(app.warnOf(models[0]!))}
   <button class="primary" {disabled} onclick={() => onpick(models[0]!.id)}>{label(models[0]!.name)}</button>
+  {#if warn}<p class={['warn', warn]}>{strings.memory.places[warn]}</p>{/if}
 {:else}
   <div class="choice">
     <p class="muted">{hint}</p>
     <ul class="scroll" data-content>
       {#each models as model (model.id)}
-        <li><button class="plain" aria-label={label(model.name)} {disabled} onclick={() => onpick(model.id)}><span class="name">{model.name}</span><span class="size">{size(model.bytes)}</span><span class="load">{strings.memory.load}</span></button></li>
+        {const warn = $derived(app.warnOf(model))}
+        <li><button class="plain" aria-label={label(model.name) + (warn ? `, ${strings.memory.places[warn]}` : '')} {disabled} onclick={() => onpick(model.id)}><span class="name">{model.name}{#if warn}<span class={['warn', warn]}>{strings.memory.places[warn]}</span>{/if}</span><span class="size">{size(model.bytes)}</span><span class="load">{strings.memory.load}</span></button></li>
       {/each}
     </ul>
   </div>
@@ -30,6 +34,11 @@
   button.plain:focus-visible { outline-offset: -2px; }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .name { font-weight: 600; }
+  .warn { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+  /* Amber stands for the processor, red for what does not work. */
+  .warn::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 2px; background: var(--spill); }
+  .warn.none::before { background: var(--danger); }
+  p.warn { margin-top: 10px; }
   .load { color: var(--action); font-weight: 600; }
   .size { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 </style>

@@ -126,11 +126,11 @@ test.describe('with a model that hears and speaks', () => {
     await expect(button(page, 'Read aloud')).toBeVisible();
     await page.screenshot({ path: 'shots/voice.png' });
     await open(page, 'API');
-    await page.getByRole('tab', { name: 'All calls' }).click();
-    await button(page, /Speech to text$/).click();
+    await page.getByRole('tab', { name: 'Full API list' }).click();
+    await button(page, /Write down a recording$/).click();
     await button(page, 'Send').click();
     await expect(page.locator('main').getByRole('status').last()).toContainText('Hello from my own PC.');
-    await button(page, /Text to speech$/).click();
+    await button(page, /Read a text aloud$/).click();
     await button(page, 'Send').click();
     await expect(page.locator('main').getByRole('status').last().getByRole('button', { name: 'Play' })).toBeVisible();
     await open(page, 'Settings');
@@ -235,7 +235,7 @@ test('opening the thinking stays where it is, and the list of chats can be hidde
 test('API: the code is always the request beside it', async ({ page }) => {
   await load(page);
   await open(page, 'API');
-  await page.getByRole('tab', { name: 'All calls' }).click();
+  await page.getByRole('tab', { name: 'Full API list' }).click();
   const request = page.getByLabel('Request', { exact: true });
   const code = page.getByRole('tabpanel');
   await expect(code).toContainText('content": "My bread dough');
@@ -623,11 +623,11 @@ test('API: real address, new key, and a test request', async ({ page }) => {
   await expect(key).toHaveAttribute('type', 'password');
   const old = await key.inputValue();
   await page.keyboard.press('Escape');
-  await page.getByRole('tab', { name: 'All calls' }).click();
+  await page.getByRole('tab', { name: 'Full API list' }).click();
   const status = page.locator('main').getByRole('status').last();
   // The first call is open from the start.
-  await button(page, /Chat completions$/).click();
-  for (const [name, answer] of [[/Chat completions$/, 'Chat completions reply'], [/Responses$/, 'Responses: My bread dough'], [/Get a response$/, 'resp_1'], [/ Messages$/, 'enable_thinking'], [/Count tokens$/, '"input_tokens": 12'], [/List models$/, '"model"'], [/Get a model$/, 'display_name']] as const) {
+  await button(page, /Chat with a model$/).click();
+  for (const [name, answer] of [[/Chat with a model$/, 'Chat completions reply'], [/Ask, and keep the answer$/, 'Responses: My bread dough'], [/Show a kept answer$/, 'resp_1'], [/ Chat in the Anthropic form$/, 'enable_thinking'], [/Measure a conversation$/, '"input_tokens": 12'], [/Show your models$/, '"model"'], [/Show one model$/, 'display_name']] as const) {
     await button(page, name).click();
     await button(page, 'Send').click();
     await expect(status).toContainText(answer);
@@ -635,12 +635,12 @@ test('API: real address, new key, and a test request', async ({ page }) => {
     await page.screenshot({ path: `shots/api-${String(name).replace(/\W/g, '')}.png` });
   }
   // Markdown is formatted as in the chat.
-  await button(page, /Chat completions$/).click();
+  await button(page, /Chat with a model$/).click();
   await page.getByLabel('Stream').check();
   await button(page, 'Send').click();
   await expect(status.locator('.read code')).toHaveText('code');
   // Each kind of request, and an answer that comes word by word.
-  await button(page, / Messages$/).click();
+  await button(page, / Chat in the Anthropic form$/).click();
   const request = page.getByLabel('Request', { exact: true });
   await page.getByLabel('Test', { exact: true }).selectOption('JSON by schema');
   await expect(request).toHaveValue(/output_config/);
@@ -668,10 +668,10 @@ test('API: real address, new key, and a test request', async ({ page }) => {
   // An answer that is still coming does not follow to another call.
   await button(page, 'Send').click();
   await expect(status).toContainText('Test reply word word');
-  await button(page, /Count tokens$/).click();
+  await button(page, /Measure a conversation$/).click();
   await page.waitForTimeout(300);
   await expect(page.locator('.result')).toBeEmpty();
-  await button(page, / Messages$/).click();
+  await button(page, / Chat in the Anthropic form$/).click();
   // The reader's own request, and what goes wrong with it.
   await request.fill('{"model": "gpt-9", "messages": []}');
   await button(page, 'Send').click();
@@ -687,7 +687,7 @@ test('API: real address, new key, and a test request', async ({ page }) => {
   await page.getByRole('tab', { name: 'Code' }).click();
   await button(page, 'Copy: Example code').click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(`apiKey: "${old}"`);
-  await button(page, /Text to speech$/).click();
+  await button(page, /Read a text aloud$/).click();
   await expect(button(page, 'Send')).toBeDisabled();
   await expect(page.locator('main').getByText('Load a model that speaks to try this')).toBeVisible();
   await button(page, 'Error codes').click();
@@ -751,15 +751,15 @@ test.describe('with an embedding model', () => {
     await expect(page.getByRole('alert')).toContainText('at most 2048');
     await expect(rows).toHaveCount(2);
     await open(page, 'API');
-    await page.getByRole('tab', { name: 'All calls' }).click();
+    await page.getByRole('tab', { name: 'Full API list' }).click();
     await button(page, 'Send').click();
     await expect(page.locator('main').getByRole('status').last()).toContainText('"embedding"');
     await page.screenshot({ path: 'shots/embeddings-api.png' });
     // Another model on this PC can do that. The request would load it.
-    await button(page, /Chat completions$/).click();
+    await button(page, /Chat with a model$/).click();
     await expect(page.getByText('Loads Alpha 1B first.')).toBeVisible();
     await expect(page.getByLabel('Request', { exact: true })).toHaveValue(/"model": "model"/);
-    await expect(page.locator('.call.unable').filter({ hasText: 'Text to speech' })).toHaveCount(1);
+    await expect(page.locator('.call.unable').filter({ hasText: 'Read a text aloud' })).toHaveCount(1);
     await open(page, 'Downloads');
     await button(page, 'Embed Small').click();
     await expect(page.getByRole('definition').filter({ hasText: 'Embeddings' })).toBeVisible();
@@ -1002,7 +1002,7 @@ test.describe('with a decision model', () => {
     await page.screenshot({ path: 'shots/small-decisions-found.png' });
     await page.setViewportSize({ width: 1280, height: 720 });
     await open(page, 'API');
-    await page.getByRole('tab', { name: 'All calls' }).click();
+    await page.getByRole('tab', { name: 'Full API list' }).click();
     await button(page, 'Send').click();
     const status = page.locator('main').getByRole('status').last();
     await expect(status).toContainText('angry: yes 90%, no 10%');
@@ -1075,7 +1075,7 @@ test.describe('with a speech model', () => {
     await expect(page.getByLabel('Message')).toBeDisabled();
     await page.screenshot({ path: 'shots/transcribe-chat.png' });
     await open(page, 'API');
-    await page.getByRole('tab', { name: 'All calls' }).click();
+    await page.getByRole('tab', { name: 'Full API list' }).click();
     await button(page, 'Send').click();
     await expect(page.locator('main').getByRole('status').last()).toContainText('Hello from my own PC.');
   });
@@ -1095,7 +1095,7 @@ test('Whisper is downloaded, loaded and used', async ({ page }) => {
   await page.locator('input[type=file]').setInputFiles({ name: 'note.wav', mimeType: 'audio/wav', buffer: Buffer.from(wavBytes(Float32Array.from({ length: 32_000 }, (_, i) => 0.3 * Math.sin(i / 4)), 16_000)) });
   await expect(page.getByRole('log')).toHaveText('Hello from GPU. auto end');
   await open(page, 'API');
-  await page.getByRole('tab', { name: 'All calls' }).click();
+  await page.getByRole('tab', { name: 'Full API list' }).click();
   // The call that fits the model is open already.
   await page.getByLabel('Test', { exact: true }).selectOption('Subtitles');
   await button(page, 'Send').click();
@@ -1108,8 +1108,8 @@ test.describe('sound for other apps', () => {
   test('a recording in a request, and one that is uploaded first', async ({ page }) => {
     await button(page, /Omni/).click();
     await open(page, 'API');
-    await page.getByRole('tab', { name: 'All calls' }).click();
-    await button(page, /Responses$/).click();
+    await page.getByRole('tab', { name: 'Full API list' }).click();
+    await button(page, /Ask, and keep the answer$/).click();
     await page.getByLabel('Test', { exact: true }).selectOption('Recording');
     await expect(page.getByLabel('Request')).toHaveValue(/base64,SAMPLE/);
     await expect(page.getByText('A short recording that says')).toBeVisible();
@@ -1161,7 +1161,7 @@ test('give a model a short name for other apps', async ({ page }) => {
   await expect(name).toHaveText('my-alpha');
   await button(page, 'Load: Alpha 1B').click();
   await open(page, 'API');
-  await page.getByRole('tab', { name: 'All calls' }).click();
+  await page.getByRole('tab', { name: 'Full API list' }).click();
   await expect(page.locator('pre')).toContainText('model="my-alpha"');
   await expect(page.getByLabel('Start without a window', { exact: true })).toHaveValue('lomodo serve my-alpha');
   await open(page, 'Downloads');
@@ -1186,6 +1186,14 @@ test('hints are drawn by the app, and by the browser only without it', async ({ 
   await side.click();
   await page.mouse.move(600, 300);
   await expect(page.getByRole('button', { name: 'Show sidebar' })).toHaveAttribute('title', 'Show sidebar');
+});
+
+test('the model gives a chat its name', async ({ page }) => {
+  await load(page);
+  await ask(page, 'hi, I want to go sailing next week');
+  await expect(page.getByRole('button', { name: 'Sailing to Skye', exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sailing to Skye', exact: true })).toBeVisible();
 });
 
 test('rename a chat', async ({ page }) => {
@@ -1213,7 +1221,7 @@ test('settings stay after a restart of the page', async ({ page }) => {
   await page.getByRole('radio', { name: 'Dark' }).click();
   await page.getByLabel('Context length').selectOption('16384');
   await expect(page.getByText('llama.cpp 9.9.9 (b999)')).toBeVisible();
-  await expect(page.getByText(/^Agents: give a model a task/)).toBeVisible();
+  await expect(page.getByText(/^Settings has six colours/)).toBeVisible();
   await page.getByText(/^1\.0\.0,/).click();
   await expect(page.getByText('Record your voice, and hear answers read aloud, for models that can.')).toBeVisible();
   await expect(button(page, 'Reload model')).toHaveCount(0);
@@ -1231,7 +1239,7 @@ test('settings stay after a restart of the page', async ({ page }) => {
   await expect(page.getByLabel('Closing the window')).toHaveValue('tray');
   await expect(page.getByLabel('When an app names another model')).toHaveValue('refuse');
   await open(page, 'API');
-  await page.getByRole('tab', { name: 'All calls' }).click();
+  await page.getByRole('tab', { name: 'Full API list' }).click();
   await expect(page.getByLabel('Start without a window', { exact: true })).toHaveValue('lomodo serve');
   await page.screenshot({ path: 'shots/api-serve.png' });
 });
@@ -1280,6 +1288,128 @@ test.describe('with a newer version on GitHub', () => {
     await button(page, 'Install').click();
     await expect(page.getByRole('alert')).toContainText('open the app and install the update');
   });
+});
+test('colours: chosen in the settings, kept, and readable in both themes', async ({ page }) => {
+  await open(page, 'Settings');
+  const root = page.locator('html');
+  /** Contrast of two colours of the page, as WCAG counts it. */
+  const contrast = (one: string, two: string) => page.evaluate(([a, b]) => {
+    const light = (name: string) => {
+      const box = document.createElement('canvas').getContext('2d')!;
+      const probe = document.body.appendChild(document.createElement('i'));
+      probe.style.color = `var(${name})`;
+      box.fillStyle = getComputedStyle(probe).color;
+      probe.remove();
+      box.fillRect(0, 0, 1, 1);
+      const [r, g, bl] = [...box.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!;
+    };
+    const [x, y] = [light(a!), light(b!)].sort((m, n) => n - m);
+    return (x! + 0.05) / (y! + 0.05);
+  }, [one, two]);
+  for (const theme of ['Light', 'Dark']) {
+    await page.getByRole('radio', { name: theme, exact: true }).click();
+    for (const name of ['Teal', 'Blue', 'Purple', 'Pink', 'Grey', 'Green']) {
+      await page.getByRole('radio', { name, exact: true }).click();
+      if (name === 'Green') await expect(root).not.toHaveAttribute('data-accent'); else await expect(root).toHaveAttribute('data-accent', name.toLowerCase());
+      for (const [one, two] of [['--on-action', '--action'], ['--on-action', '--action-hover'], ['--action', '--surface'], ['--action', '--ground'], ['--text', '--selected'], ['--muted', '--ground'], ['--muted', '--hover'], ['--muted', '--selected']] as const) {
+        expect(await contrast(one, two), `${theme} ${name}: ${one} on ${two}`).toBeGreaterThan(4.5);
+      }
+      await page.screenshot({ path: `shots/colour-${name.toLowerCase()}-${theme.toLowerCase()}.png` });
+    }
+  }
+  await page.getByRole('radio', { name: 'Purple' }).click();
+  await page.reload();
+  await expect(root).toHaveAttribute('data-accent', 'purple');
+  await expect(page.getByRole('radio', { name: 'Purple' })).toBeChecked();
+});
+test('the right mouse button shows only what belongs to the app', async ({ page }) => {
+  await load(page);
+  const box = page.getByLabel('Message');
+  const menu = page.getByRole('menu', { name: 'Edit' });
+  const pick = (name: string) => menu.getByRole('menuitem', { name, exact: true }).click();
+  // Nothing to do on an empty place, and the menu of the browser stays away too.
+  await page.evaluate(() => addEventListener('contextmenu', (e) => { (window as unknown as { stopped: boolean }).stopped = e.defaultPrevented; }));
+  await page.locator('main').click({ button: 'right', position: { x: 5, y: 5 } });
+  expect(await page.evaluate(() => (window as unknown as { stopped: boolean }).stopped)).toBe(true);
+  await expect(menu).toBeHidden();
+  await box.fill('low tide');
+  await box.click({ button: 'right' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Paste', 'Select all']);
+  await pick('Select all');
+  await box.click({ button: 'right' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Cut', 'Copy', 'Paste', 'Select all']);
+  await page.screenshot({ path: 'shots/right-click.png' });
+  await pick('Cut');
+  await expect(box).toHaveValue('');
+  await box.click({ button: 'right' });
+  await pick('Paste');
+  await expect(box).toHaveValue('low tide');
+  await page.keyboard.press('Control+z');
+  await expect(box).toHaveValue('');
+  // A picture goes the same way as with Ctrl+V.
+  await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(8, 8);
+    canvas.getContext('2d')!.fillRect(0, 0, 8, 8);
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': await canvas.convertToBlob() })]);
+  });
+  await box.click({ button: 'right' });
+  await pick('Paste');
+  await expect(page.locator('form .picture')).toHaveCount(1);
+  // In the text of a chat, and in a dialog, where the page behind cannot be clicked.
+  await box.fill('What does this test show?');
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Try again')).toBeVisible();
+  const answer = page.locator('main').getByText('What does this test show?').first();
+  await answer.dblclick();
+  await answer.click({ button: 'right' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Copy']);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await open(page, 'Agents');
+  await button(page, /^Empty/).click();
+  await page.locator('.square').nth(1).dblclick();
+  await page.locator('dialog textarea').first().click({ button: 'right' });
+  await pick('Paste');
+});
+test.describe('with a model that needs much memory for a conversation', () => {
+  test.use({ models: ['Alpha 1B', 'Wide 1B'] });
+  test('says before loading that it will be slower, and no longer with a shorter context', async ({ page }) => {
+    // How much RAM is free differs between PCs, so it may also be too little.
+    const warn = /Partly on the processor, slower|Too little free memory now/;
+    const row = page.locator('main').getByRole('button', { name: /^Load Wide 1B/ });
+    await expect(row).toContainText(warn);
+    await expect(page.locator('main').getByRole('button', { name: 'Load Alpha 1B', exact: true })).not.toContainText(warn);
+    await page.locator('footer [popovertarget=model-menu]').click();
+    await expect(page.locator('#model-menu').getByRole('button', { name: /^Load Wide 1B/ })).toContainText(warn);
+    await page.screenshot({ path: 'shots/slower.png' });
+    await page.keyboard.press('Escape');
+    await open(page, 'Settings');
+    await page.getByLabel('Context length').selectOption('4096');
+    await open(page, 'Chat');
+    await expect(row).not.toContainText(warn);
+  });
+});
+test('the bar tells about this PC, and about the model while it runs', async ({ page }) => {
+  await page.setViewportSize({ width: 1700, height: 740 });
+  const facts = page.locator('footer .facts');
+  await expect(facts).toContainText('Card');
+  await expect(facts).toContainText('RTX 3050 Ti');
+  await expect(facts).toContainText(/On this PC\s*1 model/);
+  await expect(facts).toContainText(/Engine\s*llama\.cpp b999/);
+  // The owner wants no address there.
+  await expect(facts).not.toContainText('127.0.0.1');
+  await expect(facts).not.toContainText('Context');
+  await load(page);
+  await expect(facts).toContainText('8K tokens');
+  await expect(facts).toContainText(/Quant\s*Q4_K_M/);
+  await ask(page, 'How fast are you?');
+  await expect(facts).toContainText(/Speed\s*4\d tokens\/s/);
+  await page.screenshot({ path: 'shots/bar.png' });
+  // Without enough room the last ones go, and nothing is wider than the window.
+  await page.setViewportSize({ width: 760, height: 560 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect((await facts.boundingBox())!.height).toBeLessThan(32);
 });
 test('says why the check for a new version failed', async ({ page }) => {
   await open(page, 'Settings');

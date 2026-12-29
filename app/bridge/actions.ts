@@ -10,6 +10,7 @@ import { AgentBook } from './agents/book.ts';
 import { NOT_RUNNING, agentsText, exactModel, modelDetails, modelList, pageOf, pickAgent, pickFile, pickModel, statusText } from './command.ts';
 import { Library } from './models/library.ts';
 import { folders, homeFolder } from './service.ts';
+import { HEADER, takeKey } from './door.ts';
 import { findSeat } from './single.ts';
 import { Store } from './store.ts';
 
@@ -22,10 +23,11 @@ export async function findRunning(): Promise<Remote | null> {
   return seat && remote(seat.address, seat.other);
 }
 
-function remote(address: string, other: Socket): Remote {
+function remote(told: string, other: Socket): Remote {
+  const { address, key } = takeKey(told);
   return new Proxy({ address, other } as Remote, {
     get: (known, name) => Reflect.get(known, name) ?? (name === 'then' ? undefined : async (...args: unknown[]) => {
-      const response = await fetch(`${address}/app/call/${String(name)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args) })
+      const response = await fetch(`${address}/app/call/${String(name)}`, { method: 'POST', headers: { 'Content-Type': 'application/json', [HEADER]: key }, body: JSON.stringify(args) })
         .catch(() => { throw new Error('Lomodo was closed.'); });
       const { result, error } = (await response.json()) as { result: unknown; error?: { message: string } };
       if (error) throw new Error(error.message);
