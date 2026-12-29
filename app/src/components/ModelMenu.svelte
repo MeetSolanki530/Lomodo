@@ -13,6 +13,8 @@
   const label = $derived(
     status?.state === 'loading' ? text.loading(app.model?.name ?? '') : status?.state === 'failed' ? text.failed : (app.model?.name ?? text.choose),
   );
+  // The chat has two of them: one in the message box, one in the bar at the bottom.
+  const id = $derived(chatting ? 'chat-model-menu' : 'model-menu');
   let menu: HTMLElement;
 
   function pick(id: string) {
@@ -21,8 +23,8 @@
   }
 </script>
 
-<button type="button" class="plain opener" popovertarget="model-menu"><span class="name" role="status">{label}</span><Icon name="down" /></button>
-<div id="model-menu" class="menu" popover aria-label={text.menu} bind:this={menu}>
+<button type="button" class="plain opener" popovertarget={id}><span class="name" role={chatting ? undefined : 'status'}>{label}</span><Icon name="down" /></button>
+<div {id} class="menu" popover aria-label={text.menu} bind:this={menu}>
     <ul data-content>
       {#each models as model (model.id)}
         {const on = $derived(model.id === status?.modelId)}

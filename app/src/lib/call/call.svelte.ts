@@ -49,6 +49,8 @@ const PER_SECOND = 15;
 const SECOND = 1000;
 /** Letters that a voice speaks in a second, until the length of the answer is known. */
 const LETTERS = 15;
+/** What is kept of the microphone until the line is open: 30 seconds. */
+const EARLY = (LONGEST_QUESTION * RATE) / BLOCK;
 const instructions = 'Respond with interleaved text and audio.';
 /** For a model without a voice. What it writes is read aloud. */
 const written = 'You are on a phone call. Your answer is read aloud, so answer in a few short spoken sentences, without lists, formatting or emoji.';
@@ -89,6 +91,8 @@ export class Call {
   /** What was said in each question, for a chat that is saved. */
   #said = new Map<string, Float32Array[]>();
   #question: Float32Array[] = [];
+  /** Said before the line was open, and how loud the speaker was at that moment. */
+  #early: [Float32Array, number][] = [];
   /** The engine is writing an answer. */
   #writing = false;
   /** The rest of an interrupted answer is still on its way. */
@@ -123,13 +127,9 @@ export class Call {
     this.#speaks = spokenBy(model);
   }
 
-  async start() {
-    if (!this.model.audioOut) {
-      this.#voices = await this.backend.windowsVoices().catch(() => []);
-      if (!this.#voices.length) return this.hangUp('voiceless');
-      this.#speaks = [...new Set(this.#voices.map((v) => languageName(v.language)))];
-      if (this.state === 'ended') return;
-    }
+  /** The microphone does not wait for anything. 'phrases' are still being made by the engine, which does one thing at a time. */
+  async start(phrases?: Promise<Phrase[]>) {
+    const voices = this.model.audioOut ? null : this.backend.windowsVoices().catch(() => []);
     try {
       const sound = await this.open({ heard: (block) => this.#heard(block), quiet: () => this.#quiet(), lost: () => this.hangUp('unplugged') }, this.#microphone);
       // Hung up while Windows was asking for the microphone.
@@ -139,12 +139,24 @@ export class Call {
       const name = error instanceof Error ? error.name : '';
       return this.hangUp(name === 'NotAllowedError' ? 'blocked' : name === 'NotFoundError' ? 'missing' : 'taken');
     }
+    // From now on nothing that is said gets lost.
+    this.#chime('join');
+    if (voices) {
+      this.#voices = await voices;
+      if (!this.#voices.length) return this.hangUp('voiceless');
+      this.#speaks = [...new Set(this.#voices.map((v) => languageName(v.language)))];
+    }
+    if (phrases) this.#phrases = await phrases;
+    if (this.ended) return;
     // The first sentence need not wait for the voice to start.
     if (this.#voices[0]) this.backend.readAloud(' ', this.#voices[0].name).catch(() => {});
     const lost = () => this.hangUp(this.state === 'connecting' ? 'refused' : 'lost');
     this.#line = this.canThink ? thinkingLine(this.backend, this.model, () => this.effort, (event) => this.#event(event), lost) : this.backend.openLine((event) => this.#event(event), lost);
     this.#expect(15, () => this.hangUp('refused'));
   }
+
+  /** Asked again after each wait. */
+  get ended() { return this.state === 'ended'; }
 
   set hearing(level: Hearing) { this.#finder.hearing = level; }
 
@@ -291,13 +303,18 @@ export class Call {
     if (Date.now() - this.#lastWord > 240 * SECOND && this.state === 'listening') this.hangUp('idle');
   }
 
-  #heard(block: Float32Array) {
-    if (this.state === 'ended' || this.state === 'connecting') return;
+  #heard(block: Float32Array, playing = this.#sound?.level() ?? 0) {
+    if (this.state === 'ended') return;
+    if (this.state === 'connecting') {
+      if (this.muted) return;
+      this.#early.push([block, playing]);
+      if (this.#early.length > EARLY) this.#early.shift();
+      return;
+    }
     this.onbeat?.();
     const level = loudness(block);
     this.#loudest = Math.max(this.#loudest, level);
     if (this.note === 'silent' && level > 0.0005) this.note = '';
-    const playing = this.#sound?.level() ?? 0;
     const answering = this.state === 'thinking' || this.state === 'speaking';
     if (this.state === 'speaking') this.#follow();
     if (this.muted || (answering && !this.voiceStops)) return;
@@ -407,9 +424,12 @@ export class Call {
     if (event.type === 'session.updated' && this.state === 'connecting') {
       clearTimeout(this.#waiting);
       this.#lastWord = this.#connected = Date.now();
-      this.#chime('join');
       this.#clock = setInterval(() => this.#tick(), SECOND);
-      return this.#next();
+      this.#next();
+      const early = this.#early;
+      this.#early = [];
+      for (const [block, playing] of early) this.#heard(block, playing);
+      return;
     }
     if (event.type === 'error') return this.hangUp(event.error?.code === 'line_busy' ? 'occupied' : this.state === 'connecting' ? 'refused' : 'lost');
     if (event.type === 'response.done') {

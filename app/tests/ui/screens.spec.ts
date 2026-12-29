@@ -11,7 +11,7 @@ async function load(page: Page) {
 /** The chat is open, and this model is loaded in it. The first start of the service takes a while on a busy PC. */
 async function ready(page: Page, name: string) {
   await expect(page.getByRole('heading', { name: 'What do you want to ask?' })).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('form [popovertarget=model-menu] [role=status]')).toHaveText(name, { timeout: 15_000 });
+  await expect(page.locator('form [popovertarget=chat-model-menu] .name')).toHaveText(name, { timeout: 15_000 });
 }
 async function ask(page: Page, text: string) {
   await page.getByLabel('Message').fill(text);
@@ -39,6 +39,8 @@ for (const theme of ['light', 'dark'] as const) {
       if (screen === 'Downloads') await button(page, 'Alpha 1B').click();
       const seen = await labels(page);
       expect(seen.length).toBeGreaterThan(3);
+      // The model is in the bar on every page, so in the chat it stands there and in the message box.
+      if (screen === 'Chat') seen.splice(seen.lastIndexOf('alpha 1b'), 1);
       expect(seen.filter((l, i) => seen.indexOf(l) !== i), `${screen} repeats`).toEqual([]);
       await page.screenshot({ path: `shots/${screen.toLowerCase()}-${theme}.png` });
     }
@@ -299,8 +301,8 @@ test('code in an answer has its language and can be copied', async ({ page }) =>
 test.describe('thinking', () => {
   test.use({ models: ['Alpha 1B', 'Levels'] });
   test('is on or off, or has the levels of the model, and is kept for each model', async ({ page }) => {
-    const opener = page.locator('form [popovertarget=model-menu]');
-    const menu = page.getByLabel('Your models');
+    const opener = page.locator('form [popovertarget=chat-model-menu]');
+    const menu = page.locator('#chat-model-menu');
     const options = (model: string) => page.getByRole('radiogroup', { name: `Thinking of ${model}` }).getByRole('radio');
     const point = async (model: string) => { await opener.click(); await menu.getByRole('button', { name: model }).hover(); };
     await load(page);
@@ -420,9 +422,9 @@ test.describe('a model that nobody uses', () => {
     await expect(button(page, 'Load: Alpha 1B')).toBeVisible({ timeout: 15_000 });
     await open(page, 'Chat');
     // It is still the chosen model.
-    await expect(page.locator('form [popovertarget=model-menu]')).toHaveText('Alpha 1B');
-    await page.locator('form [popovertarget=model-menu]').click();
-    await expect(page.getByLabel('Your models')).toContainText('Loads when used');
+    await expect(page.locator('form [popovertarget=chat-model-menu]')).toHaveText('Alpha 1B');
+    await page.locator('form [popovertarget=chat-model-menu]').click();
+    await expect(page.locator('#chat-model-menu')).toContainText('Loads when used');
     await page.screenshot({ path: 'shots/resting.png' });
     await page.keyboard.press('Escape');
     await ask(page, 'Are you awake?');
@@ -1245,6 +1247,61 @@ test('each screen has a plain address, and Back works', async ({ page }) => {
   await page.goBack();
   await expect(page.getByLabel('Message')).toBeVisible();
   expect(new URL(page.url()).pathname).toBe('/');
+});
+
+test.describe('with a newer version on GitHub', () => {
+  // Installing needs the window, which is not there: that is refused with a reason.
+  test.use({ newest: '99.0.0', refusals: true });
+  test('offers it, downloads it and asks before it installs', async ({ page }) => {
+    await open(page, 'Settings');
+    await expect(page.getByLabel('Look for updates')).toBeChecked();
+    await button(page, 'Check now').click();
+    await expect(page.getByText('Lomodo 99.0.0 is available. The download is')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Read what it changes' })).toHaveAttribute('href', /notes$/);
+    await page.locator('#updates').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: 'shots/update-found.png' });
+    // On the other pages a line says so, until it is put aside.
+    await open(page, 'Models');
+    await expect(page.getByText('Lomodo 99.0.0 is available.')).toBeVisible();
+    await page.screenshot({ path: 'shots/update-notice.png' });
+    await button(page, 'Show').click();
+    await button(page, 'Download').click();
+    await expect(button(page, 'Install')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('the app closes for about a minute')).toBeVisible();
+    await page.screenshot({ path: 'shots/update-ready.png' });
+    await open(page, 'Models');
+    await button(page, 'Dismiss').click();
+    await open(page, 'Downloads');
+    await expect(page.getByText('Lomodo 99.0.0 is available.')).toBeHidden();
+    await page.reload();
+    await expect(page.getByText('Lomodo 99.0.0 is available.')).toBeHidden();
+    if (process.env.APP_BUILT) return;
+    await open(page, 'Settings');
+    await button(page, 'Install').click();
+    await expect(page.getByRole('alert')).toContainText('open the app and install the update');
+  });
+});
+test('says why the check for a new version failed', async ({ page }) => {
+  await open(page, 'Settings');
+  await button(page, 'Check now').click();
+  await expect(page.getByRole('status').filter({ hasText: 'GitHub answered with status 404' })).toBeVisible();
+});
+
+test('the bar at the bottom shows the model on every page', async ({ page }) => {
+  const chosen = page.locator('footer [popovertarget=model-menu]');
+  const pages = ['Chat', 'Talk', 'Transcribe', 'Embeddings', 'Decisions', 'Agents', 'Models', 'Downloads', 'API', 'Settings'];
+  for (const name of pages) { await open(page, name); await expect(chosen, name).toHaveText('Choose a model'); }
+  await open(page, 'Chat');
+  await load(page);
+  for (const name of pages) { await open(page, name); await expect(chosen, name).toHaveText('Alpha 1B'); }
+  // In the chat there are two menus. Each one opens its own.
+  await open(page, 'Chat');
+  await chosen.click();
+  await expect(page.locator('#model-menu')).toBeVisible();
+  await expect(page.locator('#chat-model-menu')).toBeHidden();
+  await page.screenshot({ path: 'shots/bar-chat.png' });
+  await page.locator('#model-menu').getByRole('button', { name: 'Unload' }).click();
+  await expect(chosen).toHaveText('Choose a model');
 });
 
 test('stays centred on a wide screen', async ({ page }) => {

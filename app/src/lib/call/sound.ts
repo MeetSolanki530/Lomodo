@@ -44,17 +44,29 @@ const listenTo = (microphone: string) => navigator.mediaDevices.getUserMedia({ a
     // 'true' may only remove the voices of video calls. 'all' also removes what this page plays itself. Older browsers read it as true.
     echoCancellation: 'all' as unknown as boolean, noiseSuppression: true, autoGainControl: true } });
 
-export const openSound: OpenSound = async (events, wanted = '') => {
-  let stream = await listenTo(wanted);
-  const end = () => stream.getTracks().forEach((track) => track.stop());
+async function makeContext() {
   const context = new AudioContext({ sampleRate: RATE });
-  try {
-    await context.audioWorklet.addModule('/microphone.js');
-  } catch (error) {
-    end();
-    void context.close();
-    throw error;
-  }
+  try { await context.audioWorklet.addModule('/microphone.js'); } catch (error) { void context.close(); throw error; }
+  return context;
+}
+let warm: Promise<AudioContext> | null = null;
+/** Windows needs a second to start its sound. This does it before the call, without the microphone. */
+export function warmUp() {
+  if (typeof AudioContext === 'undefined' || warm) return;
+  // Paused at once, because sound that runs keeps Windows awake.
+  warm = makeContext().then(async (context) => { await context.suspend(); return context; });
+  warm.catch(() => { warm = null; });
+}
+
+export const openSound: OpenSound = async (events, wanted = '') => {
+  const ready = warm ?? makeContext();
+  warm = null;
+  let stream: MediaStream;
+  try { stream = await listenTo(wanted); } catch (error) { void ready.then((made) => made.close(), () => {}); throw error; }
+  const end = () => stream.getTracks().forEach((track) => track.stop());
+  let context: AudioContext;
+  try { context = await ready; } catch (error) { end(); throw error; }
+  void context.resume();
   const microphone = new AudioWorkletNode(context, 'microphone');
   microphone.port.onmessage = ({ data }) => events.heard(data);
   const speaker = context.createAnalyser();

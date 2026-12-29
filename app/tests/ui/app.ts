@@ -11,7 +11,7 @@ export { expect };
 const project = resolve(import.meta.dirname, '../..');
 
 /** Each test gets the real service, with its own folder, a small engine and a small model site. */
-export const test = base.extend<{ models: string[]; refusals: boolean; engine: 'ready' | 'missing'; idle: number; app: string }>({
+export const test = base.extend<{ models: string[]; refusals: boolean; engine: 'ready' | 'missing'; idle: number; newest: string; app: string }>({
   models: [['Alpha 1B'], { option: true }],
   /** The browser logs each refused request as an error. Set this where a refusal is part of the test. */
   refusals: [false, { option: true }],
@@ -19,7 +19,9 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
   engine: ['ready', { option: true }],
   /** Minutes until an unused model is unloaded. */
   idle: [5, { option: true }],
-  app: [async ({ page, models, refusals, engine, idle }, use, info) => {
+  /** The version of the app that its site offers. */
+  newest: ['', { option: true }],
+  app: [async ({ page, models, refusals, engine, idle, newest }, use, info) => {
     const home = mkdtempSync(join(tmpdir(), 'app-ui-'));
     const port = 5200 + info.parallelIndex;
     for (const name of models) {
@@ -45,13 +47,13 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
       { id: 'maker/Listen-GGUF', kind: 'qwen3vl', task: 'automatic-speech-recognition', files: [{ path: 'Listen-Q8_0.gguf', data: testEars('Listen') }, { path: 'mmproj-Listen-Q8_0.gguf', data: testHelper(['audio']) }] },
       { id: 'maker/Whisper-for-others', kind: 'whisper', task: 'automatic-speech-recognition', files: [{ path: 'w-Q8_0.gguf', size: 9 }] },
       { id: 'ggerganov/whisper.cpp', files: [{ path: 'ggml-tiny-q5_1.bin', data: testWhisper(1000) }, { path: 'ggml-large-v3-turbo-q5_0.bin', size: 574_000_000 }, { path: 'ggml-tiny.bin', size: 77_000_000 }] },
-    ]);
+    ], newest ? { version: newest, data: Buffer.alloc(40_000_000, 'new') } : null);
     // APP_BUILT=1 tests the service and page of the installer instead of the dev server.
     const command = process.env.APP_BUILT ? [join(project, 'build/service/service.mjs')] : [join(project, 'node_modules/vite/bin/vite.js'), '--port', String(port), '--strictPort'];
     const server = spawn(process.execPath, command, {
       cwd: project, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true,
       env: {
-        ...process.env, APP_PORT: String(port), APP_ENGINES: '', ENGINE_URL: `${hub.url}/release/`, APP_HOME: home, HF_URL: hub.url, VITE_CACHE: `node_modules/.vite-ui-${info.parallelIndex}`,
+        ...process.env, APP_PORT: String(port), APP_ENGINES: '', ENGINE_URL: `${hub.url}/release/`, UPDATE_URL: `${hub.url}/latest`, APP_HOME: home, HF_URL: hub.url, VITE_CACHE: `node_modules/.vite-ui-${info.parallelIndex}`,
         GPU_INFO: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU, 4096, 1000, 92',
         ...(engine === 'ready' ? { ENGINE_COMMAND: JSON.stringify([process.execPath, join(project, 'tests/fixtures/engine.mjs')]) } : {}),
       },

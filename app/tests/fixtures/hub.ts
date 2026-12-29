@@ -7,13 +7,21 @@ export interface HubPage { id: string; kind?: string; task?: string; tags?: stri
 export interface HubFile { path: string; data?: Buffer; size?: number; sha?: string }
 
 /** Answers like the Hugging Face API for one model. `delay` slows each block of a file. */
-export async function startHub(repo: string, files: HubFile[], delay = 0, more: HubPage[] = []) {
+export async function startHub(repo: string, files: HubFile[], delay = 0, more: HubPage[] = [], newest: { version: string; data: Buffer; digest?: string } | null = null) {
   const pages: HubPage[] = [{ id: repo, kind: 'llama', files }, ...more];
   const requests: string[] = [];
   const server: Server = createServer(async (request, response) => {
     const url = new URL(request.url!, 'http://hub');
     requests.push(`${url.pathname}${url.search} ${request.headers.range ?? ''}`.trim());
     const json = (body: unknown) => response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+    // The newest release of the app, as GitHub describes it.
+    if (url.pathname === '/latest' && newest) {
+      const name = `Lomodo_${newest.version}_x64-setup.exe`;
+      return json({ tag_name: `v${newest.version}`, html_url: `http://${request.headers.host}/notes`, assets: [
+        { name: `${name}.sha256`, size: 93, digest: null, browser_download_url: `http://${request.headers.host}/release/${name}.sha256` },
+        { name, size: newest.data.length, digest: newest.digest ?? `sha256:${createHash('sha256').update(newest.data).digest('hex')}`, browser_download_url: `http://${request.headers.host}/release/${name}` },
+      ] });
+    }
     if (url.pathname === '/api/models') {
       const task = url.searchParams.get('pipeline_tag');
       const tags = url.searchParams.getAll('filter').filter((t) => t !== 'gguf');
@@ -27,7 +35,7 @@ export async function startHub(repo: string, files: HubFile[], delay = 0, more: 
       // Like the site: files in folders are not in this list.
       return json(page.files.filter((f) => !f.path.includes('/')).map((f) => ({ path: f.path, size: f.size ?? f.data!.length, lfs: { oid: f.sha ?? createHash('sha256').update(f.data ?? '').digest('hex') } })));
     }
-    const data = pages.flatMap((p) => p.files.map((f) => ({ ...f, at: `/${p.id}/resolve/main/${f.path}` }))).find((f) => url.pathname === f.at || url.pathname === `/release/${f.path}`)?.data;
+    const data = newest && url.pathname === `/release/Lomodo_${newest.version}_x64-setup.exe` ? newest.data : pages.flatMap((p) => p.files.map((f) => ({ ...f, at: `/${p.id}/resolve/main/${f.path}` }))).find((f) => url.pathname === f.at || url.pathname === `/release/${f.path}`)?.data;
     const [, from, to] = /bytes=(\d+)-(\d+)/.exec(request.headers.range ?? '') ?? [];
     if (!data || !from) return response.writeHead(404).end();
     response.writeHead(206);

@@ -19,6 +19,7 @@ import { Reader } from './api/reader.ts';
 import { Gateway } from './api/gateway.ts';
 import { Library, type LocalModel } from './models/library.ts';
 import { Setup } from './engine/setup.ts';
+import { Updater } from './update.ts';
 import { Store, checkSettings, createKey } from './store.ts';
 
 export const homeFolder = () => process.env.APP_HOME ?? join(homedir(), identity.folder);
@@ -67,10 +68,12 @@ export interface Listeners {
   onSettings?(settings: Settings): void;
   /** A call begins or ends, or its small window was used to come back. */
   onCall?(what: 'on' | 'off' | 'show'): void;
+  /** Closes the app and runs this installer. Only the window can do that. */
+  onInstall?(file: string): void;
 }
 
 /** Everything behind the page: models, engine, API, chats and settings. */
-export function createService({ onStatus, onSettings, onCall }: Listeners = {}): Service {
+export function createService({ onStatus, onSettings, onCall, onInstall }: Listeners = {}): Service {
   const home = folders();
   const store = new Store(join(home.data, 'app.db'), { folder: home.models });
   const listeners = new Set<ServerResponse>();
@@ -79,6 +82,7 @@ export function createService({ onStatus, onSettings, onCall }: Listeners = {}):
     status: (): AppEvent => ({ type: 'status', status: engine.status }),
     downloads: (): AppEvent => ({ type: 'downloads', downloads: library.downloads() }),
     models: (): AppEvent => ({ type: 'models', models: library.models().map(visible) }),
+    update: (): AppEvent => ({ type: 'update', update: updater.news }),
   };
   const send = (what: keyof typeof make) => {
     if (!listeners.size) return;
@@ -86,6 +90,8 @@ export function createService({ onStatus, onSettings, onCall }: Listeners = {}):
     listeners.forEach((listener) => listener.write(line));
   };
   const reader = new Reader();
+  const updater = new Updater(join(homeFolder(), 'updates'), () => send('update'), onInstall);
+  if (onInstall) updater.watch(() => store.settings().updates);
   let built = false;
   const gateway = new Gateway(store, () => store.settings().key, () => library.models(), () => (store.settings().autoLoad ? (id) => load(id, 'bring') : null), new Files(join(home.data, 'files')));
   const engine: Engine = new Engine(() => setup.root, home.data, join(home.logs, 'engine.log'), () => store.settings(), gateway, () => { send('status'); if (built) onStatus?.(engine.status); });
@@ -150,6 +156,10 @@ export function createService({ onStatus, onSettings, onCall }: Listeners = {}):
       return { status: engine.status, downloads: library.downloads() };
     },
     callWindow(what) { if (['on', 'off', 'show'].includes(what)) onCall?.(what); },
+    checkUpdate: () => updater.check(),
+    getUpdate() { void updater.download(); },
+    stopUpdate: () => updater.stop(),
+    installUpdate: () => updater.start(),
     openFolder() { spawn('explorer.exe', [store.settings().folder], { detached: true, stdio: 'ignore' }).unref(); },
   };
 
@@ -160,7 +170,7 @@ export function createService({ onStatus, onSettings, onCall }: Listeners = {}):
     const slow = ++tick % 4 === 0;
     // Also when the page is closed, because other apps can still use the API.
     void engine.guard();
-    awake.tick(gateway.busy || engine.active > 0 || agents.runner.working || library.downloads().some((d) => d.state === 'downloading' || d.state === 'checking'));
+    awake.tick(gateway.busy || engine.active > 0 || agents.runner.working || updater.news.state === 'downloading' || library.downloads().some((d) => d.state === 'downloading' || d.state === 'checking'));
     if (!listeners.size) return;
     if (slow || engine.active) void engine.measure();
     if (slow) send('models');
@@ -169,6 +179,7 @@ export function createService({ onStatus, onSettings, onCall }: Listeners = {}):
     clearInterval(timer);
     awake.close();
     library.close();
+    updater.close();
     setup.close();
     reader.close();
     agents.close();

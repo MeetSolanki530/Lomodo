@@ -1,4 +1,4 @@
-import type { Backend, Chat, ChatSummary, Decision, Download, Message, Model, Repo, Settings, Status, WindowsVoice } from './backend/types.ts';
+import type { Backend, Chat, ChatSummary, Decision, Download, Message, Model, Repo, Settings, Status, Update, WindowsVoice } from './backend/types.ts';
 import { Studio } from './agents/studio.svelte.ts';
 import { RATE, playParts, samplesOf, spokenParts, toWav } from './audio.ts';
 import { Call } from './call/call.svelte.ts';
@@ -22,6 +22,8 @@ export class App {
   status = $state<Status | null>(null);
   models = $state<Model[]>([]);
   downloads = $state<Download[]>([]);
+  /** A newer version of the app itself. */
+  update = $state<Update>({ state: 'unknown' });
   chats = $state<ChatSummary[]>([]);
   chat = $state<Chat | null>(null);
   settings = $state<Settings | null>(null);
@@ -83,6 +85,7 @@ export class App {
       if (event.type === 'status') this.status = event.status;
       else if (event.type === 'downloads') this.downloads = event.downloads;
       else if (event.type === 'models') this.models = event.models;
+      else if (event.type === 'update') this.update = event.update;
       else this.studio.onEvent(event.event);
     });
   }
@@ -133,12 +136,10 @@ export class App {
       this.preparePhrases();
       // The one that is made now is finished first. The others can wait for the next call.
       const prepared = this.#phrases?.model === model.id ? this.#phrases : null;
-      const free = setTimeout(() => prepared?.control.abort(), 2500);
-      const phrases = await (prepared?.made ?? []);
-      clearTimeout(free);
-      if (prepared?.control.signal.aborted) this.#phrases = null;
+      const free = setTimeout(() => prepared?.control.abort(), 300);
+      const phrases = prepared?.made.finally(() => { clearTimeout(free); if (prepared.control.signal.aborted && this.#phrases === prepared) this.#phrases = null; });
       const call = new Call(this.backend, model, this.status!.context, undefined, {
-        hearing: settings?.hearing, microphone: settings?.microphone, tune: settings?.thinkingSound, music: settings?.callMusic, phrases,
+        hearing: settings?.hearing, microphone: settings?.microphone, tune: settings?.thinkingSound, music: settings?.callMusic,
         effort: settings?.callThinks ? this.#thinkingOf(model) : 'off',
       });
       call.voiceStops = this.call?.voiceStops ?? true;
@@ -146,7 +147,7 @@ export class App {
       this.call = call;
       this.lastCall = null;
       this.screen = 'talk';
-      await this.call.start();
+      await this.call.start(phrases);
     } finally { this.calling = false; }
   }
   /** As in the chat, but at least on. */

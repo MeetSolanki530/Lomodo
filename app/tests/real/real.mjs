@@ -102,10 +102,10 @@ try {
 
   }
   await page.getByRole('navigation').getByRole('button', { name: 'Chat', exact: true }).click();
-  await page.locator('[popovertarget]').click();
+  await page.locator('footer [popovertarget=model-menu]').click();
   began = Date.now();
   await button('Unload').click();
-  await page.getByText('Choose a model').waitFor();
+  await page.locator('footer').getByText('Choose a model').waitFor();
   Object.assign(result, { unloadSeconds: (Date.now() - began) / 1000, memoryAfter: gpu() });
 } catch (error) {
   result.failed = String(error).split('\n')[0];

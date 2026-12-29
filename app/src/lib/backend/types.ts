@@ -202,6 +202,19 @@ export interface Settings {
   autoLoad: boolean;
   /** Closing the window leaves the API running, with an icon next to the clock. */
   tray: boolean;
+  /** Looks for a new version of the app at the start and once a day. */
+  updates: boolean;
+}
+
+/** A newer version of the app. 'found' waits for the download, 'ready' for the installation. */
+export interface Update {
+  state: 'unknown' | 'checking' | 'current' | 'found' | 'downloading' | 'verifying' | 'ready' | 'failed';
+  version?: string;
+  /** Where its changes are described. */
+  page?: string;
+  done?: number;
+  total?: number;
+  error?: string;
 }
 
 /** A request to the public API, as another app would send it. */
@@ -270,6 +283,7 @@ export type AppEvent =
   | { type: 'status'; status: Status }
   | { type: 'downloads'; downloads: Download[] }
   | { type: 'models'; models: Model[] }
+  | { type: 'update'; update: Update }
   | { type: 'agent'; event: RunEvent };
 
 /** An event of live voice, as OpenAI describes it. 'open' comes from us. */
@@ -316,6 +330,13 @@ export interface Calls extends AgentCalls {
   overview(): Promise<{ status: Status; downloads: Download[] }>;
   /** A call begins or ends, so that a small window can stay over other programs. 'show' brings the app to the front. */
   callWindow(what: 'on' | 'off' | 'show'): Promise<void>;
+  /** Asks for a new version of the app now. */
+  checkUpdate(): Promise<void>;
+  /** Fetches its installer. Returns at once, the progress comes as an event. */
+  getUpdate(): Promise<void>;
+  stopUpdate(): Promise<void>;
+  /** Closes the app, installs the version that was downloaded and opens the app again. */
+  installUpdate(): Promise<void>;
   /** Shows the model folder in Explorer. */
   openFolder(): Promise<void>;
 }

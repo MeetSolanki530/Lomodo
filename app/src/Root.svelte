@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import CallPop from './components/call/CallPop.svelte';
   import Icon from './components/Icon.svelte';
   import Sidebar from './components/Sidebar.svelte';
@@ -93,6 +93,15 @@
       try { navigator.mediaSession.setActionHandler('enterpictureinpicture' as MediaSessionAction, null); } catch { /* Older browsers. */ }
     };
   });
+  /** A new version that was not put aside yet. Settings shows it by itself, and a call is not disturbed. */
+  const news = strings.settings.updates;
+  let seen = $state(localStorage.getItem('update-seen') ?? '');
+  const fresh = $derived(app.screen !== 'settings' && !calling && ['found', 'ready'].includes(app.update.state) && app.update.version !== seen ? app.update.version! : '');
+  async function showUpdate() {
+    app.screen = 'settings';
+    await tick();
+    document.getElementById('updates')?.scrollIntoView();
+  }
   const problem = $derived(app.problem || (app.status?.state === 'failed' ? app.status.error : ''));
 </script>
 
@@ -114,6 +123,10 @@
       <p>{state === 'failed' ? strings.engine.failed(error ?? '') : state === 'unpacking' ? strings.engine.unpacking : strings.engine.downloading}</p>
       {#if state === 'failed'}<button onclick={() => app.attempt(() => app.backend.setUpEngine())}>{strings.engine.again}</button>
       {:else if state === 'downloading'}<span class="amount">{strings.engine.amount(done, total)}</span><progress max={total} value={done} aria-label={strings.engine.downloading}></progress>{/if}
+    </div>
+  {:else if fresh}
+    <div class="notice" role="status"><p>{news.notice(fresh)}</p>
+      <span><button onclick={showUpdate}>{news.show}</button><button class="plain icon" aria-label={strings.dismiss} onclick={() => { seen = fresh; localStorage.setItem('update-seen', fresh); }}><Icon name="close" /></button></span>
     </div>
   {:else if app.status?.onlyCpu && app.model && app.ready}
     <div class="notice" role="status"><p>{strings.onlyCpu(app.model.name)}</p><button onclick={() => app.load(app.model!.id)}>{strings.reload}</button></div>
@@ -146,6 +159,7 @@
   main { flex: 1; min-height: 0; display: flex; }
   .amount { margin-left: auto; font-variant-numeric: tabular-nums; }
   .notice button { color: var(--text); }
+  .notice span:has(button) { display: flex; align-items: center; gap: 4px; }
   .notice progress { width: 160px; }
   .notice { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 20px; min-height: 44px; background: var(--ground); border-bottom: 1px solid var(--line); }
 </style>

@@ -22,8 +22,7 @@
 </script>
 
 <footer>
-  <!-- In the chat, the model is chosen where the message is written. -->
-  {#if app.screen !== 'chat'}<ModelMenu {app} />{/if}
+  <ModelMenu {app} />
   <dl aria-label={text.label}>
     {#each items as item (item.name)}
       <div>

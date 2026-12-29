@@ -292,5 +292,13 @@ export const strings = {
     stopHelp: 'The model is unloaded and other apps lose the API.', stayHelp: 'Open or quit Lomodo with its icon next to the clock.',
     theme: 'Theme', themes: { system: 'Same as Windows', light: 'Light', dark: 'Dark' }, missing: 'Engine not found',
     changes: 'What is new',
+    updates: {
+      name: 'Updates', check: 'Check now', checking: 'Asking GitHub', current: 'You have the newest version.',
+      found: (version: string, size: string) => `Lomodo ${version} is available. The download is ${size} GB.`, page: 'Read what it changes', get: 'Download',
+      loading: (version: string) => `Downloading Lomodo ${version}`, stop: 'Stop', verifying: 'Checking the file',
+      ready: (version: string) => `Lomodo ${version} is downloaded. To install it, the app closes for about a minute and opens again.`, install: 'Install', again: 'Try again',
+      auto: 'Look for updates', autoHelp: 'Asks GitHub when the app opens and once a day. Nothing is downloaded until you say so.',
+      notice: (version: string) => `Lomodo ${version} is available.`, show: 'Show',
+    },
   },
 };

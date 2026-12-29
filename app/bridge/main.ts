@@ -178,7 +178,7 @@ async function main() {
   }
   const tray = ({ tray }: { tray: boolean }) => console.log(`tray ${tray ? 'on' : 'off'}`);
   // The window reads these lines (core/src/service.rs).
-  const { service, address } = await open({ onSettings: tray, onCall: (what) => console.log(`call ${what}`) });
+  const { service, address } = await open({ onSettings: tray, onCall: (what) => console.log(`call ${what}`), onInstall: (file) => console.log(`install ${file}`) });
   seat.tell(address);
   untilClosed(() => { service.close(); process.exit(0); });
   console.log(`ready ${address}`);

@@ -1,10 +1,10 @@
 // Steps on the chat page that several of these tests share.
-const opener = (page) => page.locator('form [popovertarget=model-menu]');
+const opener = (page) => page.locator('form [popovertarget=chat-model-menu]');
 
 /** Waits until a model is loaded, and gives its name. */
 export async function ready(page, timeout = 120_000) {
   await page.waitForFunction(() => {
-    const text = document.querySelector('form [popovertarget=model-menu] [role=status]')?.textContent.trim() ?? '';
+    const text = document.querySelector('form [popovertarget=chat-model-menu] .name')?.textContent.trim() ?? '';
     return text && !/^(Loading|Choose)/.test(text);
   }, undefined, { timeout });
   return (await opener(page).innerText()).trim();
@@ -13,7 +13,7 @@ export async function ready(page, timeout = 120_000) {
 async function levels(page) {
   const name = await ready(page);
   await opener(page).click();
-  await page.getByLabel('Your models').getByRole('button', { name, exact: true }).hover();
+  await page.locator('#chat-model-menu').getByRole('button', { name, exact: true }).hover();
   await page.waitForTimeout(300);
   return page.getByRole('radiogroup', { name: `Thinking of ${name}` }).getByRole('radio');
 }

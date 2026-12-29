@@ -255,6 +255,41 @@ describe('a call', () => {
     expect(mute.note).toBe('voiceless');
   });
 
+  it('keeps what is said before the model is ready, from the bell on', async () => {
+    hums.length = 0;
+    let made: (phrases: []) => void = () => {};
+    const call = new Call(backend, model, 8192, open);
+    const starting = call.start(new Promise((done) => { made = done; }));
+    await vi.advanceTimersByTimeAsync(0);
+    // The microphone and the bell do not wait for the engine.
+    expect([call.state, hums]).toEqual(['connecting', ['chime join']]);
+    ask();
+    call.mute();
+    say(0.1, 20);
+    call.mute();
+    expect(sent).toEqual([]);
+    made([]);
+    await starting;
+    emit({ type: 'open' });
+    emit({ type: 'session.updated' });
+    expect(call.state).toBe('thinking');
+    expect(types()).toEqual(['session.update', 'input_audio_buffer.commit', 'response.create']);
+    expect(call.turns.map((t) => t.who)).toEqual(['you', 'model']);
+    // Only what was said while the microphone was on.
+    expect(call.turns[0]!.seconds).toBeCloseTo(1, 0);
+    // One bell, not a second one.
+    expect(hums.filter((h) => h === 'chime join')).toHaveLength(1);
+    // Hung up while it still waits: no line is opened.
+    let opened = 0;
+    const gone = new Call({ ...backend, openLine: (...args) => { opened++; return backend.openLine(...args); } }, model, 8192, open);
+    const waiting = gone.start(new Promise((done) => { made = done; }));
+    await vi.advanceTimersByTimeAsync(0);
+    gone.hangUp();
+    made([]);
+    await waiting;
+    expect([opened, gone.state]).toEqual([0, 'ended']);
+  });
+
   it('says when the line is refused or lost, and cancels an answer before it hangs up', async () => {
     const refused = new Call(backend, model, 8192, open);
     await refused.start();

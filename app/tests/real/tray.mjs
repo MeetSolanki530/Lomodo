@@ -81,7 +81,7 @@ try {
   check('its API answers', await answers());
   app = window();
   const joined = await page();
-  check('a window joins it', await until(() => joined.locator('form [popovertarget=model-menu]').innerText().then((t) => t.trim() === model.name)), await joined.locator('form [popovertarget=model-menu]').innerText());
+  check('a window joins it', await until(() => joined.locator('form [popovertarget=chat-model-menu]').innerText().then((t) => t.trim() === model.name)), await joined.locator('form [popovertarget=chat-model-menu]').innerText());
   close();
   await app.ended;
   check('closing that window leaves it running', await answers());

@@ -5,6 +5,7 @@ mod call;
 mod job;
 mod service;
 mod tray;
+mod update;
 mod windows;
 
 use service::Service;
@@ -53,6 +54,7 @@ fn main() {
             if let Some(service) = app.state::<Mutex<Option<Service>>>().lock().unwrap().take() {
                 service.stop();
             }
+            update::run();
         }
         _ => {}
     });

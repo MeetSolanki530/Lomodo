@@ -6,6 +6,7 @@
   import ModelStart from '../components/ModelStart.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import { namedIn, spokenBy } from '../lib/call/languages.ts';
+  import { warmUp } from '../lib/call/sound.ts';
   import { age, clock, date } from '../lib/format.ts';
   import { strings } from '../lib/strings.ts';
 
@@ -17,6 +18,7 @@
   const reader = $derived(app.canTalk && !app.model!.audioOut);
   $effect(() => { if (reader) void app.findVoices(); });
   $effect(() => app.preparePhrases());
+  $effect(() => { if (app.ready && !app.talking) warmUp(); });
   const languages = $derived(app.model && own.includes(app.model) ? spokenBy(app.model) : null);
   const named = $derived(app.model && own.includes(app.model) && !languages ? namedIn(app.model) : []);
   /** The call that is looked at. After a call it is the one that just ended. */

@@ -2,13 +2,19 @@
   import type { Snippet } from 'svelte';
   import Choice from '../components/Choice.svelte';
   import type { App } from '../lib/app.svelte.ts';
-  import { thousands } from '../lib/format.ts';
+  import { gigabytes, thousands } from '../lib/format.ts';
   import { releases, version } from '../lib/releases.ts';
   import { strings } from '../lib/strings.ts';
 
   let { app }: { app: App } = $props();
   const text = strings.settings;
   const s = $derived(app.settings);
+  const update = $derived(app.update);
+  const news = text.updates;
+  const about = $derived(
+    update.state === 'checking' ? news.checking : update.state === 'current' ? news.current : update.state === 'verifying' ? news.verifying
+    : update.state === 'found' ? news.found(update.version!, gigabytes(update.total!)) : update.state === 'downloading' ? news.loading(update.version!)
+    : update.state === 'ready' ? news.ready(update.version!) : update.state === 'failed' ? update.error! : '');
   const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long' });
   const [newest, ...older] = releases;
   const idle = $derived([...new Set([1, 2, 5, 10, 15, 30, 60, ...(s?.idleMinutes ? [s.idleMinutes] : [])])].sort((a, b) => a - b));
@@ -51,9 +57,29 @@
       <h1>{text.groups.look}</h1>
       {@render row(text.theme, '', '', theme)}
     </section>
+    <section id="updates">
+      <h1>{news.name}</h1>
+      <div class="row">
+        <div class="about" role="status">
+          <span data-content>Lomodo {version}</span>
+          {#if about}<p class={['muted', { error: update.state === 'failed' }]}>{about}</p>{/if}
+          {#if update.state === 'found' && update.page}<a href={update.page} target="_blank" rel="noopener noreferrer">{news.page}</a>{/if}
+        </div>
+        <div class="control">
+          {#if update.state === 'found'}<button class="primary" onclick={() => app.attempt(() => app.backend.getUpdate())}>{news.get}</button>
+          {:else if update.state === 'downloading'}
+            <span class="muted amount">{strings.engine.amount(update.done!, update.total!)}</span><progress max={update.total} value={update.done} aria-label={about}></progress>
+            <button onclick={() => app.attempt(() => app.backend.stopUpdate())}>{news.stop}</button>
+          {:else if update.state === 'ready'}<button class="primary" onclick={() => app.attempt(() => app.backend.installUpdate())}>{news.install}</button>
+          {:else if update.state === 'failed' && update.version}<button onclick={() => app.attempt(() => app.backend.getUpdate())}>{news.again}</button>
+          {:else}<button disabled={update.state === 'checking' || update.state === 'verifying'} onclick={() => app.attempt(() => app.backend.checkUpdate())}>{news.check}</button>{/if}
+        </div>
+      </div>
+      {@render row(news.auto, 'look', news.autoHelp, look)}
+    </section>
     <section>
       <h1>{text.changes}</h1>
-      <p class="muted facts" data-content>Lomodo {version}, {day.format(new Date(newest!.date))}. {app.status?.engine || text.missing}</p>
+      <p class="muted facts" data-content>{day.format(new Date(newest!.date))}. {app.status?.engine || text.missing}</p>
       <ul data-content>{#each newest!.changes as change}<li>{change}</li>{/each}</ul>
       <div data-content>
         {#each older as release (release.version)}
@@ -101,6 +127,7 @@
     <option value="refuse">{text.autoRefuse}</option>
   </select>
 {/snippet}
+{#snippet look()}<input id="look" type="checkbox" aria-describedby="look-help" checked={s!.updates} onchange={(e) => app.change({ updates: e.currentTarget.checked })} />{/snippet}
 {#snippet closing()}
   <select id="closing" aria-describedby="closing-help" value={s!.tray ? 'tray' : 'stop'} onchange={(e) => app.change({ tray: e.currentTarget.value === 'tray' })}>
     <option value="stop">{text.stopAll}</option>
@@ -119,6 +146,9 @@
   .about p { margin-top: 2px; font-size: 13px; }
   .control { flex: none; display: flex; align-items: center; gap: 8px; }
   .control select { width: 210px; }
+  .about a { font-size: 13px; color: var(--action); }
+  .amount { font-size: 13px; font-variant-numeric: tabular-nums; }
+  .control progress { width: 140px; }
   .wide .about { flex: 0 1 160px; }
   .wide .control { flex: 1; min-width: 0; }
   .wide input { flex: 1; min-width: 0; font-family: var(--mono); font-size: 13px; }

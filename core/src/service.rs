@@ -70,6 +70,9 @@ impl Service {
                 if let Some(what) = line.strip_prefix("call ") {
                     crate::call::tell(&app, what);
                 }
+                if let Some(file) = line.strip_prefix("install ") {
+                    crate::update::install(&app, file);
+                }
             }
             if !ours.load(Ordering::SeqCst) {
                 windows::tell(crate::NAME, "The local service stopped. Open the app again.");

@@ -17,6 +17,8 @@ The file isn't signed yet, so Windows may show a warning. Click **More info**, t
 
 You need Windows 10 or 11 (64-bit). An NVIDIA card is recommended. Without one, models run on the processor, which is slower.
 
+New versions: Lomodo looks for them on GitHub when it opens and once a day. It downloads and installs one only when you say so, under **Settings**, **Updates**. You can turn the check off there.
+
 ## Start a model
 
 1. Open Lomodo from the Start menu.
@@ -400,7 +402,7 @@ The setup adds the `lomodo` command.
 
 ## Questions
 
-**Does it work offline?** Yes. You only need the internet to find and download models.
+**Does it work offline?** Yes. You only need the internet to find and download models, for updates, and for agents that read web pages.
 
 **Where are my chats?** On your PC, in `%USERPROFILE%\.lomodo`, together with your models and settings.
 
