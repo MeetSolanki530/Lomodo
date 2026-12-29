@@ -127,6 +127,13 @@ export class Engine {
     await this.#inLine(() => this.#end(id));
   }
 
+  /** Unloads this model and makes another one the chosen one, which comes with the next message. */
+  async leave(id: string, next: string | null) {
+    if (this.gateway.target?.id !== id) return;
+    ++this.#turn;
+    await this.#inLine(() => this.#end(next));
+  }
+
   /** For a request of another app. Joins a load that has begun, and never cuts one off. */
   async bring(model: LocalModel) {
     while (this.#coming && this.#coming.id !== model.id) await this.#coming.done.catch(() => {});

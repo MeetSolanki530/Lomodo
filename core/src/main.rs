@@ -5,6 +5,8 @@ mod call;
 mod job;
 mod look;
 mod service;
+mod sign;
+mod startup;
 mod tray;
 mod update;
 mod windows;
@@ -96,7 +98,10 @@ fn open(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Mutex::new(Some(service)));
     let home: Url = address.parse()?;
     app.manage(Home(home.clone()));
-    if !open_window(app, &home) {
+    // Started with Windows: the icon next to the clock is enough.
+    if std::env::args().any(|a| a == startup::QUIET) {
+        tray::show(app, true);
+    } else if !open_window(app, &home) {
         std::process::exit(1);
     }
     Ok(())

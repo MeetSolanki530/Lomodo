@@ -35,6 +35,23 @@
   /** Not the text itself, or each new word would start the clock again. */
   const ticks = $derived(thinks && Boolean(message.thinking));
   let whole = $state(false);
+  /** While it passes by, one flowing text, because lists and headings would tear a low panel apart. */
+  const flowing = $derived((message.thinking ?? '').replace(/[*`#]+|^\s*[-+]\s+/gm, '').replace(/\s+/g, ' ').trim());
+  /** The panel follows the newest words, unless a person scrolled up to read. */
+  let panel = $state<HTMLElement>();
+  let follows = true;
+  $effect(() => {
+    void message.thinking;
+    void whole;
+    if (thinks && panel && follows) panel.scrollTop = panel.scrollHeight;
+  });
+  let reached = 0;
+  function scrolled() {
+    const { scrollTop: at, scrollHeight, clientHeight } = panel!;
+    // The first small step up is still near the end.
+    if (at < reached - 1) follows = false; else if (scrollHeight - at - clientHeight < 24) follows = true;
+    reached = at;
+  }
   let began = 0;
   let passed = $state(0);
   $effect(() => {
@@ -47,6 +64,7 @@
     if (!thinks) return;
     event.preventDefault();
     whole = !whole;
+    follows = true;
   }
 
   async function copy() {
@@ -79,8 +97,8 @@
   <div class="answer" data-content>
     {#if message.thinking}
       <details open={thinks || whole} class={{ thinks, passes: thinks && !whole }}>
-        <summary onclick={unfold}>{#if thinks}<Mark size={20} does="thinks" />{:else}<Icon name="right" />{/if}<span>{message.thinkingMs === undefined ? text.thinking : text.thought(seconds(message.thinkingMs))}</span>{#if thinks && passed}<span class="time">{text.thinkingFor(passed)}</span>{/if}</summary>
-        <div class="thought"><Formatted source={message.thinking} {live} /></div>
+        <summary onclick={unfold}>{#if thinks}<Mark size={20} does="thinks" />{:else}<Icon name="right" />{/if}<span>{message.thinkingMs === undefined ? text.thinking : text.thought(seconds(message.thinkingMs))}</span>{#if thinks && passed}<span class="time">{text.thinkingFor(passed)}</span>{/if}{#if thinks}<span class="all">{whole ? text.thinkingLess : text.thinkingAll}<Icon name="down" /></span>{/if}</summary>
+        <div class="thought scroll" bind:this={panel} onwheel={(e) => { if (e.deltaY < 0) follows = false; }} onscroll={scrolled}>{#if thinks && !whole}<p>{flowing}</p>{:else}<Formatted source={message.thinking} {live} />{/if}</div>
       </details>
     {:else if live && !message.text}<p class="muted waits"><Mark size={20} does="thinks" />{waiting ?? text.reading}</p>{/if}
     <Formatted source={message.text} {live} />
@@ -125,9 +143,12 @@
   details::details-content { height: 0; overflow: clip; transition: height 260ms ease, content-visibility 260ms allow-discrete; }
   details[open]::details-content { height: auto; }
   /* The newest line is at the bottom, and older ones leave at the top. */
-  .passes .thought { display: flex; flex-direction: column; justify-content: flex-end; max-height: 118px; overflow: hidden; mask-image: linear-gradient(transparent, #000 34px); }
-  .passes .thought > :global(*) { flex: none; }
-  .thought { --text: 15px; padding: 2px 0 4px 24px; }
+  .passes .thought { max-height: 104px; mask-image: linear-gradient(transparent, #000 34px); }
+  .passes .thought p { margin: 0; padding-top: 14px; }
+  .all { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; color: var(--action); }
+  summary .all :global(svg) { transition: none; }
+  details:not(.passes) .all :global(svg) { transform: rotate(180deg); }
+  .thought { max-height: min(420px, 50vh); --text: 15px; padding: 2px 0 4px 24px; }
   .after { display: flex; align-items: center; gap: 2px; min-height: 34px; margin: 10px 0 0 -8px; font-size: 13px; color: var(--muted); }
   .note { font-size: 13px; margin-top: 8px; }
   .speed { margin-left: auto; font-variant-numeric: tabular-nums; }

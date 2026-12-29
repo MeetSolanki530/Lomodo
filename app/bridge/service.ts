@@ -20,6 +20,7 @@ import { Gateway } from './api/gateway.ts';
 import { Library, type LocalModel } from './models/library.ts';
 import { Setup } from './engine/setup.ts';
 import { Updater } from './update.ts';
+import { Dictation } from './dictation.ts';
 import { Store, checkSettings, createKey } from './store.ts';
 
 export const homeFolder = () => process.env.APP_HOME ?? join(homedir(), identity.folder);
@@ -64,6 +65,8 @@ export interface Service {
   load(id: string): Promise<void>;
 }
 export interface Listeners {
+  /** This is the app with its window, not a command: it also listens for the keys of the dictation. */
+  window?: boolean;
   onStatus?(status: Status): void;
   onSettings?(settings: Settings): void;
   /** A call begins or ends, or its small window was used to come back. */
@@ -73,7 +76,7 @@ export interface Listeners {
 }
 
 /** Everything behind the page: models, engine, API, chats and settings. */
-export function createService({ onStatus, onSettings, onCall, onInstall }: Listeners = {}): Service {
+export function createService({ onStatus, onSettings, onCall, onInstall, window = false }: Listeners = {}): Service {
   const home = folders();
   const store = new Store(join(home.data, 'app.db'), { folder: home.models });
   const listeners = new Set<ServerResponse>();
@@ -116,6 +119,20 @@ export function createService({ onStatus, onSettings, onCall, onInstall }: Liste
     senses: (id) => { const model = library.models().find((m) => m.id === (id || (engine.status.modelId ?? engine.status.resting))); return model ? { sees: model.vision, hears: model.audioIn } : null; },
     context: () => engine.status.context || store.settings().context,
   }, (name) => gateway.idOf(name));
+  const dictation = new Dictation({
+    settings: () => store.settings(), models: () => library.models(), current: () => engine.status.modelId ?? engine.status.resting,
+    busy: () => gateway.busy || engine.active > 0,
+    load: (id) => load(id, 'bring'), leave: (id, next) => engine.leave(id, next),
+    async transcribe(wav, language) {
+      const form = new FormData();
+      form.set('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'speech.wav');
+      if (language) form.set('language', language);
+      const answer = await fetch(`${engine.address()}/v1/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${store.settings().key}` }, body: form });
+      const { text, error } = (await answer.json()) as { text?: string; error?: { message: string } };
+      if (error) throw new Error(error.message);
+      return text ?? '';
+    },
+  });
   gateway.agents = new AgentApi(agents, store, gateway.say);
   agents.runner.on((event) => { if (listeners.size) { const line = `data: ${JSON.stringify({ type: 'agent', event })}\n\n`; listeners.forEach((listener) => listener.write(line)); } });
 
@@ -145,6 +162,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall }: Liste
       store.saveSettings(settings);
       engine.settingsChanged();
       onSettings?.(settings);
+      if (window) dictation.follow();
       send('models');
     },
     newKey: () => createKey(),
@@ -183,11 +201,13 @@ export function createService({ onStatus, onSettings, onCall, onInstall }: Liste
     setup.close();
     reader.close();
     agents.close();
+    dictation.close();
     engine.close();
   };
   process.once('exit', stop);
   const prepared = setup.start().then(() => engine.clearLeftover());
   const ready = prepared.then(() => engine.start());
+  if (window) dictation.follow();
   /** Until then the right engine for this PC is not known, and a load would lose its engine to the clean-up. */
   async function load(id: string, how: 'load' | 'bring' = 'load') {
     if (!engine.status.setup) await prepared;

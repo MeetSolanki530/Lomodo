@@ -29,7 +29,7 @@ export const strings = {
     send: 'Send', stop: 'Stop', record: 'Record', stopRecording: 'Stop recording', removeSound: 'Remove sound', 
     speak: 'Read aloud', silence: 'Stop reading', noHearing: 'This model cannot hear sound.', badSound: 'This sound could not be read.',
     noMicrophone: 'The microphone is not available. Check the Windows privacy settings.', removeImage: 'Remove image',
-    thinking: 'Thinking', reading: 'Reading', thinkingFor: (s: number) => `${s} s`, thought: (s: string) => `Thought for ${s}`, copy: 'Copy answer', copied: 'Copied', copyCode: 'Copy code',
+    thinking: 'Thinking', reading: 'Reading', thinkingAll: 'Show all', thinkingLess: 'Show less', thinkingFor: (s: number) => `${s} s`, thought: (s: string) => `Thought for ${s}`, copy: 'Copy answer', copied: 'Copied', copyCode: 'Copy code',
     edit: 'Edit question', edited: 'Changed question', askAgain: 'Ask again', askApart: 'Ask in a new chat', leave: 'Cancel', replaces: 'Ask again replaces everything below this question.', branch: 'Go on from here in a new chat',
     retry: 'Try again', stopped: 'You stopped this answer.',
     tooLong: 'This message is too long for the model. Shorten it, or choose a longer context length in Settings.',
@@ -116,6 +116,15 @@ export const strings = {
     facts: (tokens: number, ms: number) => `${tokens} tokens, ${ms} ms`,
   },
   sound: { name: 'Attached sound', play: 'Play', pause: 'Pause', position: 'Position', at: (now: string, all: string) => `${now} of ${all}`, broken: 'This sound cannot be played.' },
+  /** Writing in any program by speaking. The first part is shown over other programs. */
+  dictation: {
+    letGo: 'Let go to write it', writing: 'Writing it down', nothing: 'Nothing was heard', checkMicrophone: 'Check the microphone', speakUp: 'Speak a little louder', noMicrophone: 'The microphone did not start',
+    refused: 'Windows did not allow typing there', refusedWhy: 'The program runs as administrator', failed: 'That did not work.', noModel: 'Download a Whisper model first.',
+    name: 'Dictation', on: 'Write in any program by speaking', onHelp: 'Hold the keys, speak, let go. The words appear where the cursor is. Lomodo stays next to the clock for it.',
+    keys: 'Keys to hold', keysOf: { 'ctrl+win': 'Ctrl + Win', 'right-ctrl': 'Right Ctrl', f8: 'F8', f9: 'F9' },
+    model: 'Speech model', modelHelp: 'It takes the place of the model in use, which comes back with your next message.', find: 'Find a speech model', language: 'Spoken language', anyLanguage: 'Found out by the model',
+    startup: 'Start with Windows', startupHelp: 'Only the icon next to the clock, without the window.',
+  },
   usage: { label: 'PC usage', gpu: 'GPU', gpuMemory: 'GPU memory', cpu: 'CPU', ram: 'RAM',
     facts: 'This PC and the model', card: 'Card', heat: (degrees: number) => `${degrees} °C`, quant: 'Quant', here: 'On this PC', models: (n: number) => `${n} ${n === 1 ? 'model' : 'models'}`, engine: 'Engine', context: 'Context', tokens: (n: string) => `${n} tokens`, speed: 'Speed', rate: (n: string) => `${n} tokens/s` },
   agents: {

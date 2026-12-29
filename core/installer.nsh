@@ -106,6 +106,7 @@
   ${If} $UpdateMode <> 1
     nsExec::Exec '"$INSTDIR\service\cli\lomodo.exe" --remove-from-path'
     Pop $R0
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
   ${EndIf}
   RMDir /r "$INSTDIR\service\engine"
 !macroend

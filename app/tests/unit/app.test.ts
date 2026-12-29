@@ -20,7 +20,7 @@ beforeEach(async () => {
   [name, asked] = ['', []];
   saved = new Map();
   let emit: (event: AppEvent) => void = () => {};
-  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 0, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, callPace: 1, windowsVoice: '', voice: '', readAloud: false, theme: 'system', accent: 'green', iconAccent: '', cliAccent: '', tint: 'normal', sidebar: true, autoLoad: true, tray: false, updates: true };
+  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 0, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, callPace: 1, windowsVoice: '', voice: '', readAloud: false, theme: 'system', accent: 'green', iconAccent: '', cliAccent: '', tint: 'normal', sidebar: true, dictation: false, dictationKeys: 'ctrl+win', dictationModel: '', dictationLanguage: '', startup: false, autoLoad: true, tray: false, updates: true };
   backend = {
     onEvent(listener) { emit = tell = listener; return () => {}; },
     chats: async () => [...saved.values()].map(({ messages: _, ...rest }) => rest),

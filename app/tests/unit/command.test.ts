@@ -240,7 +240,7 @@ describe('the lomodo program', () => {
 
   it('tells the window about the setting for closing it', async () => {
     const window = run();
-    await window.says(/ready .*\ncolour #164e35\r?\ntray off/);
+    await window.says(/ready .*\ncolour #164e35\r?\nstartup off\r?\ntray off/);
     const key = /key=([\w-]+)/.exec(window.text())![1]!;
     const call = (name: string, ...args: unknown[]) => fetch(`http://127.0.0.1:18472/app/call/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-lomodo-page': key }, body: JSON.stringify(args) }).then((r) => r.json());
     const { result } = await call('settings');
@@ -249,6 +249,8 @@ describe('the lomodo program', () => {
     // The icons get the colour, but only when it changes.
     await call('saveSettings', { ...result, tray: true, accent: '#ff0000' });
     await window.says(/tray on\r?\ncolour #\w{6}\r?\ntray on/);
+    await call('saveSettings', { ...result, tray: false, startup: true });
+    await window.says(/startup on\r?\ntray off/);
     window.child.stdin.end();
     expect(await window.ended).toBe(0);
   }, 20_000);

@@ -7,7 +7,7 @@ export function bridge(): Plugin {
     name: 'local-service',
     apply: 'serve',
     configureServer(server) {
-      const service = createService();
+      const service = createService({ window: true });
       server.httpServer?.once('close', () => service.close());
       // The dev server has a connection of its own for changes to the code.
       server.httpServer?.on('upgrade', (request, socket, head) => {

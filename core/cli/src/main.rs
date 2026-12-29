@@ -1,10 +1,14 @@
 //! The "lomodo" command for a terminal. It passes the command to the service, which does the work.
 //! The installer uses it to add the command to the PATH of the user, and to take it out again.
 
+mod audio;
+mod dictate;
 #[path = "../../src/job.rs"]
 mod job;
 mod ogg;
 mod path;
+#[path = "../../src/sign.rs"]
+mod sign;
 mod sound;
 mod terminal;
 mod voice;
@@ -26,6 +30,7 @@ fn main() {
         Some("--awake") => awake(),
         Some("--decode") => sound::decode(&text(&args, 1), text(&args, 2).parse().unwrap_or(usize::MAX)),
         Some("--voices") => voice::list(),
+        Some("--dictate") => dictate::run(),
         Some("--speak") => voice::speak(&text(&args, 1)),
         None => run(&["help".into()]),
         _ => run(&args),

@@ -190,14 +190,18 @@ async function main() {
     return;
   }
   let painted = '';
-  const tray = ({ tray, accent, iconAccent }: Settings) => {
+  let begins: boolean | null = null;
+  const tray = ({ tray, accent, iconAccent, dictation, startup }: Settings) => {
     const colour = brandOf(iconAccent || accent);
     if (colour !== painted) console.log(`colour ${colour}`);
     painted = colour;
-    console.log(`tray ${tray ? 'on' : 'off'}`);
+    if (startup !== begins) console.log(`startup ${startup ? 'on' : 'off'}`);
+    begins = startup;
+    // The keys only work while the app runs.
+    console.log(`tray ${tray || dictation ? 'on' : 'off'}`);
   };
   // The window reads these lines (core/src/service.rs).
-  const { service, address } = await open({ onSettings: tray, onCall: (what) => console.log(`call ${what}`), onInstall: (file) => console.log(`install ${file}`) });
+  const { service, address } = await open({ window: true, onSettings: tray, onCall: (what) => console.log(`call ${what}`), onInstall: (file) => console.log(`install ${file}`) });
   seat.tell(address);
   untilClosed(() => { service.close(); process.exit(0); });
   console.log(`ready ${address}`);

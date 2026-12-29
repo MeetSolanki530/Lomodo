@@ -208,15 +208,29 @@ test('thoughts pass by in a low panel, which can be opened and folds up when the
   await ask(page, 'slow thoughts');
   const panel = page.locator('details .thought');
   const height = async () => (await panel.boundingBox())?.height ?? 0;
-  await expect(page.locator('details')).toContainText('Thought 9:');
+  await expect(page.locator('details')).toContainText('a quarter to nine');
   // Low, with the newest thought in sight, and a clock.
   expect(await height()).toBeLessThan(125);
-  await expect(panel.locator('p').last()).toBeInViewport();
+  await expect(panel.locator('p')).toHaveCount(1);
+  await expect(panel).not.toContainText('**');
   await expect(page.locator('summary')).toContainText(/Thinking\s*\d+ s/);
   await page.screenshot({ path: 'shots/thinking-panel.png' });
-  await page.locator('summary').click();
-  await expect.poll(height).toBeGreaterThan(300);
-  await page.locator('summary').click();
+  // Scrolling up stays there while more is thought.
+  const top = () => panel.evaluate((e) => e.scrollTop);
+  expect(await top()).toBeGreaterThan(0);
+  await panel.hover();
+  await page.mouse.wheel(0, -2000);
+  await expect.poll(top).toBe(0);
+  await page.waitForTimeout(400);
+  expect(await top()).toBe(0);
+  await page.getByText('Show all').click();
+  await expect.poll(height).toBeGreaterThan(200);
+  // The arrow points up, exactly.
+  expect(await page.locator('.all svg').evaluate((e) => getComputedStyle(e).transform)).toMatch(/^matrix\(-1, [-.\de]+, [-.\de]+, -1, 0, 0\)$/);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: 'shots/thinking-all.png' });
+  await expect(panel.locator('li').first()).toBeVisible();
+  await page.getByText('Show less').click();
   await expect.poll(height).toBeLessThan(125);
   await expect(page.getByText('Thought for')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('details')).not.toHaveAttribute('open');
@@ -1388,6 +1402,35 @@ test.describe('with a newer version on GitHub', () => {
     await expect(page.getByRole('alert')).toContainText('open the app and install the update');
   });
 });
+test.describe('dictation', () => {
+  test.use({ models: ['Alpha 1B', 'Whisper tiny', 'Whisper base'] });
+  test('is off at first, and has its keys, any speech model and a language', async ({ page }) => {
+    await open(page, 'Settings');
+    const on = page.getByLabel('Write in any program by speaking');
+    await expect(on).not.toBeChecked();
+    await expect(page.getByLabel('Keys to hold')).toHaveCount(0);
+    await expect(page.getByLabel('Start with Windows')).not.toBeChecked();
+    await on.check();
+    await expect(page.getByLabel('Keys to hold')).toHaveValue('ctrl+win');
+    // Only models that write down speech. Base is taken by itself.
+    const model = page.getByLabel('Speech model');
+    await expect(model.locator('option')).toHaveCount(2);
+    await expect(model.locator('option:checked')).toHaveText('Whisper base');
+    await model.selectOption({ label: 'Whisper tiny' });
+    await page.getByLabel('Spoken language').selectOption('hi');
+    // The app has to stay for the keys.
+    await expect(page.getByLabel('Closing the window')).toBeDisabled();
+    await expect(page.getByLabel('Closing the window')).toHaveValue('tray');
+    await on.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: 'shots/dictation-settings.png' });
+    await page.reload();
+    await expect(model.locator('option:checked')).toHaveText('Whisper tiny');
+    await expect(page.getByLabel('Spoken language')).toHaveValue('hi');
+    await on.uncheck();
+    await expect(page.getByLabel('Closing the window')).toBeEnabled();
+  });
+});
+
 for (const theme of ['Light', 'Dark']) for (const part of [0, 1]) test(`colours in ${theme}, part ${part + 1}: readable at every strength`, async ({ page }) => {
   await open(page, 'Settings');
   const root = page.locator('html');

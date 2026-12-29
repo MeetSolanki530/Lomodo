@@ -214,6 +214,15 @@ export interface Settings {
   tint: 'little' | 'normal' | 'medium';
   /** The list of chats is shown beside the chat. */
   sidebar: boolean;
+  /** Writes in any program what is said while the keys are held. */
+  dictation: boolean;
+  dictationKeys: 'ctrl+win' | 'right-ctrl' | 'f8' | 'f9';
+  /** Empty is a small Whisper, or the first model that writes down speech. */
+  dictationModel: string;
+  /** Two letters. Empty lets the model find out. */
+  dictationLanguage: string;
+  /** The app starts with Windows, as the icon next to the clock. */
+  startup: boolean;
   /** A request of another app loads the model it names. */
   autoLoad: boolean;
   /** Closing the window leaves the API running, with an icon next to the clock. */

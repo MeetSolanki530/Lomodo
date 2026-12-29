@@ -256,7 +256,7 @@ describe('Library', () => {
 const setup = (port: number) => {
   vi.stubEnv('ENGINE_COMMAND', JSON.stringify([process.execPath, join(import.meta.dirname, '../fixtures/engine.mjs')]));
   vi.stubEnv('GPU_INFO', 'NVIDIA GeForce RTX 3050 Ti Laptop GPU, 4096, 1000, 92');
-  let settings = { port, network: false, key: 'sk-test', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 1024, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, callPace: 1, windowsVoice: '', voice: 'male', readAloud: false, theme: 'system' as const, accent: 'green', iconAccent: '', cliAccent: '', tint: 'normal' as const, sidebar: true, autoLoad: false, tray: false, updates: true };
+  let settings = { port, network: false, key: 'sk-test', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 1024, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, callPace: 1, windowsVoice: '', voice: 'male', readAloud: false, theme: 'system' as const, accent: 'green', iconAccent: '', cliAccent: '', tint: 'normal' as const, sidebar: true, dictation: false, dictationKeys: 'ctrl+win' as const, dictationModel: '', dictationLanguage: '', startup: false, autoLoad: false, tray: false, updates: true };
   const store = new Store(join(home, 'api.db'), { folder: home });
   closers.push(() => store.close());
   const engine = new Engine(() => home, home, join(home, 'engine.log'), () => settings, new Gateway(store, () => settings.key, () => [model('good'), model('spare')]), () => {});

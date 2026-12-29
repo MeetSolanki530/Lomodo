@@ -70,6 +70,9 @@ impl Service {
                 if let Some(colour) = line.strip_prefix("colour ") {
                     crate::look::choose(&app, colour);
                 }
+                if let Some(choice) = line.strip_prefix("startup ") {
+                    crate::startup::follow(choice == "on");
+                }
                 if let Some(what) = line.strip_prefix("call ") {
                     crate::call::tell(&app, what);
                 }

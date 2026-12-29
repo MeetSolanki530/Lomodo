@@ -1,10 +1,12 @@
 <script lang="ts">
   import { tints } from '../lib/accent.ts';
+  import { languageName } from '../lib/call/languages.ts';
   import type { Snippet } from 'svelte';
   import Choice from '../components/Choice.svelte';
   import Progress from '../components/Progress.svelte';
   import Colours from '../components/Colours.svelte';
   import type { App } from '../lib/app.svelte.ts';
+  import type { Settings } from '../lib/backend/types.ts';
   import { gigabytes, thousands } from '../lib/format.ts';
   import { releases, version } from '../lib/releases.ts';
   import { strings } from '../lib/strings.ts';
@@ -12,6 +14,11 @@
   let { app }: { app: App } = $props();
   const text = strings.settings;
   const s = $derived(app.settings);
+  const speak = strings.dictation;
+  const writers = $derived(app.models.filter((m) => m.transcribes));
+  /** The same choice as in bridge/dictation.ts. */
+  const usual = $derived((['base', 'small', 'tiny'].map((size) => writers.find((m) => m.short.startsWith(`whisper-${size}`))).find(Boolean) ?? writers[0])?.id);
+  const spokenOnes = ['ar', 'zh', 'nl', 'en', 'fr', 'de', 'gu', 'hi', 'it', 'ja', 'ko', 'mr', 'pl', 'pt', 'pa', 'ru', 'es', 'ta', 'te', 'tr', 'uk', 'ur'].sort((a, b) => languageName(a).localeCompare(languageName(b)));
   const update = $derived(app.update);
   const news = text.updates;
   const about = $derived(
@@ -52,9 +59,19 @@
       {/if}
     </section>
     <section>
+      <h1>{speak.name}</h1>
+      {@render row(speak.on, 'dictation', speak.onHelp, dictation)}
+      {#if s.dictation}
+        {@render row(speak.keys, 'dictation-keys', '', keys)}
+        {@render row(speak.model, 'dictation-model', speak.modelHelp, writer)}
+        {@render row(speak.language, 'dictation-language', '', spoken)}
+      {/if}
+    </section>
+    <section>
       <h1>{text.groups.apps}</h1>
       {@render row(text.auto, 'auto', s.autoLoad ? text.autoLoadHelp : text.autoRefuseHelp, auto)}
-      {@render row(text.closing, 'closing', s.tray ? text.stayHelp : text.stopHelp, closing)}
+      {@render row(text.closing, 'closing', s.tray || s.dictation ? text.stayHelp : text.stopHelp, closing)}
+      {@render row(speak.startup, 'startup', speak.startupHelp, startup)}
     </section>
     <section>
       <h1>{text.groups.look}</h1>
@@ -128,6 +145,14 @@
   </select>
 {/snippet}
 {#snippet aloud()}<input id="aloud" type="checkbox" checked={s!.readAloud} onchange={(e) => app.change({ readAloud: e.currentTarget.checked })} />{/snippet}
+{#snippet dictation()}<input id="dictation" type="checkbox" role="switch" aria-describedby="dictation-help" checked={s!.dictation} onchange={(e) => app.change({ dictation: e.currentTarget.checked })} />{/snippet}
+{#snippet keys()}<select id="dictation-keys" value={s!.dictationKeys} onchange={(e) => app.change({ dictationKeys: e.currentTarget.value as Settings['dictationKeys'] })}>{#each Object.entries(speak.keysOf) as [value, name] (value)}<option {value}>{name}</option>{/each}</select>{/snippet}
+{#snippet writer()}
+  {#if writers.length}<select id="dictation-model" aria-describedby="dictation-model-help" value={writers.some((m) => m.id === s!.dictationModel) ? s!.dictationModel : usual} onchange={(e) => app.change({ dictationModel: e.currentTarget.value })}>{#each writers as m (m.id)}<option value={m.id}>{m.name}</option>{/each}</select>
+  {:else}<button onclick={() => app.findModels('speech')}>{speak.find}</button>{/if}
+{/snippet}
+{#snippet spoken()}<select id="dictation-language" value={s!.dictationLanguage} onchange={(e) => app.change({ dictationLanguage: e.currentTarget.value })}><option value="">{speak.anyLanguage}</option>{#each spokenOnes as code (code)}<option value={code}>{languageName(code)}</option>{/each}</select>{/snippet}
+{#snippet startup()}<input id="startup" type="checkbox" role="switch" aria-describedby="startup-help" checked={s!.startup} onchange={(e) => app.change({ startup: e.currentTarget.checked })} />{/snippet}
 {#snippet auto()}
   <select id="auto" aria-describedby="auto-help" value={s!.autoLoad ? 'load' : 'refuse'} onchange={(e) => app.change({ autoLoad: e.currentTarget.value === 'load' })}>
     <option value="load">{text.autoLoad}</option>
@@ -140,7 +165,7 @@
 {#snippet tint()}<Choice label={text.tint} options={tints} names={text.tints} value={s!.tint} onpick={(tint) => app.change({ tint })} />{/snippet}
 {#snippet look()}<input id="look" type="checkbox" aria-describedby="look-help" checked={s!.updates} onchange={(e) => app.change({ updates: e.currentTarget.checked })} />{/snippet}
 {#snippet closing()}
-  <select id="closing" aria-describedby="closing-help" value={s!.tray ? 'tray' : 'stop'} onchange={(e) => app.change({ tray: e.currentTarget.value === 'tray' })}>
+  <select id="closing" aria-describedby="closing-help" disabled={s!.dictation} value={s!.tray || s!.dictation ? 'tray' : 'stop'} onchange={(e) => app.change({ tray: e.currentTarget.value === 'tray' })}>
     <option value="stop">{text.stopAll}</option>
     <option value="tray">{text.stay}</option>
   </select>
