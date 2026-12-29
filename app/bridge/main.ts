@@ -106,7 +106,7 @@ async function openForChat() {
   seat.tell(address);
   for (const signal of ['SIGTERM', 'SIGBREAK', 'SIGHUP'] as const) process.once(signal, () => process.exit(0));
   await prepared(service);
-  return service;
+  return { load: service.load, close: service.close, status: service.status, ask: actions.pageFetch(address) };
 }
 
 /** "lomodo serve": the API without the window, until Ctrl+C. */

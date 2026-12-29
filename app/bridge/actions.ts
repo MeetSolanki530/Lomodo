@@ -6,7 +6,7 @@ import type { Calls, Download, Status } from '../src/lib/backend/types.ts';
 import { accents, isOwn } from '../src/lib/accent.ts';
 import { strings } from '../src/lib/strings.ts';
 import { Answer } from '../src/lib/answer.ts';
-import { readEvents } from '../src/lib/backend/sse.ts';
+import { httpChat, readEvents } from '../src/lib/backend/sse.ts';
 import { gigabytes } from '../src/lib/format.ts';
 import { AgentBook } from './agents/book.ts';
 import { NOT_RUNNING, agentsText, exactModel, modelDetails, modelList, onCpu, pageOf, pickAgent, pickFile, pickModel, statusText } from './command.ts';
@@ -20,7 +20,13 @@ import { findSeat } from './single.ts';
 import { Store } from './store.ts';
 
 // The commands of a terminal, except "serve". They use the running Lomodo, or only the files when none runs.
-type Remote = Calls & { address: string; other: Socket };
+type Remote = Calls & { address: string; other: Socket; ask: typeof fetch };
+
+/** Asks the service like its own page, for what the public API does not have. 'told' is the address with the key. */
+export function pageFetch(told: string): typeof fetch {
+  const { address, key } = takeKey(told);
+  return (path, init) => fetch(`${address}${String(path)}`, { ...init, headers: { ...(init?.headers as Record<string, string>), [HEADER]: key } });
+}
 
 /** The app or "lomodo serve" that runs now. */
 export async function findRunning(): Promise<Remote | null> {
@@ -30,7 +36,7 @@ export async function findRunning(): Promise<Remote | null> {
 
 function remote(told: string, other: Socket): Remote {
   const { address, key } = takeKey(told);
-  return new Proxy({ address, other } as Remote, {
+  return new Proxy({ address, other, ask: pageFetch(told) } as Remote, {
     get: (known, name) => Reflect.get(known, name) ?? (name === 'then' ? undefined : async (...args: unknown[]) => {
       const response = await fetch(`${address}/app/call/${String(name)}`, { method: 'POST', headers: { 'Content-Type': 'application/json', [HEADER]: key }, body: JSON.stringify(args) })
         .catch(() => { throw new Error('Lomodo was closed.'); });
@@ -148,7 +154,7 @@ export async function pull(wanted?: string) {
   }
 }
 
-interface Opened { load(id: string): Promise<void>; close(): void }
+interface Opened { load(id: string): Promise<void>; close(): void; status(): Status; ask: typeof fetch }
 type Ask = (words: string, signal: AbortSignal, question: (text: string) => Promise<string>) => Promise<void>;
 
 /** Asks once, or goes on line by line until /bye. */
@@ -219,13 +225,12 @@ export async function talk(wanted: string | undefined, open: () => Promise<Opene
   const at = running ?? await open();
   try {
     if (current !== model.id) { console.error(`Loading ${model.name}`); await at.load(model.id); }
-    const { status } = running ? await running.overview() : { status: (at as unknown as { status(): Status }).status() };
+    const { status } = running ? await running.overview() : { status: (at as Opened).status() };
     console.log(`${sign()} ${bold(model.name)}`.trimStart());
     // Only this command needs the code of calls.
     const { talk: begin } = await import('./talk.ts');
     await begin({
-      // It answers at once here, so no thinking.
-      model: { ...model, thinking: false }, context: status.context || settings.context, settings, voices: status.voices, streamChat: (async function* () {}) as never,
+      model, context: status.context || settings.context, settings, voices: status.voices, streamChat: httpChat('/app/chat', at.ask),
       openLine(onEvent, onLost) {
         const Socket = WebSocket as unknown as new (url: string, options: { headers: Record<string, string> }) => WebSocket;
         const line = new Socket(`ws://127.0.0.1:${settings.port}/v1/realtime?model=${encodeURIComponent(model.short)}`, { headers: { Authorization: `Bearer ${settings.key}` } });
