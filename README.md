@@ -414,6 +414,8 @@ The setup adds the `lomodo` command.
 
 Answers are shown with colours, tables and highlighted code. If a program reads the output, it gets plain text.
 
+![A list of models and an answer from Gemma 4 in the terminal, with code and a table](docs/terminal.png)
+
 ## Questions
 
 **Does it work offline?** Yes. You only need the internet to find and download models, for updates, and for agents that read web pages.
