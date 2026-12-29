@@ -86,6 +86,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     status: (): AppEvent => ({ type: 'status', status: engine.status }),
     downloads: (): AppEvent => ({ type: 'downloads', downloads: library.downloads() }),
     models: (): AppEvent => ({ type: 'models', models: library.models().map(visible) }),
+    settings: (): AppEvent => ({ type: 'settings', settings: store.settings() }),
     update: (): AppEvent => ({ type: 'update', update: updater.news }),
   };
   const send = (what: keyof typeof make) => {
@@ -170,6 +171,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
       engine.settingsChanged();
       onSettings?.(settings);
       if (window) dictate.follow();
+      send('settings');
       send('models');
     },
     newKey: () => createKey(),

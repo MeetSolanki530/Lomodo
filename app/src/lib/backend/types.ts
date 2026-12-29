@@ -309,6 +309,8 @@ export type AppEvent =
   | { type: 'downloads'; downloads: Download[] }
   | { type: 'models'; models: Model[] }
   | { type: 'update'; update: Update }
+  /** They were changed, perhaps by a command in a terminal. */
+  | { type: 'settings'; settings: Settings }
   | { type: 'agent'; event: RunEvent };
 
 /** An event of live voice, as OpenAI describes it. 'open' comes from us. */

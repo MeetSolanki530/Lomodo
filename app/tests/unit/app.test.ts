@@ -150,6 +150,17 @@ describe('App', () => {
     await app.retry();
     expect(app.chat!.messages.map((m) => m.text)).toEqual(['hi', 'full']);
   });
+  it('follows settings that were changed elsewhere, but not while its own change is on the way', async () => {
+    const settings = await backend.settings();
+    tell({ type: 'settings', settings: { ...settings, accent: 'blue' } });
+    expect(app.settings!.accent).toBe('blue');
+    const save = backend.saveSettings;
+    backend.saveSettings = async (next) => { tell({ type: 'settings', settings }); await save(next); };
+    await app.change({ accent: 'pink' });
+    expect(app.settings!.accent).toBe('pink');
+    tell({ type: 'settings', settings });
+    expect(app.settings!.accent).toBe('green');
+  });
   it('keeps the colour that was chosen in a terminal meanwhile', async () => {
     await backend.saveSettings({ ...await backend.settings(), cliAccent: 'blue' });
     await app.change({ sidebar: false });

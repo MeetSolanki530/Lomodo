@@ -1491,6 +1491,12 @@ test('the app, its icons and the terminal have colours of their own, which are k
   await page.reload();
   await expect(root).toHaveAttribute('data-accent', 'own');
   await expect.poll(logo).not.toBe('rgb(22, 78, 53)');
+  // Changed elsewhere, as by a command in a terminal: the open window follows.
+  await page.evaluate(async () => {
+    const call = (name: string, ...args: unknown[]) => fetch(`/app/call/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args) }).then((r) => r.json());
+    await call('saveSettings', { ...(await call('settings')).result, accent: 'blue' });
+  });
+  await expect(root).toHaveAttribute('data-accent', 'blue');
 });
 test('the right mouse button shows only what belongs to the app', async ({ page }) => {
   await load(page);

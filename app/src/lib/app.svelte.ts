@@ -93,6 +93,8 @@ export class App {
       else if (event.type === 'downloads') this.downloads = event.downloads;
       else if (event.type === 'models') this.models = event.models;
       else if (event.type === 'update') this.update = event.update;
+      // While a change of this page is on its way, what comes back may still be older.
+      else if (event.type === 'settings') { if (this.settings && !this.#changing) this.settings = event.settings; }
       else this.studio.onEvent(event.event);
     });
   }
@@ -574,15 +576,18 @@ export class App {
     if (choice !== this.effortOf(model)) return this.change({ efforts: { ...this.settings?.efforts, [model.id]: choice } });
   }
 
+  #changing = 0;
   async change(update: Partial<Settings>) {
     if (!this.settings) return;
     const before = $state.snapshot(this.settings);
+    this.#changing++;
     this.settings = { ...before, ...update };
     // "lomodo colour" changes this one in a terminal, and the page would put the old one back.
     const { cliAccent } = update.cliAccent === undefined ? await this.backend.settings().catch(() => before) : update;
     this.settings.cliAccent = cliAccent!;
     const saved = await this.attempt(() => this.backend.saveSettings($state.snapshot(this.settings!)));
     if (!saved) this.settings = before;
+    this.#changing--;
   }
 
   /** Runs work and shows its error at the top of the screen. */
