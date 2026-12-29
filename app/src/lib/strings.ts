@@ -116,6 +116,11 @@ export const strings = {
     facts: (tokens: number, ms: number) => `${tokens} tokens, ${ms} ms`,
   },
   sound: { name: 'Attached sound', play: 'Play', pause: 'Pause', position: 'Position', at: (now: string, all: string) => `${now} of ${all}`, broken: 'This sound cannot be played.' },
+  /** A call in a terminal. */
+  cli: {
+    callKeys: 'm mute   Esc interrupt   t type   + - speed   q hang up', spoke: (seconds: number) => `(${seconds} s of speech)`, cut: '(interrupted)',
+    cannotTalk: (name: string) => `${name} cannot hear. Choose a model that reads sound.`, noTerminal: 'A call needs a terminal window.',
+  },
   /** Writing in any program by speaking. The first part is shown over other programs. */
   dictation: {
     letGo: 'Let go to write it', writing: 'Writing it down', nothing: 'Nothing was heard', checkMicrophone: 'Check the microphone', speakUp: 'Speak a little louder', noMicrophone: 'The microphone did not start',

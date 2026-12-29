@@ -144,6 +144,7 @@ async function command([name, ...rest]: string[]): Promise<boolean> {
   switch (name) {
     case 'serve': await serve(wanted); return true;
     case 'run': await actions.run(rest, openForChat); break;
+    case 'talk': case 'call': await actions.talk(wanted, openForChat); break;
     case 'status': case 'ps': await actions.status(); break;
     case 'load': await actions.load(wanted); break;
     case 'unload': case 'stop': await actions.unload(); break;

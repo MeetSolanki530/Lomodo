@@ -2,8 +2,9 @@ import type { Socket } from 'node:net';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { buffer } from 'node:stream/consumers';
-import type { Calls, Download } from '../src/lib/backend/types.ts';
+import type { Calls, Download, Status } from '../src/lib/backend/types.ts';
 import { accents, isOwn } from '../src/lib/accent.ts';
+import { strings } from '../src/lib/strings.ts';
 import { Answer } from '../src/lib/answer.ts';
 import { readEvents } from '../src/lib/backend/sse.ts';
 import { gigabytes } from '../src/lib/format.ts';
@@ -203,6 +204,40 @@ export async function run([wanted, ...words]: string[], open: () => Promise<Open
   } finally {
     if ('close' in at) at.close();
   }
+}
+
+/** A call in the terminal, with the same code as in the app. */
+export async function talk(wanted: string | undefined, open: () => Promise<Opened>) {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error(strings.cli.noTerminal);
+  const { store, library } = desk();
+  const settings = store.settings();
+  const able = library.models().filter((m) => m.chats && m.audioIn);
+  const running = await findRunning();
+  const current = running && (await running.overview()).status.modelId;
+  const model = wanted ? pickModel(library.models(), wanted, 'talk') : able.find((m) => m.id === current) ?? able.find((m) => m.audioOut) ?? pickModel(able, wanted, 'talk');
+  if (!able.includes(model)) throw new Error(strings.cli.cannotTalk(model.name));
+  const at = running ?? await open();
+  try {
+    if (current !== model.id) { console.error(`Loading ${model.name}`); await at.load(model.id); }
+    const { status } = running ? await running.overview() : { status: (at as unknown as { status(): Status }).status() };
+    console.log(`${sign()} ${bold(model.name)}`.trimStart());
+    // Only this command needs the code of calls.
+    const { talk: begin } = await import('./talk.ts');
+    await begin({
+      // It answers at once here, so no thinking.
+      model: { ...model, thinking: false }, context: status.context || settings.context, settings, voices: status.voices, streamChat: (async function* () {}) as never,
+      openLine(onEvent, onLost) {
+        const Socket = WebSocket as unknown as new (url: string, options: { headers: Record<string, string> }) => WebSocket;
+        const line = new Socket(`ws://127.0.0.1:${settings.port}/v1/realtime?model=${encodeURIComponent(model.short)}`, { headers: { Authorization: `Bearer ${settings.key}` } });
+        let live = true;
+        const lost = () => { if (live) { live = false; onLost(); } };
+        line.onopen = () => onEvent({ type: 'open' });
+        line.onmessage = ({ data }) => { if (live) onEvent(JSON.parse(String(data))); };
+        line.onclose = line.onerror = lost;
+        return { send(event) { if (line.readyState === WebSocket.OPEN) line.send(JSON.stringify(event)); }, close() { live = false; line.close(); } };
+      },
+    });
+  } finally { if ('close' in at) at.close(); }
 }
 
 type Send = (path: string, body: object, signal?: AbortSignal) => Promise<Response>;

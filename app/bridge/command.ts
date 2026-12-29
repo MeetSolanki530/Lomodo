@@ -9,6 +9,7 @@ export const usage = `Lomodo ${version}
 
   lomodo run <model> [question]   Chat in this window, or get one answer.
   lomodo run agent/<name> [...]   The same with one of your agents. Shows its tools, and asks before some of them.
+  lomodo talk [model]             Call a model that hears you, with your microphone.
   lomodo serve [model]            Run the API without the app window. Stop it with Ctrl+C.
 
   lomodo status                   Show what is loaded and how much memory is used.

@@ -2,6 +2,7 @@
 //! The installer uses it to add the command to the PATH of the user, and to take it out again.
 
 mod audio;
+mod call;
 mod dictate;
 #[path = "../../src/job.rs"]
 mod job;
@@ -30,6 +31,7 @@ fn main() {
         Some("--awake") => awake(),
         Some("--decode") => sound::decode(&text(&args, 1), text(&args, 2).parse().unwrap_or(usize::MAX)),
         Some("--voices") => voice::list(),
+        Some("--call") => call::run(),
         Some("--dictate") => dictate::run(),
         Some("--speak") => voice::speak(&text(&args, 1)),
         None => run(&["help".into()]),
