@@ -1,6 +1,9 @@
 //! The few things that need Windows itself.
 
-use std::{ptr, sync::OnceLock};
+use std::{
+    mem, ptr,
+    sync::{Mutex, OnceLock},
+};
 use tauri::Url;
 use windows_sys::{
     Win32::{
@@ -9,8 +12,8 @@ use windows_sys::{
         UI::{
             Shell::{DefSubclassProc, SetWindowSubclass, ShellExecuteW},
             WindowsAndMessaging::{
-                EnumThreadWindows, GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, IDRETRY, IDYES, MB_ICONERROR, MB_ICONWARNING, MB_RETRYCANCEL, MB_YESNO, MessageBoxW,
-                SW_SHOWNORMAL, WM_CLOSE,
+                CreateIcon, DestroyIcon, EnumThreadWindows, GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, HICON, ICON_BIG, IDRETRY, IDYES, MB_ICONERROR, MB_ICONWARNING, MB_RETRYCANCEL, MB_YESNO, MessageBoxW,
+                SW_SHOWNORMAL, SendMessageW, WM_CLOSE, WM_SETICON,
             },
         },
     },
@@ -62,6 +65,27 @@ unsafe extern "system" fn hear(window: HWND, message: u32, w: WPARAM, l: LPARAM,
     }
     // SAFETY: everything else goes on as it came.
     unsafe { DefSubclassProc(window, message, w, l) }
+}
+
+/// The taskbar takes the large icon of a window, and `set_icon` of the window only changes the small one.
+/// The pixels have red, green, blue and how solid. Call this on the thread of the window.
+pub fn set_taskbar_icon(window: HWND, rgba: &[u8], size: u32) {
+    static LAST: Mutex<usize> = Mutex::new(0);
+    let bgra: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+    // One bit for each pixel. How solid they are says the rest.
+    let mask = vec![0_u8; (size * size / 8) as usize];
+    // SAFETY: both lists have as many pixels as said. The icon from before is only let go once the window has the new one.
+    unsafe {
+        let icon = CreateIcon(ptr::null_mut(), size as i32, size as i32, 1, 32, mask.as_ptr(), bgra.as_ptr());
+        if icon.is_null() {
+            return;
+        }
+        SendMessageW(window, WM_SETICON, ICON_BIG as WPARAM, icon as LPARAM);
+        let before = mem::replace(&mut *LAST.lock().unwrap(), icon as usize);
+        if before != 0 {
+            DestroyIcon(before as HICON);
+        }
+    }
 }
 
 /// Whether a window of this app is in front.

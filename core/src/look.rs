@@ -23,6 +23,10 @@ pub fn apply(app: &AppHandle) {
     for window in app.webview_windows().values() {
         let _ = window.set_icon(icon.clone());
     }
+    // The small window of a call is not in the taskbar.
+    if let Some(Ok(handle)) = app.get_webview_window("main").map(|w| w.hwnd()) {
+        crate::windows::set_taskbar_icon(handle.0.cast(), &sign::draw(colour, SIZE), SIZE);
+    }
     if let Some(tray) = app.tray_by_id(crate::tray::ID) {
         let _ = tray.set_icon(Some(icon));
     }
