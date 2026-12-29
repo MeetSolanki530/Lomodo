@@ -161,6 +161,22 @@ describe('App', () => {
     tell({ type: 'settings', settings });
     expect(app.settings!.accent).toBe('green');
   });
+  it('loses no setting when several change quickly, or when an old message comes late', async () => {
+    const old = await backend.settings();
+    const [first, second] = [app.change({ dictationModel: 'tiny' }), app.change({ dictationLanguage: 'hi' })];
+    await Promise.all([first, second]);
+    expect(await backend.settings()).toMatchObject({ dictationModel: 'tiny', dictationLanguage: 'hi' });
+    // The page believes the old message for a moment, but does not save it.
+    tell({ type: 'settings', settings: old });
+    await app.change({ sidebar: false });
+    expect(await backend.settings()).toMatchObject({ dictationModel: 'tiny', dictationLanguage: 'hi', sidebar: false });
+  });
+  it('takes back only the setting that was refused', async () => {
+    await Promise.all([app.change({ accent: 'blue' }), app.change({ port: 80 })]);
+    expect(app.settings).toMatchObject({ accent: 'blue', port: 8080 });
+    expect(app.problem).toContain('bad port');
+    expect(await backend.settings()).toMatchObject({ accent: 'blue', port: 8080 });
+  });
   it('keeps the colour that was chosen in a terminal meanwhile', async () => {
     await backend.saveSettings({ ...await backend.settings(), cliAccent: 'blue' });
     await app.change({ sidebar: false });

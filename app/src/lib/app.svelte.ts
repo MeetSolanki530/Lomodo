@@ -576,17 +576,19 @@ export class App {
     if (choice !== this.effortOf(model)) return this.change({ efforts: { ...this.settings?.efforts, [model.id]: choice } });
   }
 
+  /** Changes on their way. */
   #changing = 0;
+  #saving: Promise<void> = Promise.resolve();
+  /** Shown at once. Saved one after the other, and only what was changed: the rest may be newer than what this page knows. */
   async change(update: Partial<Settings>) {
     if (!this.settings) return;
     const before = $state.snapshot(this.settings);
-    this.#changing++;
     this.settings = { ...before, ...update };
-    // "lomodo colour" changes this one in a terminal, and the page would put the old one back.
-    const { cliAccent } = update.cliAccent === undefined ? await this.backend.settings().catch(() => before) : update;
-    this.settings.cliAccent = cliAccent!;
-    const saved = await this.attempt(() => this.backend.saveSettings($state.snapshot(this.settings!)));
-    if (!saved) this.settings = before;
+    this.#changing++;
+    const work = this.#saving.then(async () => this.backend.saveSettings({ ...await this.backend.settings(), ...update }));
+    this.#saving = work.catch(() => {});
+    const saved = await this.attempt(() => work);
+    if (!saved) this.settings = { ...this.settings, ...Object.fromEntries(Object.keys(update).map((name) => [name, before[name as keyof Settings]])) };
     this.#changing--;
   }
 
