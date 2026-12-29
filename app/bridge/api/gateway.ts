@@ -6,8 +6,9 @@ import { LONGEST, isSilent, joinText, splitSpeech } from '../../src/lib/transcri
 import { readWav, wavBytes } from '../../src/lib/wav.ts';
 import { EventOrder, fromEngine, toEngine } from './anthropic.ts';
 import { ResponseEvents, Unsupported, callsTool, chatRequest, customCalls, customNames, inTwoSteps, responsesRequest } from './openai.ts';
+import type { AgentApi } from '../agents/api.ts';
 import { ANTHROPIC_ERRORS, ApiError, refusal, refused } from './errors.ts';
-import { join, refuse } from './live.ts';
+import { join, refuse, sayBusy } from './live.ts';
 import { json, parse, readAll, readJson } from './http.ts';
 import { Files } from './files.ts';
 import { readable, typeOf, withChatSound, withSound } from './sound.ts';
@@ -15,6 +16,7 @@ import { FORMATS, type Format, LANGUAGES, shape, write } from './whisper.ts';
 import { WHISPER_NAME } from '../models/whisper.ts';
 import { Turns } from './turns.ts';
 import { languageOf, spoken } from './spoken.ts';
+import { type Say, spokenAnswer, spokenStream, voiceOf, withSpoken } from './voiced.ts';
 
 export type Item = Record<string, unknown>;
 export interface ApiResponse { id: string; output: Item[]; previous_response_id?: string | null }
@@ -62,6 +64,8 @@ export class Gateway {
   /** The model that was unloaded because nobody used it. The next request loads it again. */
   resting: string | null = null;
   wake: () => Promise<void> = async () => {};
+  /** The agents, which are asked like a model or at their own address. */
+  agents: AgentApi | null = null;
 
   /** 'loader' gives nothing while requests may not change the model. */
   constructor(readonly log: ResponseLog, readonly key: () => string, readonly installed: () => Named[] = () => [], readonly loader: () => Loader | null = () => null, readonly files: Files | null = null) {}
@@ -138,7 +142,10 @@ export class Gateway {
       if (id) return this.#saved(request.method, id, response);
       if (pathname.startsWith('/v1/models') && request.method === 'GET') return await this.#models(pathname, response);
       if (/^\/v1\/files(\/|$)/.test(pathname) && this.files) return await this.files.handle(request, response, url);
+      if (/^\/v1\/(agents|runs)(\/|$)/.test(pathname) && this.agents) return await this.agents.handle(request, response, pathname);
       const wanted = await wantedModel(request);
+      // An agent brings its own model, so nothing is loaded for this request itself.
+      if (wanted?.startsWith('agent/') && this.agents && await this.agents.asModel(request, response, pathname)) return;
       await this.#bring(wanted, response);
       if (!this.target) throw this.#absent(wanted);
       if (pathname === '/v1/systemone' && request.method === 'POST') return await this.#decide(request, response);
@@ -222,6 +229,8 @@ export class Gateway {
     return all.find((m) => m.whisper && m.id === this.target?.id) ?? all.find((m) => m.whisper);
   }
 
+  idOf(name: string): string | null { return this.#find(name)?.id ?? null; }
+
   #loaded(): Named {
     const { id } = this.target!;
     return this.installed().find((m) => m.id === id) ?? { id, name: id, short: id };
@@ -234,10 +243,17 @@ export class Gateway {
     if (wanted) {
       const found = others.find((m) => isCalled(m, wanted));
       if (found && this.#find(wanted) === found) return json(response, 200, describe(found, false));
-      if (!this.target) throw this.#absent(wanted);
-      this.#check(wanted);
+      if (wanted.startsWith('agent/')) { /* Below. */ }
+      else if (!this.target) throw this.#absent(wanted);
+      else this.#check(wanted);
     }
-    const all = [...(this.target ? [await this.#running()] : []), ...others.map((m) => describe(m, false))];
+    const agents = this.agents?.models() ?? [];
+    if (wanted.startsWith('agent/')) {
+      const agent = agents.find(({ id }) => id === wanted);
+      if (!agent) throw new ApiError(404, 'agent_not_found', `There is no agent '${wanted.slice(6)}'.`, 'model');
+      return json(response, 200, agent);
+    }
+    const all = [...(this.target ? [await this.#running()] : []), ...others.map((m) => describe(m, false)), ...agents];
     if (wanted) return json(response, 200, all[0]);
     // Without a model the list is empty, which apps understand better than an error.
     // TypeSafe's packages read 'models', with only the models for typed questions.
@@ -289,7 +305,20 @@ export class Gateway {
   async #speak(request: IncomingMessage, response: ServerResponse) {
     const body = await readJson(request);
     this.#check(body.model);
-    const { url, key, voices, speaks } = this.target!;
+    const control = new AbortController();
+    response.once('close', () => control.abort());
+    const answer = await this.#voice(body, control.signal);
+    response.writeHead(answer.status, { 'Content-Type': answer.headers.get('content-type') ?? 'application/octet-stream' });
+    for await (const chunk of answer.body ?? []) response.write(chunk);
+    response.end();
+  }
+
+  /** Speech for an answer in chat completions, also for that of an agent. */
+  readonly say: Say = (input, voice, format, signal) => this.#voice({ input, voice, response_format: format }, signal);
+
+  async #voice(body: Item, signal: AbortSignal): Promise<Response> {
+    if (!this.target) throw this.#absent();
+    const { url, key, voices, speaks } = this.target;
     if (!speaks) throw new ApiError(400, 'speech_not_supported', 'The loaded model cannot speak. Load one that answers with speech, such as LFM3-Omni.', 'model');
     if (OPENAI_VOICES.includes(String(body.voice)) && !voices.includes(String(body.voice))) delete body.voice;
     if (typeof body.input === 'string') {
@@ -297,15 +326,11 @@ export class Gateway {
       if (language) body.lang ??= language;
       body.input = spoken(body.input);
     }
-    const control = new AbortController();
-    response.once('close', () => control.abort());
     const answer = await fetch(`${url}/v1/audio/speech`, {
-      method: 'POST', signal: control.signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body),
+      method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body),
     });
     if (!answer.ok) throw await refusal(answer, '/v1/audio/speech');
-    response.writeHead(answer.status, { 'Content-Type': answer.headers.get('content-type') ?? 'application/octet-stream' });
-    for await (const chunk of answer.body ?? []) response.write(chunk);
-    response.end();
+    return answer;
   }
 
   /** Speech to text. Adds what the engine lacks: plain text answers, and errors that say what to do. */
@@ -458,10 +483,14 @@ export class Gateway {
   }
 
   /** A call from the page of the app, which needs no key. */
-  call(request: IncomingMessage, socket: Duplex, head: Buffer) {
+  async call(request: IncomingMessage, socket: Duplex, head: Buffer) {
     socket.on('error', () => socket.destroy());
+    // A line that was just hung up needs a moment to close.
+    for (let left = 30; this.#live.size && left && !socket.destroyed; left--) await new Promise((resolve) => setTimeout(resolve, 100));
+    if (socket.destroyed) return;
     if (!this.target) return refuse(socket, '503 Service Unavailable');
     if (!this.target.chats || !this.target.hears) return refuse(socket, '400 Bad Request');
+    if (this.#live.size) return sayBusy(request, socket);
     this.#join(request, socket, head, '/v1/realtime');
   }
 
@@ -540,10 +569,16 @@ export class Gateway {
     this.#check(body.model);
     const control = new AbortController();
     response.once('close', () => control.abort());
-    const heard = Array.isArray(body.messages) ? await withChatSound(body.messages, this.target!.hears, (id) => this.files?.read(id) ?? null) : null;
-    const answer = await this.#ask('/v1/chat/completions', chatRequest(heard ? { ...body, messages: heard } : body), control.signal);
+    const voice = voiceOf(body);
+    if (voice && !this.target!.speaks) throw new ApiError(400, 'speech_not_supported', 'The loaded model cannot speak. Leave out the modality audio, or load a model that answers with speech.', 'modalities');
+    const { modalities: _, audio: __, ...rest } = body;
+    const messages = withSpoken(rest.messages);
+    const heard = Array.isArray(messages) ? await withChatSound(messages, this.target!.hears, (id) => this.files?.read(id) ?? null) : null;
+    const answer = await this.#ask('/v1/chat/completions', chatRequest({ ...rest, messages: heard ?? messages }), control.signal);
     if (!answer.ok) throw await refusal(answer, '/v1/chat/completions');
+    if (voice && body.stream !== true) return json(response, 200, await spokenAnswer((await answer.json()) as Item, voice, this.say, control.signal));
     response.writeHead(200, { 'Content-Type': answer.headers.get('content-type') ?? 'application/json', 'Cache-Control': 'no-cache' });
+    if (voice && answer.body) return await spokenStream(answer.body, response, voice, this.say, control.signal);
     for await (const chunk of answer.body ?? []) response.write(chunk);
     response.end();
   }

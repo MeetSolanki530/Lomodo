@@ -1,10 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import CallPop from './components/call/CallPop.svelte';
   import Icon from './components/Icon.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import StatusBar from './components/StatusBar.svelte';
+  import Tip from './components/Tip.svelte';
   import { App } from './lib/app.svelte.ts';
   import { createBackend } from './lib/backend/index.ts';
+  import { shareCall } from './lib/call/window.svelte.ts';
   import { identity } from './lib/identity.ts';
   import { strings } from './lib/strings.ts';
   import ApiScreen from './screens/ApiScreen.svelte';
@@ -17,7 +20,7 @@
   import TalkScreen from './screens/TalkScreen.svelte';
   import SettingsScreen from './screens/SettingsScreen.svelte';
 
-  const screens = ['chat', 'talk', 'transcribe', 'embeddings', 'decisions', 'models', 'downloads', 'api', 'settings'] as const;
+  const screens = ['chat', 'talk', 'transcribe', 'embeddings', 'decisions', 'models', 'downloads', 'api', 'settings', 'agents'] as const;
   const app = new App(createBackend());
   // Each screen has its own address, so reload, Back and Forward work.
   const fromAddress = () => (app.screen = screens.find((name) => location.pathname === `/${name}`) ?? 'chat');
@@ -34,8 +37,12 @@
   $effect(() => {
     const choice = app.settings?.theme ?? 'system';
     const dark = matchMedia('(prefers-color-scheme: dark)');
-    const apply = () =>
-      (document.documentElement.dataset.theme = choice === 'system' ? (dark.matches ? 'dark' : 'light') : choice);
+    const apply = () => {
+      const theme = choice === 'system' ? (dark.matches ? 'dark' : 'light') : choice;
+      document.documentElement.dataset.theme = theme;
+      // For the small window of a call.
+      localStorage.setItem('theme', theme);
+    };
     apply();
     dark.addEventListener('change', apply);
     return () => dark.removeEventListener('change', apply);
@@ -49,6 +56,43 @@
     else return;
     event.preventDefault();
   }
+  /** A call has the whole window for itself. On every other page it goes on in small. */
+  const calling = $derived(app.talking && app.screen === 'talk');
+  let before = $state<typeof app.screen>('chat');
+  $effect(() => { if (app.screen !== 'talk') before = app.screen; });
+  // The same small call over other programs: the app has a window for it, a browser its picture in picture.
+  $effect(() => {
+    if (!app.talking) return;
+    const call = app.call!;
+    const own = '__TAURI_INTERNALS__' in window;
+    const theme = document.documentElement.dataset.theme;
+    const show = () => { app.screen = 'talk'; window.focus(); void app.backend.callWindow('show').catch(() => {}); };
+    const end = shareCall(call, show);
+    if (own) void app.backend.callWindow('on').catch(() => {});
+    const pictures = (window as unknown as { documentPictureInPicture?: { requestWindow(size: { width: number; height: number }): Promise<Window>; window: Window | null } }).documentPictureInPicture;
+    if (!own && pictures) {
+      const open = async () => {
+        const small = await pictures.requestWindow({ width: 372, height: 262 });
+        small.document.body.style.margin = '0';
+        const frame = small.document.createElement('iframe');
+        frame.src = `${location.origin}/call-window?theme=${theme}`;
+        frame.style.cssText = 'display:block;width:100vw;height:100vh;border:0';
+        small.document.body.append(frame);
+      };
+      // The browser asks for it when another tab is opened during a call.
+      try { navigator.mediaSession.setActionHandler('enterpictureinpicture' as MediaSessionAction, () => void open().catch(() => {})); } catch { /* Older browsers. */ }
+    }
+    const close = () => pictures?.window?.close();
+    const seen = () => { if (document.visibilityState === 'visible') close(); };
+    document.addEventListener('visibilitychange', seen);
+    return () => {
+      document.removeEventListener('visibilitychange', seen);
+      close();
+      end();
+      if (own) void app.backend.callWindow('off').catch(() => {});
+      try { navigator.mediaSession.setActionHandler('enterpictureinpicture' as MediaSessionAction, null); } catch { /* Older browsers. */ }
+    };
+  });
   const problem = $derived(app.problem || (app.status?.state === 'failed' ? app.status.error : ''));
 </script>
 
@@ -57,7 +101,7 @@
 
 <div class="frame">
  <div class="middle">
-  <Sidebar {app} />
+  {#if !calling}<Sidebar {app} />{/if}
   <div class="page">
   {#if problem}
     <div class="notice error" role="alert">
@@ -71,15 +115,18 @@
       {#if state === 'failed'}<button onclick={() => app.attempt(() => app.backend.setUpEngine())}>{strings.engine.again}</button>
       {:else if state === 'downloading'}<span class="amount">{strings.engine.amount(done, total)}</span><progress max={total} value={done} aria-label={strings.engine.downloading}></progress>{/if}
     </div>
+  {:else if app.status?.onlyCpu && app.model && app.ready}
+    <div class="notice" role="status"><p>{strings.onlyCpu(app.model.name)}</p><button onclick={() => app.load(app.model!.id)}>{strings.reload}</button></div>
   {:else if app.status?.stale && app.model}
     <div class="notice"><p>{strings.stale}</p><button onclick={() => app.load(app.model!.id)}>{strings.reload}</button></div>
   {/if}
   <main aria-label={strings.nav[app.screen]}>
     {#if app.screen === 'chat'}<ChatScreen {app} />
-    {:else if app.screen === 'talk'}<TalkScreen {app} />
+    {:else if app.screen === 'talk'}<TalkScreen {app} onback={() => (app.screen = before)} />
     {:else if app.screen === 'transcribe'}<TranscribeScreen {app} />
     {:else if app.screen === 'embeddings'}<EmbeddingsScreen {app} />
     {:else if app.screen === 'decisions'}<DecisionsScreen {app} />
+    {:else if app.screen === 'agents'}{#await import('./screens/AgentsScreen.svelte') then { default: AgentsScreen }}<AgentsScreen {app} />{/await}
     {:else if app.screen === 'models'}<ModelsScreen {app} />
     {:else if app.screen === 'downloads'}<DownloadsScreen {app} />
     {:else if app.screen === 'api'}<ApiScreen {app} />
@@ -87,7 +134,9 @@
   </main>
   </div>
  </div>
- <StatusBar {app} />
+ {#if !calling}<StatusBar {app} />{/if}
+ {#if app.talking && !calling}<CallPop {app} />{/if}
+ <Tip />
 </div>
 
 <style>

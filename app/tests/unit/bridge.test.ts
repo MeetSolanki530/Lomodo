@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OpenAI from 'openai';
-import { Engine, explain } from '../../bridge/engine/engine.ts';
+import { Engine, explain, openable } from '../../bridge/engine/engine.ts';
 import { Gateway } from '../../bridge/api/gateway.ts';
 import { parseGguf } from '../../bridge/models/gguf.ts';
 import { Library, quantOf } from '../../bridge/models/library.ts';
@@ -159,6 +159,14 @@ describe('Library', () => {
     expect(hub.requests.some((r) => r.includes('bytes=1000-'))).toBe(true);
   }, 20_000);
 
+  it('says before a download that the disk has no room', async () => {
+    const hub = await startHub('maker/Full-GGUF', [{ path: 'Full-Q4_0.gguf', data: testModel('Full', 4000) }]);
+    closers.push(() => hub.close());
+    const l = new Library(() => home, () => {}, hub.url, 6, undefined, () => 5000);
+    await l.download('maker/Full-GGUF', 'Full-Q4_0.gguf', false);
+    await vi.waitFor(() => expect(l.downloads()[0]).toMatchObject({ state: 'failed', error: expect.stringMatching(/^There is not enough room on \w:/) }));
+  });
+
   it('deletes a damaged download and says so', async () => {
     const hub = await startHub('maker/Bad', [{ path: 'b-Q4_0.gguf', data: testModel('Bad'), sha: '00' }]);
     closers.push(hub.close);
@@ -248,7 +256,7 @@ describe('Library', () => {
 const setup = (port: number) => {
   vi.stubEnv('ENGINE_COMMAND', JSON.stringify([process.execPath, join(import.meta.dirname, '../fixtures/engine.mjs')]));
   vi.stubEnv('GPU_INFO', 'NVIDIA GeForce RTX 3050 Ti Laptop GPU, 4096, 1000, 92');
-  let settings = { port, network: false, key: 'sk-test', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 1024, efforts: {}, hearing: 'normal' as const, voice: 'male', readAloud: false, theme: 'system' as const, sidebar: true, autoLoad: false, tray: false };
+  let settings = { port, network: false, key: 'sk-test', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 1024, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, voice: 'male', readAloud: false, theme: 'system' as const, sidebar: true, autoLoad: false, tray: false };
   const store = new Store(join(home, 'api.db'), { folder: home });
   closers.push(() => store.close());
   const engine = new Engine(() => home, home, join(home, 'engine.log'), () => settings, new Gateway(store, () => settings.key, () => [model('good'), model('spare')]), () => {});
@@ -377,6 +385,10 @@ describe('Engine', () => {
     expect(engine.status.error).toContain('almost out of memory');
     expect(existsSync(join(home, 'engine.pid'))).toBe(false);
   });
+  it('gives Whisper a path without the letters of the user name', () => {
+    expect(openable('C:\\Users\\李雷\\.lomodo\\models\\whisper.cpp\\ggml-tiny.bin', 'C:\\Users\\李雷\\.lomodo\\engine\\b1\\llama')).toBe('..\\..\\..\\models\\whisper.cpp\\ggml-tiny.bin');
+    expect(openable('C:\\Users\\Me\\a.bin', 'C:\\x')).toBe('C:\\Users\\Me\\a.bin');
+  });
   it('explains a stop without a known reason', () => { expect(explain(['x', 'error: odd'])).toBe('The engine stopped. error: odd'); });
   it('says when the port is busy, and keeps the API where it was', async () => {
     const { engine, model, change } = setup(18434);
@@ -427,8 +439,8 @@ describe('Gateway', () => {
     const { call, respond } = await start(18442);
     const events = (await (await call('/v1/responses', { input: 'Streamed é🙂', stream: true })).text()).split('\n\n').filter(Boolean)
       .map((e) => JSON.parse(e.split('\ndata: ')[1]!));
-    expect(events.map((e) => e.type)).toEqual(['response.created', 'response.completed']);
-    expect(textOf((await respond({ input: 'next', previous_response_id: events[1].response.id })).body)).toContain('Streamed é🙂');
+    expect(events.map((e) => e.type)).toEqual(['response.created', 'response.output_text.delta', 'response.completed']);
+    expect(textOf((await respond({ input: 'next', previous_response_id: events.at(-1).response.id })).body)).toContain('Streamed é🙂');
   });
 
   it('takes sound in the Responses API, and keeps it for the next turn', async () => {

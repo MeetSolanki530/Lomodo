@@ -1,6 +1,10 @@
 import type { Backend, Chat, ChatSummary, Decision, Download, Message, Model, Repo, Settings, Status, WindowsVoice } from './backend/types.ts';
+import { Studio } from './agents/studio.svelte.ts';
 import { RATE, playParts, samplesOf, spokenParts, toWav } from './audio.ts';
 import { Call } from './call/call.svelte.ts';
+import { kindOf, linkIn, wordsOf } from './call/page.ts';
+import { phrasesOf } from './call/phrases.ts';
+import type { Phrase } from './call/tune.ts';
 import { type Kind, questionFrom } from './decisions.ts';
 import { writesSpeech } from './endpoints.ts';
 import { titleFrom } from './format.ts';
@@ -9,7 +13,7 @@ import { choiceOf, choicesOf } from './thinking.ts';
 import { type Comparison, compare, linesOf } from './similarity.ts';
 import { type Transcript, isSilent, joinText, splitSpeech } from './transcript.ts';
 
-export type Screen = 'chat' | 'talk' | 'transcribe' | 'embeddings' | 'decisions' | 'models' | 'downloads' | 'api' | 'settings';
+export type Screen = 'chat' | 'talk' | 'transcribe' | 'embeddings' | 'decisions' | 'agents' | 'models' | 'downloads' | 'api' | 'settings';
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** State shared by the screens. It only talks to the Backend interface. */
@@ -41,6 +45,9 @@ export class App {
   transcript = $state<Transcript | null>(null);
   transcribing = $state(false);
 
+  /** The Agents page. */
+  readonly studio = new Studio(this);
+
   /** The Talk page: the call that goes on, or the last one. */
   call = $state.raw<Call | null>(null);
 
@@ -56,6 +63,11 @@ export class App {
   canTalk = $derived(this.canChat && this.model!.audioIn);
   /** Read answers aloud on the Talk page for models without a voice. */
   windowsVoices = $state.raw<WindowsVoice[] | null>(null);
+  /** A call is being set up. */
+  calling = $state(false);
+  /** The call that has just ended, in the list of calls. */
+  lastCall = $state<string | null>(null);
+  calls = $derived(this.chats.filter((c) => c.call));
   talking = $derived(this.call !== null && this.call.state !== 'ended');
 
   running = $derived(this.downloads.filter((d) => d.state === 'downloading' || d.state === 'checking').length);
@@ -70,7 +82,8 @@ export class App {
     this.#off = backend.onEvent((event) => {
       if (event.type === 'status') this.status = event.status;
       else if (event.type === 'downloads') this.downloads = event.downloads;
-      else this.models = event.models;
+      else if (event.type === 'models') this.models = event.models;
+      else this.studio.onEvent(event.event);
     });
   }
 
@@ -92,33 +105,118 @@ export class App {
     this.windowsVoices ??= await this.backend.windowsVoices().catch(() => []);
   }
 
+  /** The words a model says while it thinks. Made before a call, because then the engine is free. */
+  #phrases: { model: string; made: Promise<Phrase[]>; control: AbortController } | null = null;
+  preparePhrases() {
+    const { model, settings } = this;
+    if (!this.ready || !model?.audioOut || !model.audioIn || settings?.thinkingSound !== 'voice' || this.talking || this.replying || this.#phrases?.model === model.id) return;
+    this.#phrases?.control.abort();
+    const control = new AbortController();
+    this.#phrases = { model: model.id, control, made: phrasesOf(this.backend, model, settings.voice, control.signal).catch(() => []) };
+  }
+
   async startCall() {
-    if (!this.canTalk || this.talking) return;
-    this.stop();
-    this.stopTranscribing();
-    this.silence();
-    if (!this.ready) await this.load(this.model!.id);
-    if (!this.ready) return;
-    const before = this.call;
-    this.call = new Call(this.backend, this.model!, this.status!.context, undefined, this.settings?.hearing);
-    this.call.voiceStops = before?.voiceStops ?? true;
-    await this.call.start();
+    if (this.talking || this.calling) return;
+    this.calling = true;
+    try {
+      // Calling again also works when the model was unloaded, or another one was loaded meanwhile.
+      const last = this.models.find((m) => m.id === this.call?.model.id);
+      if (!this.canTalk && last) await this.load(last.id);
+      if (!this.canTalk) return;
+      this.stop();
+      this.stopTranscribing();
+      this.silence();
+      if (!this.ready) await this.load(this.model!.id);
+      if (!this.ready) return;
+      const model = this.model!;
+      const { settings } = this;
+      this.preparePhrases();
+      // The one that is made now is finished first. The others can wait for the next call.
+      const prepared = this.#phrases?.model === model.id ? this.#phrases : null;
+      const free = setTimeout(() => prepared?.control.abort(), 2500);
+      const phrases = await (prepared?.made ?? []);
+      clearTimeout(free);
+      if (prepared?.control.signal.aborted) this.#phrases = null;
+      const call = new Call(this.backend, model, this.status!.context, undefined, {
+        hearing: settings?.hearing, microphone: settings?.microphone, tune: settings?.thinkingSound, music: settings?.callMusic, phrases,
+        effort: settings?.callThinks ? this.#thinkingOf(model) : 'off',
+      });
+      call.voiceStops = this.call?.voiceStops ?? true;
+      call.onended = () => void this.#keepCall(call);
+      this.call = call;
+      this.lastCall = null;
+      this.screen = 'talk';
+      await this.call.start();
+    } finally { this.calling = false; }
+  }
+  /** As in the chat, but at least on. */
+  #thinkingOf(model: Model) { const effort = this.effortOf(model); return effort === 'off' ? 'on' : effort; }
+
+  /** A page behind a link is being read for the call. */
+  reading = $state(false);
+  /** A typed question. A model in a call cannot open a link, so the app reads the page for it. */
+  async sayInCall(text: string) {
+    const { call } = this;
+    const url = linkIn(text);
+    if (!call || !url) return call?.say(text);
+    this.reading = true;
+    const page = await this.backend.tryTool({ from: 'own', name: 'read_web_page', ask: false }, { url }, '')
+      .then((got) => `The link is ${kindOf(url)}. The app read this there for you:\n${wordsOf(got.text)}\n\nSay what it is and answer from this text only. You did not see or hear it yourself, so do not guess more.`, (error) => `The link is ${kindOf(url)}, but it could not be opened: ${reason(error)} Say so.`);
+    this.reading = false;
+    if (this.call === call) call.say(text, page);
   }
 
   setHearing(hearing: Settings['hearing']) {
     if (this.call) this.call.hearing = hearing;
     return this.change({ hearing });
   }
+  setMicrophone(microphone: string) {
+    if (this.talking) void this.call!.use(microphone);
+    return this.change({ microphone });
+  }
+  setThinkingSound(thinkingSound: Settings['thinkingSound']) {
+    this.call?.setTune(thinkingSound);
+    return this.change({ thinkingSound });
+  }
+  setCallMusic(callMusic: boolean) {
+    this.call?.setMusic(callMusic);
+    return this.change({ callMusic });
+  }
+  setCallThinks(callThinks: boolean) {
+    if (this.call) this.call.effort = callThinks ? this.#thinkingOf(this.call.model) : 'off';
+    return this.change({ callThinks });
+  }
 
-  /** Keeps the last call as a chat, where it can go on in writing. */
-  async saveCall() {
-    const messages = this.call?.messages() ?? [];
-    if (!messages.length || this.talking) return;
+  /** Every call with an answer is kept, with its sound. */
+  async #keepCall(call: Call) {
+    const messages = call.messages();
+    if (!messages.length) return;
     const title = titleFrom(messages.find((m) => m.role === 'assistant')!.text);
-    const chat: Chat = { id: crypto.randomUUID(), title, updated: Date.now(), messages };
-    if (!(await this.attempt(() => this.#save(chat)))) return;
-    this.call = null;
-    await this.openChat(chat.id);
+    const chat: Chat = { id: crypto.randomUUID(), title, updated: Date.now(), messages, call: { model: call.model.name, began: call.began, seconds: call.seconds, answers: call.answers, usual: Math.round(call.usual) } };
+    if (await this.attempt(() => this.#save(chat)) && this.call === call) this.lastCall = chat.id;
+  }
+
+  /** A copy of a call, where it goes on in writing. */
+  async goOnAsChat(id: string) {
+    const kept = await this.backend.chat(id);
+    if (!kept) return;
+    const { call: _, ...rest } = kept;
+    const chat: Chat = { ...rest, id: crypto.randomUUID(), messages: kept.messages.map(({ spoken: __, ...m }) => m) };
+    if (await this.attempt(() => this.#save(chat))) await this.openChat(chat.id);
+  }
+
+  /** Writes down what the person said in a call. */
+  async writeCallDown(chat: Chat, signal: AbortSignal) {
+    await this.attempt(async () => {
+      for (const message of chat.messages) {
+        if (message.role !== 'user' || message.text || !message.audio?.length || signal.aborted) continue;
+        const parts: string[] = [];
+        for (const sound of message.audio) parts.push(await this.backend.transcribe(await (await fetch(sound)).blob(), signal));
+        message.text = parts.join(' ').trim();
+      }
+    });
+    const saved = $state.snapshot(chat) as Chat;
+    await this.attempt(() => this.backend.saveChat(saved));
   }
 
   async openChat(id: string | null) {
@@ -194,7 +292,7 @@ export class App {
     chat.updated = Date.now();
     const saved = $state.snapshot(chat) as Chat;
     await this.backend.saveChat(saved);
-    this.chats = [{ id: saved.id, title: saved.title, updated: saved.updated }, ...this.chats.filter((c) => c.id !== saved.id)];
+    this.chats = [{ id: saved.id, title: saved.title, updated: saved.updated, ...(saved.call ? { call: saved.call } : {}) }, ...this.chats.filter((c) => c.id !== saved.id)];
   }
 
   async #answer(chat: Chat) {
@@ -330,6 +428,7 @@ export class App {
     this.silence();
     this.comparison = null;
     this.decision = null;
+    if (this.#phrases?.model !== id) { this.#phrases?.control.abort(); this.#phrases = null; }
     // A failed load is shown through the status, with the reason from the engine.
     await this.backend.load(id).catch((error) => { if (this.status?.state !== 'failed') this.problem = reason(error); });
   }
@@ -344,6 +443,8 @@ export class App {
     this.stop();
     this.stopTranscribing();
     this.silence();
+    // It ends now. Whoever needs a model in this moment must load one, and not call the one that goes away.
+    if (this.status) this.status = { ...this.status, state: 'stopped', modelId: null, resting: null };
     await this.attempt(() => this.backend.unload());
   }
 

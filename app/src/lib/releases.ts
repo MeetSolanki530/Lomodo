@@ -3,6 +3,23 @@ export interface Release { version: string; date: string; changes: string[] }
 /** Newest first. The first entry is the version of the app; a test compares it with package.json. */
 export const releases: Release[] = [
   {
+    version: '1.6.0', date: '2026-12-29', changes: [
+      'Agents: give a model a task, tools and other agents to help it. You build them on a canvas: tools hang below their agent, lines show who works with whom, and notes explain the rest.',
+      'Run an agent and watch it work. Open any step to see what went in and what came out, change a result and run again from there, or give a step a fixed answer while you test.',
+      'Agents can read and write files in one folder, read web pages, work out sums, run PowerShell commands, call a web service of yours, and use MCP servers. Tools that change or send something ask you first.',
+      'Agents hand a conversation over to each other, give each other jobs, or work one after the other and in rounds. They can see pictures and hear recordings, if the model can.',
+      'Agents in the API: with the packages of OpenAI and Anthropic, the OpenAI Agents SDK and Google ADK. "Code" shows a program for the agent you have open.',
+      'In a terminal: "lomodo agents" lists your agents, and "lomodo run agent/name" runs one.',
+      'Talk: a call fills the window, with captions, the time and a tile for each side. On other pages, and over other programs, it goes on in a small window.',
+      'During a call you can type, share a link, and switch thinking on or off if the model supports it. While the model thinks, you hear it.',
+      'Calls are kept with their text and can be continued as a chat. "Call again" also loads the model when it was unloaded.',
+      'API page: try chat, agents, speech, embeddings and decisions with their settings next to them, and copy the code of the same request.',
+      'Spoken answers in chat completions, as OpenAI describes them, for models with a voice.',
+      'Pages can no longer be pulled past their top and bottom edge with a touchpad.',
+      'The PC is asked not to sleep while a model answers.',
+    ],
+  },
+  {
     version: '1.5.0', date: '2026-12-28', changes: [
       'Every page has a new design. Pages and chats are in a side panel that you can hide with Ctrl+B, and the bar at the bottom shows what the model uses of your graphics card and memory.',
       'Choose the model where you type. Thinking is set in the same menu, with low, medium and high for models that support levels.',

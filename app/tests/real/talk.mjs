@@ -1,6 +1,7 @@
 // Calls the model on the Talk page and plays recordings into the microphone: node tests/real/talk.mjs <address of the app> <name of the model> <question.wav> ...
 // With WINDOW=<port> it uses the window of the app, started with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>.
 // It first opens the real microphone there, to see that nothing asks or blocks.
+// THINK=1 lets the model think first, and TYPE="a question" also types one. The call must then be in the list of calls.
 // The last question comes while the answer to the one before is being spoken.
 import { chromium } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -9,6 +10,7 @@ const [address, model, ...files] = process.argv.slice(2);
 const own = process.env.WINDOW;
 const browser = own ? await chromium.connectOverCDP(`http://127.0.0.1:${own}`) : await chromium.launch({ channel: 'msedge', args: ['--disable-audio-output', '--autoplay-policy=no-user-gesture-required'] });
 const page = own ? browser.contexts()[0].pages().find((p) => p.url().startsWith('http://127.0.0.1')) : await browser.newPage();
+page.on('response', async (r) => { if (r.status() >= 400) console.log('REFUSED', r.status(), r.url(), r.request().postData()?.slice(0, 80), await r.text().catch(() => '')); });
 page.on('pageerror', (e) => console.log('ERROR', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.log('ERROR', m.text()); });
 const button = (name) => page.getByRole('button', { name, exact: true });
@@ -43,10 +45,15 @@ try {
   const load = row.getByRole('button', { name: `Load ${model}`, exact: true });
   if (await load.count()) await load.click();
   else await page.keyboard.press('Escape');
-  await page.getByRole('heading', { name: `${model} is ready` }).waitFor({ timeout: 90_000 });
+  await page.getByRole('heading', { name: model, exact: true }).waitFor({ timeout: 90_000 });
   await button('Start call').click();
   await heading('Listening');
-  const answers = page.locator('li.model');
+  if (process.env.THINK) {
+    await button('Call settings').click();
+    await page.getByRole('switch', { name: 'Think before answering' }).setChecked(process.env.THINK === '1');
+    await page.keyboard.press('Escape');
+  }
+  const answers = page.locator('[role=log] li.model');
   /** Pictures of an answer, and how smoothly it is drawn. */
   const film = async () => {
     for (const n of [1, 2]) { await page.waitForTimeout(500); await page.screenshot({ path: `shots/talk-real-${n}.png` }); }
@@ -67,14 +74,26 @@ try {
     if (i === files.length - 2) await page.waitForTimeout(700);
     else await heading('Listening');
     if (i === files.length - 2) continue;
-    const alert = await page.getByRole('alert').innerText();
+    const alert = await page.locator('.note').innerText();
     if (alert) console.log('NOTE', alert);
   }
+  if (process.env.TYPE) {
+    await button('Type something').click();
+    await page.getByLabel('Typed question').fill(process.env.TYPE);
+    await page.keyboard.press('Enter');
+    await heading('Thinking').catch(() => {});
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: 'shots/talk-real-thinks.png' });
+    await heading('Speaking');
+    await heading('Listening', 90_000);
+  }
   await page.screenshot({ path: 'shots/talk-real.png' });
+  console.log((await page.locator('.facts').first().innerText()).replaceAll('\n', ' '));
   await button('Hang up').click();
-  for (const item of await page.locator('ol > li').allInnerTexts()) console.log('-', item.replaceAll('\n', ' | '));
-  if (files.length > 1 && !(await page.getByText('Interrupted', { exact: true }).count())) throw new Error('The answer was not interrupted.');
-  console.log(await page.locator('.time').innerText());
+  const kept = page.getByRole('list', { name: 'What was said' }).getByRole('listitem');
+  await kept.first().waitFor();
+  for (const item of await kept.allInnerTexts()) console.log('-', item.replaceAll('\n', ' | '));
+  if (files.length > 1 && !(await page.getByText(/Interrupted$/).count())) throw new Error('The answer was not interrupted.');
 } catch (error) {
   failed = true;
   console.log('FAILED', error.message, await page.locator('main').innerText());

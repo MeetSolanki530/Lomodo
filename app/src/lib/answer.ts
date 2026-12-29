@@ -60,6 +60,8 @@ export class Answer {
 
   #event(e: Json) {
     if (e.error || e.type === 'error') this.error = (e.error ?? e).message ?? '';
+    // The run of an agent
+    if (e.type === 'step.delta') { this.thinking += e.thinking ?? ''; this.text += e.text ?? ''; return; }
     // Chat completions
     const delta = e.choices?.[0]?.delta;
     if (delta) {
@@ -89,6 +91,9 @@ export class Answer {
       this.thinking = message.reasoning_content ?? '';
       this.text = message.content ?? '';
       for (const call of message.tool_calls ?? []) this.#tool(call.function.name, call.function.arguments);
+    } else if (body.object === 'run') {
+      this.text = body.output ?? body.error?.message ?? '';
+      for (const step of body.steps ?? []) if (step.type === 'tool') this.#tool(step.name, JSON.stringify(step.input));
     } else if (Array.isArray(body.output)) {
       for (const item of body.output) {
         if (item.type === 'function_call') this.#tool(item.name, item.arguments);

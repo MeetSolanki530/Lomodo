@@ -17,6 +17,8 @@ if (secret && option('-m').includes('crowded') && !process.argv.includes('-ng'))
   console.error('ggml_backend_cuda_buffer_type_alloc_buffer: failed to allocate');
   process.exit(1);
 }
+// The driver of the graphics card crashes, as Windows reports it.
+if (option('-m').includes('Driver') && process.env.CUDA_VISIBLE_DEVICES !== '-1') process.exit(0xc0000005);
 /** A quiet 440 Hz WAV file. */
 function tone(seconds, rate = 24000) {
   const count = Math.round(seconds * rate);
@@ -113,7 +115,7 @@ createServer(async (request, response) => {
     const result = { id, object: 'response', output: [...(how.enable_thinking === false && !thinksAnyway ? [] : [{ type: 'reasoning', content: [{ text: 'hidden' }] }]), { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }] };
     if (!stream) return response.setHeader('Content-Type', 'application/json').end(JSON.stringify(result));
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    const bytes = Buffer.from(['response.created', 'response.completed'].map((type) => `event: ${type}\ndata: ${JSON.stringify({ type, response: result })}\n\n`).join(''));
+    const bytes = Buffer.from([{ type: 'response.created', response: result }, { type: 'response.output_text.delta', delta: text }, { type: 'response.completed', response: result }].map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(''));
     // Cut anywhere, as a network does.
     for (let at = 0; at < bytes.length; at += 50) { response.write(bytes.subarray(at, at + 50)); await wait(1); }
     return response.end();
@@ -148,6 +150,21 @@ createServer(async (request, response) => {
   const size = messages.reduce((n, m) => n + (typeof m.content === 'string' ? m.content : m.content.map((c) => c.text ?? '').join('')).length, 0);
   if (size > 20_000) return response.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { code: 400, type: 'exceed_context_size_error', message: 'too many tokens', n_prompt_tokens: size / 4, n_ctx: 5000 } }));
   const { tools: given, tool_choice: choice } = JSON.parse(body);
+  // For agents: calls what the last question asks for, such as 'call read_file {"path":"a.txt"}', and then repeats the results.
+  const from = messages.findLastIndex((m) => m.role === 'user' && typeof m.content === 'string');
+  const orders = [...String(messages[from]?.content ?? '').matchAll(/call (\w+) (\{.*?\})/g)];
+  if (orders.length && (given?.length || messages.some((m) => m.role === 'tool'))) {
+    const results = messages.slice(from + 1).filter((m) => m.role === 'tool');
+    const open = orders[results.length];
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const tell = (delta, more = {}) => response.write(`data: ${JSON.stringify({ model: option('--alias'), choices: [{ delta }], ...more })}\n\n`);
+    tell({ reasoning_content: 'I look at the **question**.' });
+    await wait(60);
+    if (open) tell({ tool_calls: [{ index: 0, id: `c${results.length}`, type: 'function', function: { name: open[1], arguments: open[2] } }] });
+    else tell({ content: `I got **${results.map((m) => m.content.split('\n')[0]).join(', ')}**.` });
+    tell({}, { timings: { prompt_n: 20, cache_n: 0, predicted_n: 9, predicted_per_second: 41.5 } });
+    return response.end('data: [DONE]\n\n');
+  }
   if (given?.length || choice === 'none') {
     const free = choice !== 'none';
     // Like the real one.

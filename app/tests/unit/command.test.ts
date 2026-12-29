@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { randomUUID } from 'node:crypto';
 import { type ChildProcess, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { AgentBook } from '../../bridge/agents/book.ts';
+import { newAgent } from '../../bridge/agents/check.ts';
 import { exactModel, modelDetails, modelList, pageOf, pickFile, pickModel, statusText } from '../../bridge/command.ts';
 import { shortName, tidy } from '../../bridge/models/names.ts';
 import { takeSeat } from '../../bridge/single.ts';
@@ -194,6 +196,25 @@ describe('the lomodo program', () => {
     expect(piped.text()).toBe('Test reply with `code`.\n');
     expect(await ask('models')).toBe(200);
   }, 30_000);
+
+  it('lists agents, and runs one with its tools', async () => {
+    expect(await run('agents').ended).toBe(0);
+    const book = new AgentBook(join(home, 'data', 'app.db'));
+    book.saveAgent(newAgent({ name: 'keeper', description: 'Keeps notes.', model: 'alpha/alpha.gguf', folder: home, tools: [{ from: 'own', name: 'calculate', ask: false }, { from: 'own', name: 'write_file', ask: true }] }));
+    book.close();
+    const list = run('agents');
+    await list.ended;
+    expect(list.text()).toBe('agent/keeper   alpha, Keeps notes.\n');
+    const wrong = run('run', 'agent/nobody', 'Hi');
+    expect(await wrong.ended).toBe(1);
+    expect(wrong.text()).toMatch(/No agent matches "nobody"\.\n\nagent\/keeper/);
+    // Without a running Lomodo it loads the model by itself. Nobody can be asked, so the file is not written.
+    const one = run('run', 'agent/keep', 'call calculate {"sum":"6*7"} call write_file {"path":"a.txt","text":"x"}');
+    expect(await one.ended).toBe(0);
+    expect(one.text()).toContain('calculate {"sum":"6*7"}\nkeeper wants to use write_file {"path":"a.txt","text":"x"}');
+    expect(one.text()).toMatch(/I got \*\*42, Refused: The user did not agree to this\..*\*\*\.\n$/);
+    expect(existsSync(join(home, 'a.txt'))).toBe(false);
+  }, 40_000);
 
   it('downloads, with and without a running Lomodo', async () => {
     const hub = await startHub('maker/Beta-GGUF', [{ path: 'Beta-Q4_0.gguf', data: testModel('Beta', 3000) }, { path: 'Beta-Q8_0.gguf', data: testModel('Beta big', 5000) }]);

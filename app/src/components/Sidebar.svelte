@@ -8,7 +8,7 @@
 
   let { app }: { app: App } = $props();
   const text = strings.chats;
-  const screens = ['chat', 'talk', 'transcribe', 'embeddings', 'decisions', 'models', 'downloads', 'api'] as const satisfies readonly Screen[];
+  const screens = ['chat', 'talk', 'transcribe', 'embeddings', 'decisions', 'agents', 'models', 'downloads', 'api'] as const satisfies readonly Screen[];
   const name = (screen: Screen) =>
     screen === 'downloads' && app.running ? strings.running(app.running)
     : screen === 'talk' && app.talking && app.screen !== 'talk' ? strings.talk.going(clock(app.call!.seconds))
@@ -23,8 +23,14 @@
     query.addEventListener('change', change);
     return () => query.removeEventListener('change', change);
   });
-  const open = $derived(narrow ? over : app.settings?.sidebar !== false);
-  const toggle = () => { if (narrow) over = !over; else void app.change({ sidebar: !open }); };
+  /** The graph of an agent needs the room more than the names of the pages. */
+  const graph = $derived(app.screen === 'agents' && app.studio.root !== null);
+  const open = $derived(narrow ? over : app.settings?.sidebar !== false && !(graph && app.studio.wide));
+  function toggle() {
+    if (narrow) over = !over;
+    else if (graph && app.settings?.sidebar !== false) app.studio.wide = !app.studio.wide;
+    else void app.change({ sidebar: !open });
+  }
   function key(event: KeyboardEvent) {
     if (event.key === 'Escape') over = false;
     if (event.key !== 'b' || !event.ctrlKey || event.altKey || event.shiftKey) return;

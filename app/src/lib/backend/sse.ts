@@ -79,7 +79,7 @@ export function httpChat(url: string, request: typeof fetch = fetch): StreamChat
         stream: true,
         // Reports the speed with every piece, not only at the end.
         timings_per_token: true,
-        messages: messages.map(toApiMessage),
+        messages: [...(chat.instructions ? [{ role: 'system', content: chat.instructions }] : []), ...messages.map(toApiMessage)],
         chat_template_kwargs: { enable_thinking: chat.effort !== 'off' },
         ...(['off', 'on'].includes(chat.effort) ? {} : { reasoning_effort: chat.effort }),
       }),

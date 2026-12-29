@@ -35,11 +35,25 @@ Thinking is set in the menu of the model: on or off, or low, medium and high for
 
 ### Talk to a model
 
-Call a model on the **Talk** page and speak with it. It answers about a second after your last word, and you can interrupt it by speaking. After the call you can save it as a chat and go on in writing.
+Call a model on the **Talk** page and speak with it. It answers about a second after your last word, and you can interrupt it by speaking. The call fills the window, with captions, a box to type names or numbers, and the response time. On another page, or over other programs, it goes on in a small window. Every call is kept with its sound, and you can go on in writing.
 
-LFM3 Omni answers with its own voice, in 18 languages such as English, Spanish and Arabic. For models that only hear, such as Gemma 4, Windows reads the answers aloud.
+LFM3 Omni answers with its own voice, in 18 languages such as English, Spanish and Arabic. For models that only hear, such as Gemma 4, Windows reads the answers aloud. These can also think before they answer.
 
 ![Voice call with LFM3 Omni running on a local GPU](docs/talk.png)
+
+### Build agents
+
+An agent is a model with a task, tools and other agents to help it. You build it on a canvas: add an agent, hang tools below it, and draw a line to the next agent. A double click opens a part with its input, its settings and its output.
+
+![An agent on the canvas asks before it writes a file](docs/agents.png)
+
+Press **Run agent** and watch what it does. **Logs** shows what the model was asked, what each tool gave back and how long it took. You can change a result and run again from that step, or run one part alone. While you test, a tool can give a fixed answer, or be switched off. **Runs** keeps every run for 30 days, also those of other apps.
+
+- Tools: files in one folder, web pages, sums, PowerShell, your own web services, and [MCP](https://modelcontextprotocol.io) servers.
+- Agents can hand a conversation over, give each other single jobs, or work in a fixed order or in rounds.
+- Tools that write, run or send something ask you first. You can turn that off for each tool.
+
+Small models make mistakes, such as a wrong number in a file. Look at the steps before you rely on a result.
 
 ### Find GGUF models on Hugging Face
 
@@ -69,17 +83,17 @@ Ask a yes or no question, let the model pick one of several answers, or place th
 
 ### Test the API inside the app
 
-The **API** page has every call with its fields. Write a request, press **Send** to try it on your model, and copy the same request as Python, JavaScript or curl.
+The **API** page is a playground. Choose a model, instructions, functions or a JSON schema, chat with it, and press **Code** for the same request in Python, JavaScript or curl. It can send as OpenAI Responses, OpenAI Chat or Anthropic Messages. **All calls** lists the whole API with its fields.
 
 ![Trying the OpenAI Responses API on a local model](docs/api.png)
 
 ## API
 
-Lomodo runs a local server at `http://127.0.0.1:8080/v1` that works with the official OpenAI and Anthropic packages. Your key is on the **API** page, or type `lomodo key`.
+Lomodo runs a local server at `http://127.0.0.1:8080/v1` that works with the official OpenAI and Anthropic packages. Your key is on the **API** page under **Address and key**, or type `lomodo key`.
 
 | Call | What works |
 | --- | --- |
-| `POST /v1/chat/completions` | Streaming, images, sound, tool calls, JSON by schema, thinking on or off |
+| `POST /v1/chat/completions` | Streaming, images, sound, tool calls, JSON by schema, thinking on or off, spoken answers as `wav` or `pcm16` |
 | `POST /v1/responses` | The same, sound also as a data URL or an uploaded file, and `previous_response_id` to continue a conversation. Answers are kept for 30 days, or not at all with `store: false` |
 | `GET`, `DELETE /v1/responses/{id}` | Read or delete a kept answer |
 | `POST /v1/messages` | Anthropic Messages: streaming, images, tools, thinking, JSON by schema |
@@ -90,6 +104,9 @@ Lomodo runs a local server at `http://127.0.0.1:8080/v1` that works with the off
 | `GET /v1/realtime` | Live voice over a WebSocket, with a model that speaks |
 | `POST /v1/systemone` | Typed questions for decision models |
 | `POST`, `GET`, `DELETE /v1/files` | Upload a recording once and ask about it several times. Files up to 100 MB, kept until you delete them or `expires_after` is over |
+| `GET`, `POST /v1/agents` | List, create, change and delete agents. Changing them only works from this PC |
+| `POST /v1/agents/{name}/runs` | Run an agent. The answer has every step, also streamed or in the background |
+| `GET /v1/runs/{id}`, `POST /v1/runs/{id}/approve` | A run with its steps, and your yes or no to a tool that asks |
 | `GET /v1/models` | The models on your PC, and which one is loaded |
 
 Put the short name of a model in `model`; `lomodo list` shows the names. If that model isn't loaded, Lomodo loads it first. You can turn this off in Settings.
@@ -323,6 +340,47 @@ print(answer.json()["answers"]["team"])
 {'type': 'choice', 'choice': 'returns', 'probabilities': {'returns': 0.813, 'delivery': 0.187}, 'confidence': 0.627}
 ```
 
+### Agents
+
+Every agent is also a model. Its name is `agent/` and the name you gave it. This works with chat completions, Responses and Anthropic Messages, so also with the OpenAI Agents SDK and Google ADK. The **Code** button of an agent has a program for each of them.
+
+```python
+answer = client.responses.create(
+    model="agent/boat-keeper",
+    input="At which berth is the boat, and which file says so?",
+)
+print(answer.output_text)
+```
+
+```
+The boat is at berth 27, and this information is in the file `boat.txt`.
+```
+
+To see the steps, run it at its own address:
+
+```python
+import requests
+
+run = requests.post(
+    "http://127.0.0.1:8080/v1/agents/boat-keeper/runs",
+    headers={"Authorization": "Bearer YOUR_API_KEY"},
+    json={"input": "At which berth is the boat, and which file says so?"},
+).json()
+for step in run["steps"]:
+    print(step["type"], step["name"], step["status"])
+```
+
+```
+agent boat-keeper completed
+model gemma-4 completed
+tool list_folder completed
+model gemma-4 completed
+tool search_files completed
+model gemma-4 completed
+```
+
+Tools that ask first are refused when an agent is used as a model, because nobody can be asked there. At its own address the run waits, and you answer with `/v1/runs/{id}/approve`.
+
 ## Terminal
 
 The setup adds the `lomodo` command.
@@ -333,6 +391,8 @@ The setup adds the `lomodo` command.
 | `lomodo list`, `lomodo show gemma-4` | The models on your PC, and the details of one |
 | `lomodo run gemma-4` | Chat in the terminal |
 | `lomodo run gemma-4 "Why do onions make me cry?"` | Get one answer |
+| `lomodo agents` | Your agents |
+| `lomodo run agent/boat-keeper` | Chat with an agent. It shows the tools it uses, and asks before some of them |
 | `lomodo serve` | Run the API without a window |
 | `lomodo load gemma-4`, `lomodo unload` | Load a model, or free the memory |
 | `lomodo status` | What is loaded, and the memory in use |
@@ -347,6 +407,8 @@ The setup adds the `lomodo` command.
 **Which models can I run?** GGUF models that llama.cpp supports, such as Gemma, Qwen and LFM. A model that is larger than your graphics card's memory runs partly on the processor. Whisper models run with whisper.cpp; under **Models**, choose **Speech to text** as the kind to find them.
 
 **Does a model stay in memory?** It is unloaded when you haven't used it for 5 minutes, and loads again with your next message or request. In **Settings** you can choose another time, or never.
+
+**Can an agent damage something?** File tools only open the folder you choose. Writing files, PowerShell, web pages and MCP tools ask you first, unless you turn that off. MCP servers and PowerShell are not limited to a folder, so read what they want to do before you allow it.
 
 **Can other devices use the API?** Yes, if you allow it on the **API** page. They need your key.
 

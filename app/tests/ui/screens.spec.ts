@@ -30,7 +30,7 @@ for (const theme of ['light', 'dark'] as const) {
     await load(page);
     await ask(page, 'What does this test show?');
     await expect(button(page, 'Try again')).toBeVisible();
-    for (const screen of ['Chat', 'Talk', 'Transcribe', 'Embeddings', 'Decisions', 'Models', 'Downloads', 'API', 'Settings']) {
+    for (const screen of ['Chat', 'Talk', 'Transcribe', 'Embeddings', 'Decisions', 'Agents', 'Models', 'Downloads', 'API', 'Settings']) {
       await open(page, screen);
       if (screen === 'Models') {
         await button(page, /Beta-2B/).click();
@@ -124,6 +124,7 @@ test.describe('with a model that hears and speaks', () => {
     await expect(button(page, 'Read aloud')).toBeVisible();
     await page.screenshot({ path: 'shots/voice.png' });
     await open(page, 'API');
+    await page.getByRole('tab', { name: 'All calls' }).click();
     await button(page, /Speech to text$/).click();
     await button(page, 'Send').click();
     await expect(page.locator('main').getByRole('status').last()).toContainText('Hello from my own PC.');
@@ -232,6 +233,7 @@ test('opening the thinking stays where it is, and the list of chats can be hidde
 test('API: the code is always the request beside it', async ({ page }) => {
   await load(page);
   await open(page, 'API');
+  await page.getByRole('tab', { name: 'All calls' }).click();
   const request = page.getByLabel('Request', { exact: true });
   const code = page.getByRole('tabpanel');
   await expect(code).toContainText('content": "My bread dough');
@@ -536,16 +538,94 @@ test.describe('on a new PC', () => {
   });
 });
 
+test('API: chat with every setting, and the code for it', async ({ page }) => {
+  await load(page);
+  await open(page, 'API');
+  const log = page.getByRole('log', { name: 'Conversation' });
+  const code = page.getByRole('complementary', { name: 'Example code' });
+  await button(page, 'Code').click();
+  await expect(code).toContainText('client.responses.create(');
+  await page.getByLabel('Instructions').fill('Be brief.');
+  await page.getByLabel('Longest answer').fill('90');
+  await button(page, 'Ask a question').click();
+  await expect(code).toContainText('instructions="Be brief."');
+  await expect(code).toContainText('max_output_tokens=90');
+  await button(page, 'Send').click();
+  await expect(log).toContainText('Responses: My bread dough');
+  await expect(log).toContainText('200');
+  // The code still shows the request that brought the answer.
+  await expect(code).toContainText('input="My bread dough');
+  for (const [form, call, reply] of [['OpenAI Chat', 'client.chat.completions.create(', 'Test reply'], ['Anthropic Messages', 'client.messages.create(', 'Test reply']] as const) {
+    await page.getByLabel('Sent in the form of').selectOption(form);
+    await expect(code).toContainText(call);
+    await button(page, 'New').click();
+    await page.getByRole('textbox', { name: 'Message' }).fill('Hello there');
+    await page.keyboard.press('Enter');
+    await expect(log).toContainText(reply);
+  }
+  await page.screenshot({ path: 'shots/api-chat.png' });
+  await button(page, 'Ask again').click();
+  await expect(log.locator('.turn')).toHaveCount(1);
+  await expect(button(page, 'Show as sent')).toBeVisible();
+  await button(page, 'Show as sent').click();
+  await expect(page.getByLabel('As the API sent it')).toContainText('message_start');
+
+  // A schema and functions, also while they are half typed.
+  await page.getByLabel('Answer as').selectOption('JSON by schema');
+  await page.getByLabel('JSON schema').fill('{');
+  await expect(page.getByText('This is no JSON schema yet.')).toBeVisible();
+  await expect(code).toContainText('The request is not valid JSON yet.');
+  await page.getByLabel('Answer as').selectOption('Text');
+  await page.getByText('Tools', { exact: true }).click();
+  await page.getByRole('switch', { name: 'Functions' }).check();
+  await page.getByRole('switch', { name: 'Must call one' }).check();
+  await expect(code).toContainText('tool_choice={"type": "any"}');
+  await button(page, 'New').click();
+  await page.getByRole('textbox', { name: 'Message' }).fill('Where is it?');
+  await button(page, 'Send').click();
+  await expect(log).toContainText('weather({})');
+  await page.getByLabel('Result of weather').fill('Rain');
+  await page.keyboard.press('Enter');
+  await expect(log.locator('.turn')).toHaveCount(2);
+  await expect(code).toContainText('"content": "Rain"');
+});
+
+test('API: an agent and speech have their own pages', async ({ page }) => {
+  await load(page);
+  await page.evaluate(() => fetch('/app/call/agents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '[]' }));
+  await open(page, 'API');
+  await page.getByRole('tab', { name: 'Ask an agent' }).click();
+  await expect(page.locator('main').getByText('No agents yet').last()).toBeVisible();
+  await expect(button(page, 'Send')).toBeDisabled();
+  await page.getByRole('tab', { name: 'Ask an agent' }).press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Speech' })).toBeFocused();
+  await expect(page.getByText('Load a model that hears speech to try this.')).toBeVisible();
+  await page.getByRole('radio', { name: 'Text to speech' }).click();
+  await expect(page.getByLabel('Text to read')).toBeVisible();
+  await page.getByRole('tab', { name: 'Embed texts' }).click();
+  await expect(page.getByText('Load an embedding model to try this.')).toBeVisible();
+  await page.getByRole('tab', { name: 'Decide' }).click();
+  await page.getByLabel('Kind').selectOption('On a scale');
+  await expect(page.getByLabel('Levels from low to high, one per line')).toHaveValue(/right now/);
+  await page.setViewportSize({ width: 760, height: 560 });
+  await page.getByRole('tab', { name: 'Ask a model' }).click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: 'shots/api-small.png' });
+});
+
 test('API: real address, new key, and a test request', async ({ page }) => {
   await load(page);
   await open(page, 'API');
   const key = page.getByRole('textbox', { name: 'API key' });
+  await button(page, 'Address and key').click();
   await expect(key).toHaveAttribute('type', 'password');
   const old = await key.inputValue();
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'All calls' }).click();
   const status = page.locator('main').getByRole('status').last();
   // The first call is open from the start.
   await button(page, /Chat completions$/).click();
-  for (const [name, answer] of [[/Chat completions$/, 'Chat completions reply'], [/Responses$/, 'Responses: My bread dough'], [/Get a response$/, 'resp_1'], [/ Messages$/, 'enable_thinking'], [/Count tokens$/, '"input_tokens": 12'], [/Model list$/, '"model"'], [/Get a model$/, 'display_name']] as const) {
+  for (const [name, answer] of [[/Chat completions$/, 'Chat completions reply'], [/Responses$/, 'Responses: My bread dough'], [/Get a response$/, 'resp_1'], [/ Messages$/, 'enable_thinking'], [/Count tokens$/, '"input_tokens": 12'], [/List models$/, '"model"'], [/Get a model$/, 'display_name']] as const) {
     await button(page, name).click();
     await button(page, 'Send').click();
     await expect(status).toContainText(answer);
@@ -607,13 +687,13 @@ test('API: real address, new key, and a test request', async ({ page }) => {
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(`apiKey: "${old}"`);
   await button(page, /Text to speech$/).click();
   await expect(button(page, 'Send')).toBeDisabled();
-  await expect(page.getByText('Load a model that speaks to try this')).toBeVisible();
+  await expect(page.locator('main').getByText('Load a model that speaks to try this')).toBeVisible();
   await button(page, 'Error codes').click();
   await expect(page.getByText('context_length_exceeded')).toBeVisible();
   await page.screenshot({ path: 'shots/api-errors.png', fullPage: true });
+  await button(page, 'Address and key').click();
   const address = await page.getByLabel('Address', { exact: true }).inputValue();
   const post = (token: string) => fetch(`${address}/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: '{"stream":true,"messages":[{"content":"x"}],"chat_template_kwargs":{}}' }).then((r) => r.status);
-  await button(page, 'Connection').click();
   await expect(page.getByLabel('For Anthropic apps', { exact: true })).toHaveValue(address.replace('/v1', ''));
   await button(page, 'Generate').click();
   await button(page, 'Replace key').click();
@@ -669,11 +749,15 @@ test.describe('with an embedding model', () => {
     await expect(page.getByRole('alert')).toContainText('at most 2048');
     await expect(rows).toHaveCount(2);
     await open(page, 'API');
+    await page.getByRole('tab', { name: 'All calls' }).click();
     await button(page, 'Send').click();
     await expect(page.locator('main').getByRole('status').last()).toContainText('"embedding"');
     await page.screenshot({ path: 'shots/embeddings-api.png' });
+    // Another model on this PC can do that. The request would load it.
     await button(page, /Chat completions$/).click();
-    await expect(button(page, 'Send')).toBeDisabled();
+    await expect(page.getByText('Loads Alpha 1B first.')).toBeVisible();
+    await expect(page.getByLabel('Request', { exact: true })).toHaveValue(/"model": "model"/);
+    await expect(page.locator('.call.unable').filter({ hasText: 'Text to speech' })).toHaveCount(1);
     await open(page, 'Downloads');
     await button(page, 'Embed Small').click();
     await expect(page.getByRole('definition').filter({ hasText: 'Embeddings' })).toBeVisible();
@@ -714,12 +798,13 @@ test.describe('Talk', () => {
     await expect(button(page, 'Start call')).toHaveCount(0);
     // Only the model that hears and speaks is offered.
     await button(page, 'Load Omni LFM3 Omni').click();
-    await expect(page.getByText('It speaks Arabic')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Speaks 18 languages')).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: 'shots/talk-ready.png' });
     await microphone(page);
     await button(page, 'Start call').click();
     await state(page, 'Listening');
     const log = page.getByRole('log', { name: 'What was said' });
+    await button(page, 'Show what was said').click();
     await speak(page, 1.2);
     // On a busy PC the tone starts a little late, so it is heard shorter.
     await expect(log.getByText(/^Question 1 had [012]\.\d seconds\.$/)).toBeVisible({ timeout: 10_000 });
@@ -736,11 +821,17 @@ test.describe('Talk', () => {
     await speak(page, 0.8);
     await state(page, 'Speaking');
     // The bars move with the voice: two pictures in a row are not the same.
-    const bars = () => page.locator('canvas').evaluate((c: HTMLCanvasElement) => c.toDataURL());
+    const bars = () => page.locator('[data-side=model] canvas').evaluate((c: HTMLCanvasElement) => c.toDataURL());
     const before = await bars();
     await expect.poll(bars).not.toBe(before);
+    // Round, and large enough to be seen.
+    const round = async (at: Page, least: number) => { for (const side of ['you', 'model']) { const { width, height } = (await at.locator(`[data-side=${side}] canvas`).boundingBox())!; expect(width).toBeGreaterThan(least); expect(Math.abs(width - height)).toBeLessThan(1); } };
+    await round(page, 150);
     await page.screenshot({ path: 'shots/talk-speaking.png' });
-    await speak(page, 1);
+    const saying = speak(page, 1);
+    await page.waitForTimeout(850);
+    await page.screenshot({ path: 'shots/talk-hearing.png' });
+    await saying;
     await expect(log.getByText('Interrupted')).toBeVisible();
     await expect(log.getByText(/^Question 4 had/)).toBeVisible();
     await state(page, 'Listening');
@@ -749,13 +840,44 @@ test.describe('Talk', () => {
     await speak(page, 0.8);
     await page.waitForTimeout(800);
     await expect(log.getByRole('listitem')).toHaveCount(8);
-    // The call goes on while another page is open.
+    await button(page, 'Unmute').click();
+    // A typed question, and the words beside the call.
+    await button(page, 'Type something').click();
+    await page.getByLabel('Typed question').fill('Order 7Q-22');
+    await page.keyboard.press('Enter');
+    await expect(log.getByText('Order 7Q-22', { exact: true })).toBeVisible();
+    await state(page, 'Speaking');
+    await page.screenshot({ path: 'shots/talk-said.png' });
+    // The whole window is for the call. On another page it goes on in small.
+    await expect(page.getByRole('navigation')).toHaveCount(0);
+    await button(page, 'Back to the app').click();
+    const small = page.getByRole('region', { name: 'Call' });
+    await expect(small).toContainText(/0:\d\d/);
     await open(page, 'Models');
-    await page.getByRole('navigation').getByRole('button', { name: /^Talk 0:\d\d$/ }).click();
-    await button(page, 'Hang up').click();
-    await state(page, 'Call ended');
+    await round(page, 50);
+    await page.screenshot({ path: 'shots/talk-small.png' });
+    await small.getByRole('button', { name: 'Mute' }).click();
+    await expect(small.getByRole('button', { name: 'Unmute' })).toBeVisible();
+    await small.getByRole('button', { name: 'Back to the call' }).click();
+    await state(page, 'You are muted');
+    // The window over other programs shows the same, and can do the same.
+    const far = await page.context().newPage();
+    await far.goto(new URL('/call-window?theme=dark', page.url()).href);
+    await expect(far.getByText('Omni LFM3 Omni').first()).toBeVisible();
+    await far.getByRole('button', { name: 'Unmute' }).click();
+    await expect(button(page, 'Mute')).toBeVisible();
+    await far.setViewportSize({ width: 372, height: 262 });
+    await round(far, 50);
+    await far.screenshot({ path: 'shots/talk-far.png' });
+    await far.getByRole('button', { name: 'Hang up' }).click();
+    await far.close();
+    // It is kept with everything that was said.
+    await expect(page.getByRole('region', { name: 'Calls' }).getByRole('button', { name: /^Question 1 had/ })).toBeVisible();
+    await expect(page.getByText(/5 answers, usually after/)).toBeVisible();
+    await expect(page.getByRole('list', { name: 'What was said' })).toContainText('Order 7Q-22');
     await page.screenshot({ path: 'shots/talk-ended.png' });
-    await button(page, 'Save as chat').click();
+    await expect(button(page, 'Call again')).toBeEnabled();
+    await button(page, 'Go on as chat').click();
     await expect(page.getByLabel('Message')).toBeVisible();
     await expect(page.getByText(/^Question 4 had/)).toBeVisible();
     await expect(page.getByLabel('Attached sound')).toHaveCount(4);
@@ -766,18 +888,26 @@ test.describe('Talk', () => {
     test('Windows reads its answers', async ({ page }) => {
       await open(page, 'Talk');
       await button(page, 'Load Hears').click();
-      await expect(page.getByText(/^This model has no voice of its own, so Windows reads its answers with the voice \w+/)).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText('Windows reads its answers aloud')).toBeVisible({ timeout: 15_000 });
       await microphone(page);
       await button(page, 'Start call').click();
       await state(page, 'Listening');
       await speak(page, 1);
       await state(page, 'Speaking');
-      await expect(page.getByText(/^Question 1 had/)).toBeVisible();
+      await expect(page.locator('.captions')).toContainText('I hear a sound. It is short.');
       await state(page, 'Listening');
-      await expect(page.getByText(/^Answered after/)).toBeVisible();
+      await expect(page.getByText(/^Answered after/).first()).toBeVisible();
+      // Thinking can be switched on in the middle of the call, and is shown and kept.
+      await button(page, 'Call settings').click();
+      const think = page.getByRole('switch', { name: 'Think before answering' });
+      await expect(think).not.toBeChecked();
+      await think.check();
+      await page.keyboard.press('Escape');
       await speak(page, 1);
-      await expect(page.getByRole('alert')).toContainText('There is no voice for the language of this answer.');
+      await state(page, 'Speaking');
+      await state(page, 'Listening');
       await button(page, 'Hang up').click();
+      await expect(page.getByRole('list', { name: 'What was said' }).getByText('Thinking')).toHaveCount(1);
     });
   });
 
@@ -789,19 +919,27 @@ test.describe('Talk', () => {
     await button(page, 'Start call').click();
     await expect(page.getByRole('alert')).toContainText('blocks the microphone');
     await refuse('NotFoundError');
-    await button(page, 'Start call').click();
+    await button(page, 'Call again').click();
     await expect(page.getByRole('alert')).toContainText('No microphone was found');
     await microphone(page);
-    await button(page, 'Start call').click();
+    await button(page, 'Call again').click();
     await state(page, 'Listening');
     await expect(button(page, 'Interrupt')).toBeDisabled();
     // Another model takes its place.
+    await button(page, 'Back to the app').click();
     await page.locator('[popovertarget=model-menu]').click();
     await page.getByLabel('Your models').getByRole('button', { name: 'Load Alpha 1B' }).click();
-    await state(page, 'Call ended');
+    await open(page, 'Talk');
     await expect(page.getByRole('alert')).toHaveText('The model was needed for something else.');
-    await expect(button(page, 'Start call')).toBeDisabled();
-    await expect(button(page, 'Load Omni LFM3 Omni')).toBeVisible();
+    await expect(button(page, 'Call again')).toBeEnabled();
+    // Loads the model of the last call by itself.
+    await button(page, 'Call again').click();
+    await state(page, 'Listening');
+    await button(page, 'Hang up').click();
+    await page.locator('[popovertarget=model-menu]').click();
+    await page.getByLabel('Your models').getByRole('button', { name: 'Unload' }).click();
+    await button(page, 'Call again').click();
+    await state(page, 'Listening');
   });
 });
 
@@ -862,6 +1000,7 @@ test.describe('with a decision model', () => {
     await page.screenshot({ path: 'shots/small-decisions-found.png' });
     await page.setViewportSize({ width: 1280, height: 720 });
     await open(page, 'API');
+    await page.getByRole('tab', { name: 'All calls' }).click();
     await button(page, 'Send').click();
     const status = page.locator('main').getByRole('status').last();
     await expect(status).toContainText('angry: yes 90%, no 10%');
@@ -934,6 +1073,7 @@ test.describe('with a speech model', () => {
     await expect(page.getByLabel('Message')).toBeDisabled();
     await page.screenshot({ path: 'shots/transcribe-chat.png' });
     await open(page, 'API');
+    await page.getByRole('tab', { name: 'All calls' }).click();
     await button(page, 'Send').click();
     await expect(page.locator('main').getByRole('status').last()).toContainText('Hello from my own PC.');
   });
@@ -953,6 +1093,7 @@ test('Whisper is downloaded, loaded and used', async ({ page }) => {
   await page.locator('input[type=file]').setInputFiles({ name: 'note.wav', mimeType: 'audio/wav', buffer: Buffer.from(wavBytes(Float32Array.from({ length: 32_000 }, (_, i) => 0.3 * Math.sin(i / 4)), 16_000)) });
   await expect(page.getByRole('log')).toHaveText('Hello from GPU. auto end');
   await open(page, 'API');
+  await page.getByRole('tab', { name: 'All calls' }).click();
   // The call that fits the model is open already.
   await page.getByLabel('Test', { exact: true }).selectOption('Subtitles');
   await button(page, 'Send').click();
@@ -965,6 +1106,7 @@ test.describe('sound for other apps', () => {
   test('a recording in a request, and one that is uploaded first', async ({ page }) => {
     await button(page, /Omni/).click();
     await open(page, 'API');
+    await page.getByRole('tab', { name: 'All calls' }).click();
     await button(page, /Responses$/).click();
     await page.getByLabel('Test', { exact: true }).selectOption('Recording');
     await expect(page.getByLabel('Request')).toHaveValue(/base64,SAMPLE/);
@@ -1017,6 +1159,7 @@ test('give a model a short name for other apps', async ({ page }) => {
   await expect(name).toHaveText('my-alpha');
   await button(page, 'Load: Alpha 1B').click();
   await open(page, 'API');
+  await page.getByRole('tab', { name: 'All calls' }).click();
   await expect(page.locator('pre')).toContainText('model="my-alpha"');
   await expect(page.getByLabel('Start without a window', { exact: true })).toHaveValue('lomodo serve my-alpha');
   await open(page, 'Downloads');
@@ -1025,6 +1168,22 @@ test('give a model a short name for other apps', async ({ page }) => {
   await page.getByLabel('Name for other apps').fill('');
   await page.keyboard.press('Enter');
   await expect(name).toHaveText('model');
+});
+
+test('hints are drawn by the app, and by the browser only without it', async ({ page }) => {
+  const side = page.getByRole('button', { name: 'Hide sidebar' });
+  await side.hover();
+  const hint = page.locator('.tip');
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveText('Hide sidebar');
+  await expect(side).not.toHaveAttribute('title');
+  await page.mouse.move(600, 300);
+  await expect(hint).toBeHidden();
+  await expect(side).toHaveAttribute('title', 'Hide sidebar');
+  // What the button does next has its own hint.
+  await side.click();
+  await page.mouse.move(600, 300);
+  await expect(page.getByRole('button', { name: 'Show sidebar' })).toHaveAttribute('title', 'Show sidebar');
 });
 
 test('rename a chat', async ({ page }) => {
@@ -1052,7 +1211,7 @@ test('settings stay after a restart of the page', async ({ page }) => {
   await page.getByRole('radio', { name: 'Dark' }).click();
   await page.getByLabel('Context length').selectOption('16384');
   await expect(page.getByText('llama.cpp 9.9.9 (b999)')).toBeVisible();
-  await expect(page.getByText(/^Every page has a new design/)).toBeVisible();
+  await expect(page.getByText(/^Agents: give a model a task/)).toBeVisible();
   await page.getByText(/^1\.0\.0,/).click();
   await expect(page.getByText('Record your voice, and hear answers read aloud, for models that can.')).toBeVisible();
   await expect(button(page, 'Reload model')).toHaveCount(0);
@@ -1070,6 +1229,7 @@ test('settings stay after a restart of the page', async ({ page }) => {
   await expect(page.getByLabel('Closing the window')).toHaveValue('tray');
   await expect(page.getByLabel('When an app names another model')).toHaveValue('refuse');
   await open(page, 'API');
+  await page.getByRole('tab', { name: 'All calls' }).click();
   await expect(page.getByLabel('Start without a window', { exact: true })).toHaveValue('lomodo serve');
   await page.screenshot({ path: 'shots/api-serve.png' });
 });
@@ -1103,7 +1263,7 @@ test('stays centred on a wide screen', async ({ page }) => {
 
 test('works in a small window', async ({ page }) => {
   await page.setViewportSize({ width: 680, height: 480 });
-  for (const screen of ['Chat', 'Talk', 'Transcribe', 'Embeddings', 'Decisions', 'Models', 'Downloads', 'API', 'Settings']) {
+  for (const screen of ['Chat', 'Talk', 'Transcribe', 'Embeddings', 'Decisions', 'Agents', 'Models', 'Downloads', 'API', 'Settings']) {
     await open(page, screen);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), screen).toBe(true);
     await page.screenshot({ path: `shots/small-${screen.toLowerCase()}.png` });
@@ -1123,6 +1283,17 @@ test('draws formulas, in the page and in a small window', async ({ page }) => {
   // A drawn fraction is taller than a line of text.
   expect((await answer.locator('mfrac').boundingBox())!.height).toBeGreaterThan(20);
   await page.screenshot({ path: 'shots/formula.png' });
+});
+
+test.describe('with a graphics driver that crashes', () => {
+  test.use({ models: ['Driver 1B'] });
+  test('uses the processor instead, and says so', async ({ page }) => {
+    await button(page, 'Load Driver 1B').click();
+    await ready(page, 'Driver 1B');
+    await expect(page.getByText('The driver of the graphics card crashed, so Driver 1B runs on the processor')).toBeVisible();
+    await ask(page, 'Hello');
+    await expect(page.getByRole('log')).toContainText('Test reply');
+  });
 });
 
 test.describe('without an engine', () => {

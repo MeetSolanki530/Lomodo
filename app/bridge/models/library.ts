@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, rmdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, rmdirSync, statSync, statfsSync } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import type { Download, Model, Repo, RepoFile, RepoFiles } from '../../src/lib/backend/types.ts';
-import { roughBytes } from '../../src/lib/format.ts';
+import { gigabytes, roughBytes } from '../../src/lib/format.ts';
 import { fetchFile } from './fetch.ts';
 import { readGguf, readRemoteGguf } from './gguf.ts';
 import { memoryBook, type NameBook, shortName, tidy } from './names.ts';
@@ -52,7 +52,12 @@ const whisperModel = (name: string, file: string, bytes: number, changed: number
   id: name.split(sep).join('/'), short: '', whisper: true, name: whisperName(name), file, bytes, quant: quantOfWhisper(name), added: Math.floor(changed / 1000),
   chats: false, transcribes: true, embeds: false, decides: false, decision: '', vision: false, visionFile: null, audioIn: true, audioOut: false, thinking: false, kind: '', pooling: 0, contextMax: 0, licence: 'mit',
 });
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const message = (error: unknown) => ((error as NodeJS.ErrnoException)?.code === 'ENOSPC' ? 'The disk is full. Make room, then download again. It goes on where it stopped.' : error instanceof Error ? error.message : String(error));
+
+/** Bytes that a program may still use on the drive of this folder. Without an answer there is no reason to stop. */
+export function spaceIn(folder: string): number {
+  try { const { bavail, bsize } = statfsSync(folder); return bavail * bsize; } catch { return Infinity; }
+}
 
 /** From the page, or from a name such as 35B. The larger counts, because some pages describe a small extra file. */
 export function parametersOf({ id, gguf }: Pick<Listed, 'id' | 'gguf'>): number | undefined {
@@ -72,6 +77,7 @@ export class Library {
     readonly hub = process.env.HF_URL ?? 'https://huggingface.co',
     readonly connections = 6,
     readonly book: NameBook = memoryBook(),
+    readonly space = spaceIn,
   ) {}
 
   /** Finished model files in the model folder. */
@@ -118,6 +124,7 @@ export class Library {
           // The LFM3 models that speak share a template with those that think, but always answer directly.
           thinking: chats && String(facts['tokenizer.chat_template'] ?? '').includes('enable_thinking') && !(kind === 'lfm3' && audioOut),
           licence: String(facts['general.license'] ?? ''),
+          ...(Array.isArray(facts['general.languages']) ? { languages: facts['general.languages'].map(String).slice(0, 60) } : {}),
         };
         this.#known.set(file, { stamp, model });
         models.push(model);
@@ -328,6 +335,12 @@ export class Library {
       }
       if (now - last > 400) { last = now; this.changed('downloads'); }
     };
+    // The pieces of a file are joined at the end, which takes its size a second time.
+    const here = (path: string) => readdirSync(folder).filter((n) => n.startsWith(`${basename(path)}.part`)).reduce((sum, n) => sum + statSync(join(folder, n)).size, 0);
+    const missing = files.filter((f) => !existsSync(join(folder, basename(f.path))));
+    const need = missing.reduce((sum, f) => sum + f.bytes - here(f.path), 0) + Math.max(0, ...missing.map((f) => f.bytes));
+    const free = this.space(folder);
+    if (need > free) throw new Error(`There is not enough room on ${folder.slice(0, 2)}. The download needs ${gigabytes(need)} GB for a moment, and ${gigabytes(free)} GB is free. Make room, or choose a smaller size.`);
     for (const file of files) {
       const target = join(folder, basename(file.path));
       if (existsSync(target) && !existsSync(`${target}.base`) && statSync(target).size === file.bytes) { progress(file.bytes, true); continue; }

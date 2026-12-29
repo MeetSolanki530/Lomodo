@@ -10,6 +10,18 @@ export function wavBytes(samples: Float32Array, rate: number): ArrayBuffer {
   return view.buffer;
 }
 
+/** The parts one after the other, as a WAV file in an address. */
+export function wavAddress(parts: Float32Array[], rate: number): string {
+  const all = new Float32Array(parts.reduce((n, part) => n + part.length, 0));
+  let at = 0;
+  for (const part of parts) { all.set(part, at); at += part.length; }
+  const bytes = new Uint8Array(wavBytes(all, rate));
+  let text = '';
+  // In pieces, because a call takes only so many arguments.
+  for (let i = 0; i < bytes.length; i += 32_768) text += String.fromCharCode(...bytes.subarray(i, i + 32_768));
+  return `data:audio/wav;base64,${btoa(text)}`;
+}
+
 /** Reads a 16-bit WAV file as one channel. Null for any other sound. */
 export function readWav(data: ArrayBuffer): { samples: Float32Array; rate: number } | null {
   const view = new DataView(data);

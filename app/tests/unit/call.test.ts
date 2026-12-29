@@ -1,9 +1,13 @@
+import { createServer } from 'node:http';
+import { type AddressInfo, connect } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Reader } from '../../bridge/api/reader.ts';
-import { stopAtGoodbye } from '../../bridge/api/live.ts';
-import type { LiveEvent, Model } from '../../src/lib/backend/types.ts';
+import { sayBusy, stopAtGoodbye } from '../../bridge/api/live.ts';
+import type { Backend, ChatRequest, LiveEvent, Model } from '../../src/lib/backend/types.ts';
 import { Call } from '../../src/lib/call/call.svelte.ts';
-import { isForeign, spokenBy } from '../../src/lib/call/languages.ts';
+import { kindOf, linkIn, wordsOf } from '../../src/lib/call/page.ts';
+import { captionOf } from '../../src/lib/call/view.ts';
+import { isForeign, namedIn, spokenBy } from '../../src/lib/call/languages.ts';
 import { type CallSoundEvents, fromText, toText } from '../../src/lib/call/sound.ts';
 import { BLOCK, RATE, SpeechFinder, isVoiced } from '../../src/lib/call/speech.ts';
 import { readWav, wavBytes } from '../../src/lib/wav.ts';
@@ -59,12 +63,28 @@ describe('finding speech', () => {
 describe('languages', () => {
   it('knows what LFM3 Omni speaks, and sees an answer it cannot say', () => {
     expect(spokenBy({ id: 'x', name: 'Other' })).toBeNull();
+    // A model that is not known yet: only what its file says, and only if it has a voice.
+    expect(namedIn({ audioOut: true, languages: ['fr', 'en'] })).toEqual(['English', 'French']);
+    expect([namedIn({ audioOut: true }), namedIn({ audioOut: false, languages: ['en'] })]).toEqual([[], []]);
     const own = spokenBy({ id: 'x', name: 'LFM3 Omni 2B' })!;
     expect(own).toContain('Turkish');
     expect(isForeign('સમજો માં સામાન્ય રીતે', own)).toBe(true);
     expect(isForeign('Привет, как дела?', own)).toBe(true);
     for (const text of ['Hello there!', 'Καλημέρα σας', 'こんにちは、元気ですか', '안녕하세요', '你好，很高兴见到你', 'مرحبا كيف حالك', '12 + 3 = 15', 'Goodbye in Hindi is अलविदा, by the way.']) expect(isForeign(text, own), text).toBe(false);
   });
+});
+
+it('tells a second caller at once that the line is taken', async () => {
+  const server = createServer().on('upgrade', sayBusy);
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const line = connect((server.address() as AddressInfo).port, '127.0.0.1');
+  line.write('GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n');
+  let said = '';
+  for await (const part of line) said += part;
+  // The example of the standard, RFC 6455.
+  expect(said).toContain('Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=');
+  expect(said).toContain('"code":"line_busy"');
+  server.close();
 });
 
 it('writes sound as text and back', () => {
@@ -85,9 +105,11 @@ describe('a call', () => {
   let closed: string[];
   const open = async (events: CallSoundEvents) => {
     sound = events;
-    return { play: () => { playing = true; }, silence: () => { playing = false; }, playing: () => playing, soften: (on: boolean) => { soft = on; }, level: () => (playing ? 0.05 : 0), left: () => (playing ? 0.02 : 0), spectrum: () => new Float32Array(14), close: () => closed.push('sound') };
+    return { play: () => { playing = true; }, silence: () => { playing = false; }, playing: () => playing, soften: (on: boolean) => { soft = on; }, hum: (tune: string) => void hums.push(tune), calm: () => void hums.push('calm'), chime: (chime: string) => void hums.push(`chime ${chime}`), use: async (id: string) => void hums.push(`microphone ${id}`), level: () => (playing ? 0.05 : 0), left: () => (playing ? 0.02 : 0), spectrum: () => new Float32Array(14), close: () => closed.push('sound') };
   };
-  const backend = { windowsVoices: async () => [{ name: 'Heera', language: 'en-IN' }, { name: 'Kalpana', language: 'hi-IN' }], readAloud: async (text: string, voice: string) => { read.push(`${voice}: ${text}`); return wav; }, openLine: (onEvent: typeof emit, onLost: () => void) => { emit = onEvent; lose = onLost; return { send: (event: Record<string, unknown>) => void sent.push(event), close: () => closed.push('line') }; } };
+  const hums: string[] = [];
+  const streamChat = async function* () {} as unknown as Backend['streamChat'];
+  const backend = { streamChat, windowsVoices: async () => [{ name: 'Heera', language: 'en-IN' }, { name: 'Kalpana', language: 'hi-IN' }], readAloud: async (text: string, voice: string) => { read.push(`${voice}: ${text}`); return wav; }, openLine: (onEvent: typeof emit, onLost: () => void) => { emit = onEvent; lose = onLost; return { send: (event: Record<string, unknown>) => void sent.push(event), close: () => closed.push('line') }; } };
   const types = () => sent.map((e) => e.type).filter((t) => t !== 'input_audio_buffer.append');
   const say = (level: number, blocks: number) => { for (let i = 0; i < blocks; i++) sound.heard(block(level)); };
   const ask = () => { say(0.1, 20); say(0.001, 12); };
@@ -238,11 +260,147 @@ describe('a call', () => {
     await refused.start();
     lose();
     expect(refused.note).toBe('refused');
+    const second = new Call(backend, model, 8192, open);
+    await second.start();
+    emit({ type: 'error', error: { code: 'line_busy' } });
+    expect(second.note).toBe('occupied');
     const call = await start();
     ask();
     call.hangUp();
     expect(types().at(-1)).toBe('response.cancel');
     expect((await start(1000)).note).toBe('full');
+  });
+
+  it('takes typed questions, also while it speaks or hears', async () => {
+    const call = await start();
+    call.say('  ');
+    expect(call.turns).toHaveLength(0);
+    call.say('Order 7Q-22');
+    expect(sent.slice(-2)).toMatchObject([{ type: 'conversation.item.create', item: { role: 'user', content: [{ type: 'input_text', text: 'Order 7Q-22' }] } }, { type: 'response.create' }]);
+    expect(call.state).toBe('thinking');
+    emit({ type: 'response.output_text.delta', delta: 'Found' });
+    emit(audio);
+    call.say('And 8?');
+    expect(types().slice(-3)).toEqual(['response.cancel', 'conversation.item.create', 'response.create']);
+    // The end of the first answer still comes, and then the second.
+    done(5);
+    emit({ type: 'response.output_text.delta', delta: 'Also' });
+    emit(audio);
+    expect(call.turns.map((t) => [t.who, t.text, t.end])).toEqual([['you', 'Order 7Q-22', undefined], ['model', 'Found', 'interrupted'], ['you', 'And 8?', undefined], ['model', 'Also', undefined]]);
+    done(5);
+    playing = false;
+    sound.quiet();
+    say(0.1, 10);
+    expect(call.state).toBe('hearing');
+    call.say('Typed instead');
+    expect(call.turns.filter((t) => t.who === 'you')).toHaveLength(3);
+    expect(call.messages()[0]).toMatchObject({ role: 'user', text: 'Order 7Q-22', spoken: { at: 0 } });
+    expect(call.messages()[0]).not.toHaveProperty('audio');
+  });
+
+  it('hums only when thinking takes a while, and is quiet when the answer begins', async () => {
+    const call = await start();
+    hums.length = 0;
+    ask();
+    vi.advanceTimersByTime(500);
+    emit(audio);
+    vi.advanceTimersByTime(1000);
+    expect(hums).not.toContain('bells');
+    expect(hums.at(-1)).toBe('calm');
+    done(9);
+    playing = false;
+    sound.quiet();
+    hums.length = 0;
+    ask();
+    vi.advanceTimersByTime(800);
+    expect(hums.at(-1)).toBe('bells');
+    call.setTune('typing');
+    expect(hums.at(-1)).toBe('typing');
+    call.interrupt();
+    expect(hums.at(-1)).toBe('calm');
+  });
+
+  it('signals joining, muting and leaving, and plays music while one is muted', async () => {
+    hums.length = 0;
+    const call = await start();
+    expect(hums).toContain('chime join');
+    call.mute();
+    expect(hums.slice(-2)).toEqual(['chime mute', 'music']);
+    // Not over an answer, and again after it.
+    call.say('Hello');
+    emit({ type: 'response.output_text.delta', delta: 'Hi' });
+    emit(audio);
+    expect(hums.at(-1)).toBe('calm');
+    done(5);
+    playing = false;
+    sound.quiet();
+    expect(hums.at(-1)).toBe('music');
+    call.mute();
+    expect(hums.slice(-2)).toEqual(['chime unmute', 'calm']);
+    // The space bar makes no noise.
+    hums.length = 0;
+    call.setHold(true);
+    call.press(true);
+    call.press(false);
+    expect(hums.filter((h) => h !== 'calm')).toEqual([]);
+    call.setHold(false);
+    call.setMusic(false);
+    call.mute();
+    expect(hums.filter((h) => h === 'music' || h === 'chime mute')).toEqual([]);
+    call.setMusic(true);
+    call.hangUp();
+    expect(hums).toContain('chime leave');
+    expect(hums.at(-1)).not.toBe('music');
+  });
+
+  it('hears only while the space bar is held, and counts its answers and memory', async () => {
+    const call = await start(4000);
+    call.setHold(true);
+    say(0.1, 30);
+    expect([call.state, call.muted, call.turns.length]).toEqual(['listening', true, 0]);
+    call.press(true);
+    say(0.1, 20);
+    expect(call.state).toBe('hearing');
+    // Letting go ends the question at once.
+    call.press(false);
+    expect(call.state).toBe('thinking');
+    expect(call.memory).toBeGreaterThan(0);
+    emit(audio);
+    done(20);
+    expect(call.answers).toBe(1);
+    expect(call.usual).toBeGreaterThanOrEqual(0);
+    let ended = 0;
+    call.onended = () => ended++;
+    call.hangUp();
+    call.hangUp();
+    expect(ended).toBe(1);
+  });
+
+  it('thinks before it answers, if it can and should', async () => {
+    const asked: ChatRequest[] = [];
+    const chat = async function* (request: ChatRequest) {
+      asked.push(structuredClone(request));
+      yield { type: 'thinking', text: 'A sum. ' } as const;
+      yield { type: 'text', text: 'Five cents, that is the ball.' } as const;
+      yield { type: 'stats', stats: { tokens: 900, perSecond: 40 } } as const;
+    };
+    const call = new Call({ ...backend, streamChat: chat, openLine: () => { throw new Error('not used'); } }, { id: 'g', name: 'Gemma', thinking: true, audioOut: false } as Model, 8192, open, { effort: 'on' });
+    expect(call.canThink).toBe(true);
+    await call.start();
+    await vi.waitFor(() => expect(call.state).toBe('listening'));
+    ask();
+    await vi.waitFor(() => expect(call.turns[1]?.seconds).toBeGreaterThan(0));
+    expect(asked[0]).toMatchObject({ modelId: 'g', effort: 'on', instructions: expect.stringContaining('phone call'), messages: [{ role: 'user', audio: [expect.stringMatching(/^data:audio\/wav/)] }] });
+    // Many thoughts are no answer that is too long.
+    expect(call.turns[1]).toMatchObject({ thought: 'A sum. ', text: 'Five cents, that is the ball.' });
+    expect(call.turns[1]!.end).toBeUndefined();
+    playing = false;
+    sound.quiet();
+    call.effort = 'off';
+    call.say('Sure?');
+    await vi.waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[1]).toMatchObject({ effort: 'off', messages: [{ role: 'user' }, { role: 'assistant', text: 'Five cents, that is the ball.' }, { role: 'user', text: 'Sure?' }] });
+    expect(call.messages()[1]).toMatchObject({ thinking: 'A sum.' });
   });
 });
 
@@ -271,4 +429,23 @@ it('reads texts one after another with a voice of Windows', async ({ skip }) => 
   expect(lengths[0]).toBeGreaterThan(0.4);
   expect(lengths[1]).toBeGreaterThan(lengths[0]!);
   reader.close();
+});
+
+it('finds a link in what was typed, and keeps only the words of its page', () => {
+  expect(linkIn('Look at https://example.com/a?b=1. What is it?')).toBe('https://example.com/a?b=1');
+  expect(linkIn('No link here')).toBeNull();
+  expect(['https://youtu.be/x', 'https://www.youtube.com/watch?v=x', 'https://m.youtube.com/@who', 'https://en.wikipedia.org/wiki/Tide', 'https://a.test/b.pdf', 'https://notyoutube.com/watch'].map(kindOf))
+    .toEqual(['a video on YouTube', 'a video on YouTube', 'a channel or list on YouTube', 'an article of Wikipedia', 'a PDF file', 'a page of the website notyoutube.com']);
+  const page = 'A title\n\n[Home](https://x.y/) | [About](https://x.y/a)\n\n## Boats\nSee [the list](https://x.y/l) of boats.';
+  expect(wordsOf(page)).toBe('A title\nBoats\nSee the list of boats.');
+  expect(wordsOf('word '.repeat(2000)).length).toBeLessThan(2410);
+});
+
+it('shows as caption what is spoken now, and the thoughts before it', () => {
+  const long = `${'One two three four five. '.repeat(12)}The end of it all.`;
+  const turn = (heard: number) => ({ state: 'speaking' as const, turns: [{ id: '', who: 'model' as const, text: long, seconds: 1, at: 0, heard }] });
+  for (const heard of [0, 10, 120, 260, long.length]) { const { said, coming } = captionOf(turn(heard)); expect(said.length + coming.length).toBeLessThanOrEqual(190); expect(long.replace(/\s+/g, ' ')).toContain(`${said}${coming}`.trim()); }
+  expect(captionOf(turn(long.length)).said).toMatch(/The end of it all\.$/);
+  expect(captionOf({ state: 'thinking', turns: [{ id: '', who: 'model', text: '', seconds: 0, at: 0, thought: '**Let** me\n* add' }] })).toEqual({ said: '', coming: 'Let me add', thought: true });
+  expect(captionOf({ state: 'listening', turns: [] }).coming).toBe('');
 });

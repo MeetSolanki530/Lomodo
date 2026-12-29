@@ -2,7 +2,7 @@ import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { createWriteStream, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { constants, cpus, freemem, setPriority, totalmem } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { ApiRequest, Decisions, Embeddings, Settings, Status } from '../../src/lib/backend/types.ts';
@@ -158,10 +158,12 @@ export class Engine {
     });
     if (!started) return;
     await this.#ready(model, turn, started).catch(async (error) => {
-      if (!started.again || turn !== this.#turn) throw error;
+      if (!(error as { again?: boolean }).again || turn !== this.#turn) throw error;
       // The graphics card refused, for example because another program filled it. The processor always works.
       const second = await this.#inLine(async () => (turn === this.#turn ? this.#launch(model, turn, true) : null));
-      if (second) await this.#ready(model, turn, second);
+      if (!second) return;
+      await this.#ready(model, turn, second);
+      if (turn === this.#turn && !model.whisper) this.#set({ onlyCpu: true });
     });
   }
 
@@ -183,7 +185,7 @@ export class Engine {
 
   /** Whisper goes to the graphics card as a whole, or not at all. */
   #whisperArgs(model: LocalModel, inner: { url: string; key: string }, onCpu: boolean) {
-    return ['-m', model.file, '--host', '127.0.0.1', '--port', new URL(inner.url).port, '--request-path', `/${inner.key}`,
+    return ['-m', openable(model.file, this.#whisper.folder), '--host', '127.0.0.1', '--port', new URL(inner.url).port, '--request-path', `/${inner.key}`,
       '-l', 'auto', '-nlp', '-t', String(Math.max(1, Math.min(8, Math.floor(cpus().length / 2)))), ...(onCpu ? ['-ng'] : [])];
   }
 
@@ -191,7 +193,7 @@ export class Engine {
     const settings = this.settings();
     this.#launched = settings;
     this.gateway.resting = null;
-    this.#set({ state: 'loading', modelId: model.id, resting: null, address: this.address(), error: undefined, stale: false });
+    this.#set({ state: 'loading', modelId: model.id, resting: null, address: this.address(), error: undefined, stale: false, onlyCpu: false });
     try {
       this.#checkRoom(model);
       await this.gateway.listen(settings.port, settings.network);
@@ -227,19 +229,21 @@ export class Engine {
       args.push('-c', longest, '-b', longest, '-ub', longest, '--parallel', '1');
     } else args.push('-c', String(settings.context), '--parallel', '1');
     // The engine asks for this with Qwen. Without it, text in small images is misread.
+    // After a crash of the graphics driver the engine must not touch it at all.
+    if (onCpu) args.push('--device', 'none');
     if (model.visionFile && /^qwen/i.test(model.kind)) args.push('--image-min-tokens', '1024');
     // Some models can think without end about a simple question.
     // Models that speak and cannot think need it off, or live voice starts its turns wrongly (docs of llama.cpp and Liquid AI).
     if (!model.chats && !model.transcribes) { /* It writes no answers. */ }
     else if (model.audioOut && !model.thinking) args.push('--reasoning', 'off');
     else if (settings.thinkTokens) args.push('--reasoning-budget', String(settings.thinkTokens));
-    return this.#run({ command: this.#command }, args, inner, false);
+    return this.#run({ command: this.#command }, args, inner, onCpu || !this.status.memoryTotal ? false : 'crash', onCpu);
   }
 
   /** With 'again', a failure at the start is not the end, because there is another way. */
-  #run({ command, folder }: { command: string[]; folder?: string }, args: string[], inner: { url: string; key: string }, again: boolean) {
+  #run({ command, folder }: { command: string[]; folder?: string }, args: string[], inner: { url: string; key: string }, again: boolean | 'crash', onCpu = false) {
     // The key travels in the environment, because other programs can read a command line.
-    const child = spawn(command[0]!, [...command.slice(1), ...args], { env: { ...this.#env(), LLAMA_API_KEY: inner.key }, cwd: folder, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(command[0]!, [...command.slice(1), ...args], { env: { ...this.#env(), LLAMA_API_KEY: inner.key, ...(onCpu ? { CUDA_VISIBLE_DEVICES: '-1' } : {}) }, cwd: folder, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     this.#child = child;
     if (child.pid) {
       writeFileSync(this.#pidFile, String(child.pid));
@@ -252,11 +256,11 @@ export class Engine {
     child.stdout!.on('data', keep);
     child.stderr!.on('data', keep);
     const ended = new Promise<never>((_, reject) => {
-      const fail = (reason: string) => {
+      const fail = (reason: string, code: number | null = null) => {
         if (this.#child === child) {
           this.#child = null;
           rmSync(this.#pidFile, { force: true });
-          if (again && this.status.state === 'loading') return reject(new Error(reason));
+          if (this.status.state === 'loading' && (again === true || (again === 'crash' && crashed(code, log)))) return reject(Object.assign(new Error(reason), { again: true }));
           this.#launched = null;
           this.gateway.release(why(reason));
           this.#set({ state: 'failed', modelId: null, voices: [], levels: [], error: reason });
@@ -264,10 +268,10 @@ export class Engine {
         reject(new Error(reason));
       };
       child.once('error', (error) => fail(`The engine could not start: ${error.message}`));
-      child.once('exit', () => { file.end(); fail(explain(log)); });
+      child.once('exit', (code) => { file.end(); fail(explain(log), code); });
     });
     ended.catch(() => {});
-    return { inner, ended, again };
+    return { inner, ended };
   }
 
   async #ready(model: LocalModel, turn: number, { inner, ended }: { inner: { url: string; key: string }; ended: Promise<never> }) {
@@ -411,8 +415,11 @@ export class Engine {
     let send: string | FormData | undefined = body;
     if (path === '/v1/audio/transcriptions' || (path === '/v1/files' && method === 'POST')) {
       send = new FormData();
-      for (const [name, value] of Object.entries(parsed())) send.append(name, String(value));
-      send.append('file', new Blob([SAMPLE], { type: 'audio/wav' }), 'speech.wav');
+      const { file, ...fields } = parsed();
+      for (const [name, value] of Object.entries(fields)) send.append(name, String(value));
+      // The reader's own recording, or a short sample.
+      const own = typeof file === 'string' ? /^data:([\w./+-]+)[^,]*,(.*)$/s.exec(file) : null;
+      send.append('file', new Blob([own ? Buffer.from(own[2]!, 'base64') : SAMPLE], { type: own?.[1] ?? 'audio/wav' }), 'speech.wav');
     } else if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
       // As for live voice, the reader sees a short word in place of the recording.
@@ -478,6 +485,15 @@ function cpuTimes() {
   const sum = (pick: (t: (typeof all)[number]) => number) => all.reduce((n, t) => n + pick(t), 0);
   return { idle: sum((t) => t.idle), total: sum((t) => t.user + t.nice + t.sys + t.idle + t.irq) };
 }
+
+/**
+ * whisper.cpp cannot open a path with letters that the old Windows character set of this PC lacks, such as a user name in Chinese.
+ * Seen from the folder it runs in, the path usually has none of them.
+ */
+export const openable = (file: string, folder = '') => (folder && /[^\x20-\x7e]/.test(file) ? relative(folder, file) : file);
+
+/** Codes of Windows for a program that crashed, or the last words of the graphics driver. */
+export const crashed = (code: number | null, log: string[]) => (code ?? 0) >= 0xc0000000 || (code ?? 0) < 0 || (Boolean(code) && /ggml[-_]cuda|CUDA error|nvml/i.test(log.slice(-8).join('\n')));
 
 export function explain(log: string[]): string {
   const all = log.join('\n');

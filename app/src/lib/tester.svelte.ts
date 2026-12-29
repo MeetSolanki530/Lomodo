@@ -1,11 +1,33 @@
 import { Answer } from './answer.ts';
 import type { App } from './app.svelte.ts';
 import { toWav } from './audio.ts';
-import type { Endpoint, EndpointId } from './endpoints.ts';
+import type { ApiRequest, Backend, Model } from './backend/types.ts';
+import { type Endpoint, type EndpointId, can } from './endpoints.ts';
 import { requestFor, trialsFor, turn, type Switch, type Trial } from './trials.ts';
 
-type Shown = Pick<Answer, 'thinking' | 'text' | 'tools' | 'raw' | 'first' | 'events' | 'error'> & { status: number; ms: number; sound: string };
+export type Shown = Pick<Answer, 'thinking' | 'text' | 'tools' | 'raw' | 'first' | 'events' | 'error'> & { status: number; ms: number; sound: string };
 const pretty = (body: object) => JSON.stringify(body, null, 2);
+
+/** Sends one request and tells how far its answer is, until it is complete. */
+export async function exchange(backend: Backend, request: ApiRequest, signal: AbortSignal, show: (shown: Shown) => void): Promise<Answer> {
+  const began = performance.now();
+  const passed = () => performance.now() - began;
+  const got = await backend.tryApi(request, signal);
+  const reader = new Answer(got.type.startsWith('text/event-stream'), passed);
+  const tell = (sound = '') => {
+    const { thinking, text, tools, raw, first, events, error } = reader;
+    show({ thinking, text, tools: [...tools], raw, first, events, error, status: got.status, ms: passed(), sound });
+  };
+  if (got.type.startsWith('audio/')) { tell(URL.createObjectURL(await new Response(got.body).blob())); return reader; }
+  const decoder = new TextDecoder();
+  try {
+    for await (const chunk of got.body as unknown as AsyncIterable<Uint8Array>) { reader.add(decoder.decode(chunk, { stream: true })); tell(); }
+  } catch (error) { if (!signal.aborted) throw error; }
+  reader.end();
+  const sound = reader.sound;
+  tell(sound ? URL.createObjectURL(toWav(sound, reader.rate)) : '');
+  return reader;
+}
 
 /** The live test of the API page: the requests as the reader changed them, and the answer to the last one. */
 export class Tester {
@@ -15,6 +37,7 @@ export class Tester {
   #trials = $state<Partial<Record<EndpointId, Trial>>>({});
   #lastResponse = $state('');
   #lastFile = $state('');
+  #lastRun = $state('');
   answer = $state.raw<Shown | null>(null);
   failure = $state('');
   running = $state<AbortController | null>(null);
@@ -24,19 +47,27 @@ export class Tester {
   /** The short name of the model, for the examples. */
   get name() { return this.app.model?.short ?? this.app.models[0]?.short ?? 'model-name'; }
 
-  trialOf(call: Endpoint) { return this.#trials[call.id] ?? trialsFor(call.id, this.app.model)[0]; }
+  /** The model for a call: the loaded one if it can do this, or another on this PC, which the request then loads. */
+  modelFor(call: Endpoint): Model | null {
+    const { model, usable, models, settings } = this.app;
+    if (usable && can(call.need, model)) return model;
+    return (settings?.autoLoad && call.need && models.find((m) => can(call.need, m))) || null;
+  }
+  #nameFor(call: Endpoint) { return this.modelFor(call)?.short ?? this.name; }
+
+  trialOf(call: Endpoint) { return this.#trials[call.id] ?? trialsFor(call.id, this.modelFor(call) ?? this.app.model)[0]; }
   bodyOf(call: Endpoint) { return this.bodies[call.id] ?? (call.body ? pretty(this.#plain(call)!) : ''); }
-  idOf(call: Endpoint) { return this.ids[call.id] ?? (call.id === 'model' ? this.name : call.id === 'file' || call.id === 'removeFile' ? this.#lastFile : this.#lastResponse); }
+  idOf(call: Endpoint) { return this.ids[call.id] ?? (call.id === 'model' ? this.name : call.id === 'runAgent' ? this.app.studio.agents[0]?.name ?? '' : call.path.startsWith('/runs/') ? this.#lastRun || (this.app.studio.runs[0]?.id ?? '') : call.id === 'file' || call.id === 'removeFile' ? this.#lastFile : this.#lastResponse); }
   #plain(call: Endpoint) {
     const trial = this.trialOf(call);
-    return trial ? requestFor(call.id, trial, this.name) : call.body?.(this.name);
+    return trial ? requestFor(call.id, trial, this.#nameFor(call)) : call.body?.(this.#nameFor(call));
   }
   parsed(call: Endpoint): Record<string, unknown> {
     try { return JSON.parse(this.bodyOf(call)); } catch { return this.#plain(call) as Record<string, unknown>; }
   }
   choose(call: Endpoint, trial: Trial) {
     this.#trials[call.id] = trial;
-    this.bodies[call.id] = pretty(requestFor(call.id, trial, this.name, this.parsed(call)));
+    this.bodies[call.id] = pretty(requestFor(call.id, trial, this.#nameFor(call), this.parsed(call)));
   }
   flip(call: Endpoint, what: Switch, on: boolean) { this.bodies[call.id] = pretty(turn(call.id, what, this.parsed(call), on)); }
 
@@ -45,24 +76,10 @@ export class Tester {
     const control = new AbortController();
     this.running = control;
     this.clear();
-    const began = performance.now();
-    const passed = () => performance.now() - began;
     try {
-      const got = await this.app.backend.tryApi({ method: call.method, path: `/v1${call.path.replace(':id', encodeURIComponent(this.idOf(call).trim()))}`, body: call.body && this.bodyOf(call) }, control.signal);
-      const reader = new Answer(got.type.startsWith('text/event-stream'), passed);
-      const show = (sound = '') => {
-        const { thinking, text, tools, raw, first, events, error } = reader;
-        if (this.running === control) this.answer = { thinking, text, tools: [...tools], raw, first, events, error, status: got.status, ms: passed(), sound };
-      };
-      if (got.type.startsWith('audio/')) return show(URL.createObjectURL(await new Response(got.body).blob()));
-      const decoder = new TextDecoder();
-      try {
-        for await (const chunk of got.body as unknown as AsyncIterable<Uint8Array>) { reader.add(decoder.decode(chunk, { stream: true })); show(); }
-      } catch (error) { if (!control.signal.aborted) throw error; }
-      reader.end();
-      const sound = reader.sound;
-      show(sound ? URL.createObjectURL(toWav(sound, reader.rate)) : '');
+      const reader = await exchange(this.app.backend, { method: call.method, path: `/v1${call.path.replace(':id', encodeURIComponent(this.idOf(call).trim()))}`, body: call.body && this.bodyOf(call) }, control.signal, (shown) => { if (this.running === control) this.answer = shown; });
       if (call.id === 'responses') this.#lastResponse = /"id":\s*"(resp_[\w-]+)"/.exec(reader.raw)?.[1] ?? this.#lastResponse;
+      if (call.id === 'runAgent') this.#lastRun = /"id":\s*"(run_\w+)"/.exec(reader.raw)?.[1] ?? this.#lastRun;
       if (call.id === 'upload') this.#lastFile = /"id":\s*"(file-\w+)"/.exec(reader.raw)?.[1] ?? this.#lastFile;
     } catch (error) {
       if (!control.signal.aborted) this.failure = error instanceof Error ? error.message : String(error);

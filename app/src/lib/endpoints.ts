@@ -1,6 +1,6 @@
 import type { Model } from './backend/types.ts';
 
-export type EndpointId = 'chat' | 'responses' | 'response' | 'removeResponse' | 'messages' | 'countTokens' | 'embeddings' | 'decide' | 'upload' | 'files' | 'file' | 'removeFile' | 'speech' | 'transcription' | 'realtime' | 'models' | 'model';
+export type EndpointId = 'agents' | 'makeAgent' | 'runAgent' | 'runs' | 'run' | 'approve' | 'chat' | 'responses' | 'response' | 'removeResponse' | 'messages' | 'countTokens' | 'embeddings' | 'decide' | 'upload' | 'files' | 'file' | 'removeFile' | 'speech' | 'transcription' | 'realtime' | 'models' | 'model';
 /** What the loaded model must be able to do. */
 export type Need = 'chats' | 'embeds' | 'decides' | 'speaks' | 'hears';
 export interface Endpoint {
@@ -22,7 +22,7 @@ export const angry = { type: 'noul', instructions: 'Is this customer losing pati
 const messages = [{ role: 'user', content: question }];
 
 /** The whole public API, in the order of the page. */
-export const groups: { id: 'text' | 'anthropic' | 'numbers' | 'decisions' | 'sound' | 'files' | 'list'; endpoints: Endpoint[] }[] = [
+export const groups: { id: 'agents' | 'text' | 'anthropic' | 'numbers' | 'decisions' | 'sound' | 'files' | 'list'; endpoints: Endpoint[] }[] = [
   { id: 'text', endpoints: [
     { id: 'chat', method: 'POST', path: '/chat/completions', need: 'chats', body: (model) => ({ model, messages }),
       fields: { 'messages*': 'list', model: 'string', stream: 'boolean', max_tokens: 'number', temperature: 'number', tools: 'list', tool_choice: 'string or object', parallel_tool_calls: 'boolean', response_format: 'object', chat_template_kwargs: 'object' } },
@@ -36,6 +36,16 @@ export const groups: { id: 'text' | 'anthropic' | 'numbers' | 'decisions' | 'sou
       fields: { 'messages*': 'list', model: 'string', max_tokens: 'number', system: 'string', thinking: 'object', stream: 'boolean', temperature: 'number', tools: 'list', tool_choice: 'object', output_config: 'object' } },
     { id: 'countTokens', method: 'POST', path: '/messages/count_tokens', need: 'chats', body: (model) => ({ model, messages }),
       fields: { 'messages*': 'list', model: 'string', system: 'string', tools: 'list' } },
+  ] },
+  { id: 'agents', endpoints: [
+    { id: 'agents', method: 'GET', path: '/agents', fields: {} },
+    { id: 'makeAgent', method: 'POST', path: '/agents', body: () => ({ name: 'tide-table', description: 'Knows when to sail.', instructions: 'Answer in one sentence. Use calculate for sums.', tools: [{ name: 'calculate' }, { name: 'current_time' }] }),
+      fields: { 'name*': 'string', instructions: 'string', description: 'string', model: 'string', kind: 'string', tools: 'list', agents: 'list', folder: 'string', output_schema: 'object', save_as: 'string', must_use: 'boolean', max_turns: 'number', rounds: 'number', temperature: 'number', thinking: 'string' } },
+    { id: 'runAgent', method: 'POST', path: '/agents/:id/runs', body: () => ({ input: 'High water is at 04:10. A tide lasts 12 hours and 25 minutes. When is the next high water?' }),
+      fields: { 'id*': 'string', 'input*': 'string or list', stream: 'boolean', thread_id: 'string', values: 'object', background: 'boolean' } },
+    { id: 'runs', method: 'GET', path: '/runs', fields: {} },
+    { id: 'run', method: 'GET', path: '/runs/:id', fields: { 'id*': 'string' } },
+    { id: 'approve', method: 'POST', path: '/runs/:id/approve', body: () => ({ approve: true }), fields: { 'id*': 'string', 'approve*': 'boolean', step_id: 'string', input: 'object', reason: 'string', always: 'boolean' } },
   ] },
   { id: 'numbers', endpoints: [
     { id: 'embeddings', method: 'POST', path: '/embeddings', need: 'embeds', body: (model) => ({ model, input: ['The boiler knocks at night', 'Cold radiator in the hall'] }),

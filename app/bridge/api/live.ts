@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { connect } from 'node:net';
 import { type Duplex, Transform } from 'node:stream';
@@ -49,6 +50,14 @@ export function stopAtGoodbye(): Transform {
 }
 
 export const refuse = (socket: Duplex, status: string) => void socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
+
+/** The engine has one line and leaves a second client waiting without a word. A page cannot read a refusal, so it is told in an event. */
+export function sayBusy(request: IncomingMessage, socket: Duplex) {
+  const accept = createHash('sha1').update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+  const event = Buffer.from('{"type":"error","error":{"code":"line_busy","message":"Another call is going on."}}');
+  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+  socket.end(Buffer.concat([Buffer.from([0x81, event.length]), event, Buffer.from([GOODBYE, 0])]));
+}
 
 /** Joins a client to the live voice of the engine. */
 export function join(request: IncomingMessage, socket: Duplex, head: Buffer, { url, key }: { url: string; key: string }, path: string) {

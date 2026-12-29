@@ -14,7 +14,7 @@ let app: App;
 beforeEach(async () => {
   saved = new Map();
   let emit: (event: AppEvent) => void = () => {};
-  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 0, efforts: {}, hearing: 'normal' as const, voice: '', readAloud: false, theme: 'system', sidebar: true, autoLoad: true, tray: false };
+  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 0, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, voice: '', readAloud: false, theme: 'system', sidebar: true, autoLoad: true, tray: false };
   backend = {
     onEvent(listener) { emit = listener; return () => {}; },
     chats: async () => [...saved.values()].map(({ messages: _, ...rest }) => rest),

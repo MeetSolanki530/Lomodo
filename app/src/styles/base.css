@@ -51,6 +51,8 @@
 }
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
+/* Windows pulls a page along at its end, like rubber. The window of a program stands still. */
+html, body { overscroll-behavior: none; }
 body { background: var(--surface); color: var(--text); font: 15px/1.45 var(--font); }
 ::selection { background: var(--action); color: var(--on-action); }
 h1, h2, h3, p { margin: 0; }
@@ -99,8 +101,15 @@ input[type='range']::-moz-range-track { height: 24px; background: none; }
 input[type='range']::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: 6px; border: 0; border-radius: 50%; background: var(--action); }
 input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--action); }
 @media (forced-colors: active) { input[type='checkbox'], input[type='radio'], input[type='range'] { appearance: auto; } }
+/* A choice that is on or off at once. */
+input[role='switch'] { width: 36px; height: 20px; border-radius: 10px; place-content: center start; }
+input[role='switch']::before { content: ''; width: 12px; height: 12px; margin-left: 2px; border-radius: 50%; background: var(--muted); }
+input[role='switch']:checked { place-content: center end; }
+input[role='switch']:checked::before { width: 12px; height: 12px; margin: 0 2px 0 0; border: 0; transform: none; background: var(--on-action); }
 label:has(input[type='checkbox']), label:has(input[type='radio']) { display: flex; align-items: center; gap: 8px; }
 :focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+/* On the edge of a field, because around it a narrow panel would cut it off. */
+:is(input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea):focus-visible { outline-offset: -2px; }
 ::placeholder { color: var(--muted); opacity: 1; }
 progress { height: 8px; appearance: none; border: 0; background: var(--hover); }
 progress::-moz-progress-bar { background: var(--gpu); }
@@ -136,6 +145,12 @@ code, pre { font-family: var(--mono); font-size: 13px; }
 .round:active:not(:disabled) span { transform: scale(0.94); }
 .round.call span, .round.call:hover:not(:disabled) span { background: var(--action); color: var(--on-action); }
 .round.call:disabled span { background: var(--hover); color: var(--muted); }
+/* The round buttons of a call. */
+.circle { position: relative; flex: none; display: inline-grid; place-items: center; width: 52px; height: 52px; padding: 0; border: 0; border-radius: 26px; background: var(--hover); }
+.circle:hover:not(:disabled) { background: var(--selected); }
+.circle.on, .circle.on:hover:not(:disabled) { background: var(--text); color: var(--surface); }
+.circle.end { width: 76px; }
+.circle.end, .circle.end:hover:not(:disabled) { background: var(--danger); color: var(--surface); }
 /* Colours of code. */
 :is(.hljs-comment, .hljs-quote, .hljs-meta) { color: var(--code-note); }
 :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-tag, .hljs-name) { color: var(--code-word); }
@@ -146,6 +161,28 @@ code, pre { font-family: var(--mono); font-size: 13px; }
 .method.GET { color: var(--code-value); }
 .method.POST { color: var(--code-text); }
 .method.DELETE { color: var(--danger); }
+/* A list with one line for each thing. What is chosen opens in a panel beside it. */
+.entries { width: 100%; border-collapse: collapse; }
+.entries th { position: sticky; top: 0; z-index: 1; height: 36px; padding: 0 10px; background: var(--surface); box-shadow: inset 0 -1px var(--line); text-align: left; font-size: 13px; font-weight: 400; color: var(--muted); }
+.entries td { height: 40px; padding: 0 10px; border-bottom: 1px solid var(--line); }
+.entries :is(th, td):first-child { padding-left: 20px; }
+.entries tbody tr:hover { background: var(--ground); }
+.entries tr.selected, .entries tr.selected:hover { background: var(--selected); }
+.entries td:first-child button, .entries td:first-child button:hover:not(:disabled) { padding: 0; border: 0; background: none; font-weight: 600; }
+.entries .about { width: 60%; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entries td.about:not(.error), .entries td.side { color: var(--muted); }
+.entries .side { white-space: nowrap; }
+.sheet { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 18px; font-size: 14px; }
+.sheet > * { flex: none; }
+.sheet form { display: flex; flex-direction: column; gap: 18px; }
+.sheet h2 { font-size: 16px; overflow-wrap: anywhere; }
+.sheet .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sheet p.error { white-space: pre-line; }
+.sheet label:not(:has(input[type='checkbox'])), .sheet legend { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.sheet label > :is(input:not([type='checkbox']), select, textarea) { width: 100%; font-size: 14px; color: var(--text); }
+.sheet textarea { min-height: 56px; max-height: 50vh; field-sizing: content; padding: 8px 10px; resize: vertical; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 4px; line-height: 1.45; }
+.sheet .mono { font-family: var(--mono); font-size: 13px !important; }
+.sheet .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 /* One switch with its positions side by side. */
 .segments { display: flex; flex: none; padding: 2px; background: var(--ground); border: 1px solid var(--line); border-radius: 4px; }
 .segments button { min-height: 26px; padding: 0 10px; border: 0; border-radius: 3px; color: var(--muted); }

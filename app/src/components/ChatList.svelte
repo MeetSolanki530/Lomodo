@@ -9,7 +9,7 @@
   const ages: Age[] = ['today', 'yesterday', 'older'];
   let wanted = $state('');
   let searching = $state(false);
-  const found = $derived(app.chats.filter((c) => c.title.toLowerCase().includes(wanted.trim().toLowerCase())));
+  const found = $derived(app.chats.filter((c) => !c.call && c.title.toLowerCase().includes(wanted.trim().toLowerCase())));
   const groups = $derived(
     ages.map((name) => ({ name, chats: found.filter((c) => age(c.updated) === name) })).filter((g) => g.chats.length),
   );
@@ -40,7 +40,7 @@
     <button class="plain icon" aria-label={text.create} title={text.create} onclick={() => { app.openChat(null); onopen(); }}><Icon name="plus" /></button>
   </header>
   {#if searching}
-    <input class="find" type="search" aria-label={text.search} bind:value={wanted} {@attach select} onkeydown={(e) => { if (e.key === 'Escape') search(); }} />
+    <input class="find" type="search" aria-label={text.search} placeholder={text.nameHint} bind:value={wanted} {@attach select} onkeydown={(e) => { if (e.key === 'Escape') search(); }} />
     {#if !found.length}<p class="muted none">{text.nothing}</p>{/if}
   {/if}
   {#each groups as group (group.name)}
@@ -71,7 +71,7 @@
   section { flex: 1; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
   header { display: flex; align-items: center; padding-left: 11px; color: var(--muted); }
   h2 { flex: 1; font-size: 15px; color: var(--text); }
-  .find { width: 100%; margin-top: 8px; }
+  .find { width: calc(100% - 8px); margin: 6px 4px 2px; font-size: 14px; }
   .none { padding: 12px 10px; }
   h3 { font-size: 13px; font-weight: 400; color: var(--muted); padding: 8px 11px 4px; }
   ul { list-style: none; margin: 0; padding: 0; }

@@ -5,7 +5,7 @@
   import Formatted from './Formatted.svelte';
   import SoundPlayer from './SoundPlayer.svelte';
 
-  let { tester }: { tester: Tester } = $props();
+  let { tester }: { tester: Pick<Tester, 'answer' | 'failure' | 'running'> } = $props();
   const text = strings.api;
   const answer = $derived(tester.answer);
   /** An answer in JSON is shown letter by letter as it came. */

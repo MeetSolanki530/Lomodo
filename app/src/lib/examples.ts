@@ -5,6 +5,9 @@ export const languages: Language[] = ['Python', 'JavaScript', 'curl'];
 export type Body = Record<string, unknown>;
 /** Live voice is a WebSocket, which needs a whole program. */
 type Shown = Exclude<EndpointId, 'realtime'>;
+/** No package knows these calls, so the code sends plain requests. */
+const plain: Shown[] = ['agents', 'makeAgent', 'runAgent', 'runs', 'run', 'approve'];
+const endpoint = (id: Shown) => groups.flatMap((g) => g.endpoints).find((e) => e.id === id)!;
 const isAnthropic = (id: EndpointId) => id === 'messages' || id === 'countTokens';
 
 /** Python refuses fields that a package does not know. They travel in extra_body. Read from openai 3.76, anthropic 2.25 and typesafe-sdk 0.7. */
@@ -21,15 +24,20 @@ const named: Partial<Record<Shown, string>> = {
 
 /** The recording of the test is too long to show, so the code reads one from a file. */
 const SAMPLE = 'SAMPLE';
-const hasSample = (body: Body) => JSON.stringify(body).includes(SAMPLE);
+const PICTURE = 'PICTURE';
+const files = { [SAMPLE]: { name: 'sound', file: 'speech.wav' }, [PICTURE]: { name: 'picture', file: 'picture.jpg' } } as const;
+/** The files that the code has to open. */
+const opens = (body: Body) => (Object.keys(files) as (keyof typeof files)[]).filter((word) => new RegExp(`[",]${word}"`).test(JSON.stringify(body)));
 /** Values as they are written in each language, in the order of the request. Short ones stay on one line. */
 function write(value: unknown, language: 'Python' | 'JavaScript', indent = 0): string {
   const python = language === 'Python';
   if (value === null) return python ? 'None' : 'null';
   if (typeof value === 'boolean') return python ? (value ? 'True' : 'False') : String(value);
-  if (typeof value === 'string' && value.endsWith(SAMPLE)) {
-    const before = value.slice(0, -SAMPLE.length);
-    return before ? (python ? `f"${before}{sound}"` : `\`${before}\${sound}\``) : 'sound';
+  const word = typeof value === 'string' && (value === SAMPLE || value === PICTURE || /^data:[^,]*,(SAMPLE|PICTURE)$/.test(value)) ? (value.endsWith(SAMPLE) ? SAMPLE : PICTURE) : null;
+  if (word) {
+    const before = (value as string).slice(0, -word.length);
+    const { name } = files[word];
+    return before ? (python ? `f"${before}{${name}}"` : `\`${before}\${${name}}\``) : name;
   }
   if (typeof value !== 'object') return JSON.stringify(value);
   const list = Array.isArray(value);
@@ -65,6 +73,7 @@ function call(id: Shown, name: string, body: Body): Code {
   const tools = Array.isArray(body.tools) && body.tools.length > 0;
   const both = ({ python, javascript }: Code, variable: string, py: string, js: string): Code => ({ python: `${variable} = ${python}\n${py}`, javascript: `const ${variable} = ${javascript};\n${js}` });
   switch (id) {
+    case 'agents': case 'makeAgent': case 'runAgent': case 'runs': case 'run': case 'approve': return { python: '', javascript: '' };
     case 'chat': return both(make('client.chat.completions.create', 'client.chat.completions.create'), 'reply',
       stream ? `for part in reply:\n    for choice in part.choices:\n        print(${tools ? 'choice.delta.tool_calls or ' : ''}choice.delta.content or "", end="", flush=True)` : tools ? 'message = reply.choices[0].message\nprint(message.tool_calls or message.content)' : 'print(reply.choices[0].message.content)',
       stream ? `for await (const part of reply) {\n  for (const { delta } of part.choices) process.stdout.write(${tools ? 'delta.tool_calls ? JSON.stringify(delta.tool_calls) : ' : ''}delta.content ?? "");\n}` : tools ? 'const { message } = reply.choices[0];\nconsole.log(message.tool_calls ?? message.content);' : 'console.log(reply.choices[0].message.content);');
@@ -99,9 +108,27 @@ function call(id: Shown, name: string, body: Body): Code {
   }
 }
 
+function request(language: 'Python' | 'JavaScript', id: Shown, address: string, key: string, name: string, body: Body): string {
+  const { method, path, body: sends } = endpoint(id);
+  const url = `${address}/v1${path.replace(':id', name)}`;
+  const stream = body.stream === true;
+  const read = { agents: ['["data"]', '.data'], runs: ['["data"]', '.data'], runAgent: ['["output"]', '.output'] }[id as string] ?? ['', ''];
+  if (language === 'Python') return `import requests
+
+reply = requests.${method.toLowerCase()}(
+    "${url}",
+    headers={"Authorization": "Bearer ${key}"},
+${sends ? `    json=${write(body, 'Python', 4)},\n` : ''}${stream ? '    stream=True,\n' : ''})
+${stream ? 'for line in reply.iter_lines(decode_unicode=True):\n    if line.startswith("data: "):\n        print(line[6:])' : `reply.raise_for_status()\nprint(reply.json()${read[0]})`}`;
+  return `const reply = await fetch("${url}", {
+${method === 'GET' ? '' : `  method: "${method}",\n`}  headers: { Authorization: "Bearer ${key}"${sends ? ', "Content-Type": "application/json"' : ''} },
+${sends ? `  body: JSON.stringify(${write(body, 'JavaScript', 2)}),\n` : ''}});
+${stream ? 'for await (const chunk of reply.body.pipeThrough(new TextDecoderStream())) process.stdout.write(chunk);' : `if (!reply.ok) throw new Error(await reply.text());\nconsole.log((await reply.json())${read[1]});`}`;
+}
+
 /** PowerShell form: curl.exe, because "curl" is another command in Windows PowerShell. */
 function curl(id: Shown, address: string, key: string, name: string, body: Body): string {
-  const { method, path, body: sends } = groups.flatMap((g) => g.endpoints).find((e) => e.id === id)!;
+  const { method, path, body: sends } = endpoint(id);
   const url = `${address}/v1${path.replace(':id', name)}`;
   const sign = isAnthropic(id) ? `x-api-key: ${key}` : `Authorization: Bearer ${key}`;
   if (!sends) return `curl.exe ${method === 'GET' ? '' : `-X ${method} `}${url} \`\n  -H "${sign}"`;
@@ -111,10 +138,10 @@ function curl(id: Shown, address: string, key: string, name: string, body: Body)
   }
   // Windows PowerShell sends other letters as question marks, so they are written as numbers.
   const text = JSON.stringify(body, null, 2).replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
-  const sound = hasSample(body);
-  return `${sound ? '$sound = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\\speech.wav"))\n' : ''}$body = @'
+  const all = opens(body);
+  return `${all.map((w) => `$${files[w].name} = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\\${files[w].file}"))\n`).join('')}$body = @'
 ${text}
-'@${sound ? `.Replace("${SAMPLE}", $sound)` : ''}
+'@${all.map((w) => `.Replace("${w}", $${files[w].name})`).join('')}
 $body | curl.exe ${body.stream === true ? '-N ' : ''}${url} \`
   -H "${sign}" \`
   -H "Content-Type: application/json" \`
@@ -127,25 +154,26 @@ $body | curl.exe ${body.stream === true ? '-N ' : ''}${url} \`
  */
 export function example(language: Language, id: Shown, address: string, key: string, name: string, body: Body = {}): string {
   if (language === 'curl') return curl(id, address, key, name, body);
+  if (plain.includes(id)) return request(language, id, address, key, name, body);
   const { maker, python, javascript } = id === 'decide' ? { maker: 'TypeSafeClient', python: 'typesafe_sdk', javascript: '@typesafe-ai/sdk' }
     : isAnthropic(id) ? { maker: 'Anthropic', python: 'anthropic', javascript: '@anthropic-ai/sdk' } : { maker: 'OpenAI', python: 'openai', javascript: 'openai' };
   // The packages of Anthropic and TypeSafe add /v1 themselves.
   const base = maker === 'OpenAI' ? `${address}/v1` : address;
-  const sound = hasSample(body);
+  const all = opens(body);
   const code = call(id, name, body);
-  if (language === 'Python') return `${sound ? 'import base64\n' : ''}from ${python} import ${maker}
+  if (language === 'Python') return `${all.length ? 'import base64\n' : ''}from ${python} import ${maker}
 
 client = ${maker}(
     base_url="${base}",
     api_key="${key}",
 )
-${sound ? 'with open("speech.wav", "rb") as file:\n    sound = base64.b64encode(file.read()).decode()\n' : ''}${code.python}`;
-  const uses = [...(sound ? ['import { readFile } from "node:fs/promises";\n'] : []), ...(id === 'speech' ? ['import { writeFile } from "node:fs/promises";\n'] : []), ...(id === 'transcription' || id === 'upload' ? ['import { createReadStream } from "node:fs";\n'] : [])];
+${all.map((w) => `with open("${files[w].file}", "rb") as file:\n    ${files[w].name} = base64.b64encode(file.read()).decode()\n`).join('')}${code.python}`;
+  const uses = [...(all.length ? ['import { readFile } from "node:fs/promises";\n'] : []), ...(id === 'speech' ? ['import { writeFile } from "node:fs/promises";\n'] : []), ...(id === 'transcription' || id === 'upload' ? ['import { createReadStream } from "node:fs";\n'] : [])];
   return `${uses.join('')}import ${id === 'decide' ? `{ ${maker} }` : maker} from "${javascript}";
 
 const client = new ${maker}({
   baseURL: "${base}",
   apiKey: "${key}",
 });
-${sound ? 'const sound = await readFile("speech.wav", "base64");\n' : ''}${code.javascript}`;
+${all.map((w) => `const ${files[w].name} = await readFile("${files[w].file}", "base64");\n`).join('')}${code.javascript}`;
 }

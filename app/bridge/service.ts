@@ -5,9 +5,13 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { type Duplex, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import type { AgentCalls } from '../src/lib/backend/agents.ts';
 import type { AppEvent, Calls, Settings, Status } from '../src/lib/backend/types.ts';
 import { fitOf } from '../src/lib/format.ts';
 import { identity } from '../src/lib/identity.ts';
+import { AgentApi } from './agents/api.ts';
+import { AgentDesk } from './agents/desk.ts';
+import { Awake } from './awake.ts';
 import { Engine } from './engine/engine.ts';
 import { refuse } from './api/live.ts';
 import { Files } from './api/files.ts';
@@ -61,10 +65,12 @@ export interface Service {
 export interface Listeners {
   onStatus?(status: Status): void;
   onSettings?(settings: Settings): void;
+  /** A call begins or ends, or its small window was used to come back. */
+  onCall?(what: 'on' | 'off' | 'show'): void;
 }
 
 /** Everything behind the page: models, engine, API, chats and settings. */
-export function createService({ onStatus, onSettings }: Listeners = {}): Service {
+export function createService({ onStatus, onSettings, onCall }: Listeners = {}): Service {
   const home = folders();
   const store = new Store(join(home.data, 'app.db'), { folder: home.models });
   const listeners = new Set<ServerResponse>();
@@ -87,8 +93,28 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
   gateway.wake = async () => { if (gateway.resting) await load(gateway.resting, 'bring'); };
   const setup: Setup = new Setup(home.engine, (progress) => engine.report(progress));
   const library: Library = new Library(() => store.settings().folder, send, undefined, undefined, store);
+  // Agents ask the model through the public API of the app, so loading, waking and errors are the same as for everybody.
+  const agents = new AgentDesk(join(home.data, 'app.db'), {
+    ask: (body, signal) => fetch(`${engine.address()}/v1/chat/completions`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${store.settings().key}` }, body: JSON.stringify(body) })
+      .catch((error: Error) => { throw signal.aborted ? error : new Error('The API of the app did not answer. Another program may be using its port.'); }),
+    async hear(model, sound, type, signal) {
+      const form = new FormData();
+      if (model) form.set('model', model);
+      form.set('file', new Blob([new Uint8Array(sound)], { type }), `sound.${type === 'audio/mpeg' ? 'mp3' : type.split('/')[1]!.replace('x-', '')}`);
+      const answer = await fetch(`${engine.address()}/v1/audio/transcriptions`, { method: 'POST', signal, headers: { Authorization: `Bearer ${store.settings().key}` }, body: form });
+      const { text, error } = (await answer.json()) as { text?: string; error?: { message: string } };
+      if (error) throw new Error(error.message);
+      return text ?? '';
+    },
+    modelName: (id) => library.models().find((m) => m.id === id)?.short ?? null,
+    senses: (id) => { const model = library.models().find((m) => m.id === (id || (engine.status.modelId ?? engine.status.resting))); return model ? { sees: model.vision, hears: model.audioIn } : null; },
+    context: () => engine.status.context || store.settings().context,
+  }, (name) => gateway.idOf(name));
+  gateway.agents = new AgentApi(agents, store, gateway.say);
+  agents.runner.on((event) => { if (listeners.size) { const line = `data: ${JSON.stringify({ type: 'agent', event })}\n\n`; listeners.forEach((listener) => listener.write(line)); } });
 
-  const calls: { [K in keyof Calls]: (...args: Parameters<Calls[K]>) => unknown } = {
+  const calls: { [K in Exclude<keyof Calls, keyof AgentCalls>]: (...args: Parameters<Calls[K]>) => unknown } & AgentDesk['calls'] = {
+    ...agents.calls,
     search: (query, kind, { sort, fits } = {}) => library.search(query, kind, { sort, ...(fits ? { room: (bytes: number) => fitOf(bytes, engine.status.memoryTotal, engine.status.ramTotal) !== 'none' } : {}) }),
     repoFiles: (repo) => library.repoFiles(repo),
     download: (repo, file, helper) => library.download(repo, file, helper),
@@ -123,24 +149,29 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
       await engine.measure();
       return { status: engine.status, downloads: library.downloads() };
     },
+    callWindow(what) { if (['on', 'off', 'show'].includes(what)) onCall?.(what); },
     openFolder() { spawn('explorer.exe', [store.settings().folder], { detached: true, stdio: 'ignore' }).unref(); },
   };
 
   // Every second while an answer is written, otherwise every four.
   let tick = 0;
+  const awake = new Awake();
   const timer = setInterval(() => {
     const slow = ++tick % 4 === 0;
     // Also when the page is closed, because other apps can still use the API.
     void engine.guard();
+    awake.tick(gateway.busy || engine.active > 0 || agents.runner.working || library.downloads().some((d) => d.state === 'downloading' || d.state === 'checking'));
     if (!listeners.size) return;
     if (slow || engine.active) void engine.measure();
     if (slow) send('models');
   }, 1000);
   const stop = () => {
     clearInterval(timer);
+    awake.close();
     library.close();
     setup.close();
     reader.close();
+    agents.close();
     engine.close();
   };
   process.once('exit', stop);
@@ -216,10 +247,10 @@ export function createService({ onStatus, onSettings }: Listeners = {}): Service
     engine.active++;
     socket.once('close', () => { engine.active--; });
     if (!gateway.target && gateway.resting) return void gateway.wake().then(() => gateway.call(request, socket, head), () => refuse(socket, '503 Service Unavailable'));
-    gateway.call(request, socket, head);
+    void gateway.call(request, socket, head);
   };
   return {
-    handle, upgrade, ready, close() { stop(); store.close(); },
+    handle, upgrade, ready, close() { stop(); agents.book.close(); store.close(); },
     status: () => engine.status, settings: () => store.settings(), models: () => library.models(), load,
   };
 }

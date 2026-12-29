@@ -17,6 +17,7 @@ export function live(request, socket) {
   let asked = 0;
   let questions = 0;
   let answer = null;
+  let typed = '';
   const done = (status, output_tokens) => { answer = null; send({ type: 'response.done', response: { status, usage: { output_tokens } } }); };
   async function speak() {
     const mine = (answer = {});
@@ -24,7 +25,8 @@ export function live(request, socket) {
     for (let i = 0; i < 2400; i++) tone.writeInt16LE(Math.round(3000 * Math.sin(i / 8)), i * 2);
     send({ type: 'response.created' });
     // The second question asks for something in a language it cannot speak.
-    const text = questions === 2 ? 'હું તમારી સાથે વાત કરું છું.' : `Question ${questions} had ${(asked / 48_000).toFixed(1)} seconds.`;
+    const text = typed ? `You typed ${typed}.` : questions === 2 ? 'હું તમારી સાથે વાત કરું છું.' : `Question ${questions} had ${(asked / 48_000).toFixed(1)} seconds.`;
+    typed = '';
     for (const word of text.split(/(?= )/)) send({ type: 'response.output_text.delta', delta: word });
     if (silent) return done('completed', 10);
     // The third answer is a long one.
@@ -40,6 +42,7 @@ export function live(request, socket) {
     'input_audio_buffer.append': ({ audio }) => { heard += Buffer.from(audio, 'base64').length; },
     'input_audio_buffer.clear': () => { heard = 0; send({ type: 'input_audio_buffer.cleared' }); },
     'input_audio_buffer.commit': () => { asked = heard; heard = 0; send({ type: 'input_audio_buffer.committed' }); },
+    'conversation.item.create': ({ item }) => { typed = item.content[0].text; send({ type: 'conversation.item.added', item }); },
     'response.create': () => { questions++; void speak(); },
     'response.cancel': () => { if (answer) done('cancelled', 20); },
   };

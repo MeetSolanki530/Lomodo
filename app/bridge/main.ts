@@ -136,6 +136,7 @@ async function command([name, ...rest]: string[]): Promise<boolean> {
     case 'load': await actions.load(wanted); break;
     case 'unload': case 'stop': await actions.unload(); break;
     case 'list': case 'ls': actions.list(); break;
+    case 'agents': actions.agents(); break;
     case 'show': actions.show(wanted); break;
     case 'pull': await actions.pull(wanted); break;
     case 'rm': await actions.remove(wanted); break;
@@ -176,7 +177,8 @@ async function main() {
     return;
   }
   const tray = ({ tray }: { tray: boolean }) => console.log(`tray ${tray ? 'on' : 'off'}`);
-  const { service, address } = await open({ onSettings: tray });
+  // The window reads these lines (core/src/service.rs).
+  const { service, address } = await open({ onSettings: tray, onCall: (what) => console.log(`call ${what}`) });
   seat.tell(address);
   untilClosed(() => { service.close(); process.exit(0); });
   console.log(`ready ${address}`);

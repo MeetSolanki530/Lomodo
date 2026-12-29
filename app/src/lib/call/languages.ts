@@ -8,6 +8,9 @@ const known: { model: RegExp; speaks: string[] }[] = [
   },
 ];
 
+/** What the file of a voice model says, for models that are not in the list above. In English, by name. */
+export const namedIn = ({ audioOut, languages = [] }: Pick<Model, 'audioOut' | 'languages'>) => (audioOut ? languages.map(languageName).sort() : []);
+
 /** Null when it is not known. */
 export const spokenBy = ({ id, name }: Pick<Model, 'id' | 'name'>) => known.find(({ model }) => model.test(name) || model.test(id))?.speaks ?? null;
 

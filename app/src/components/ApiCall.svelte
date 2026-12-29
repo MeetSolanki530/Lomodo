@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { App } from '../lib/app.svelte.ts';
   import { colour } from '../lib/code.ts';
-  import { can, type Endpoint } from '../lib/endpoints.ts';
+  import type { Endpoint } from '../lib/endpoints.ts';
   import { example, languages, type Body, type Language } from '../lib/examples.ts';
   import { strings } from '../lib/strings.ts';
   import type { Tester } from '../lib/tester.svelte.ts';
@@ -13,24 +13,27 @@
   let { app, tester, call, language = $bindable() }: { app: App; tester: Tester; call: Endpoint; language: Language } = $props();
   const text = strings.api;
   type Side = 'code' | 'fields' | 'answer';
-  const sides = $derived<Side[]>([...(call.id === 'realtime' ? [] : ['code' as const]), ...(Object.keys(call.fields).length ? ['fields' as const] : []), 'answer']);
+  /** Nothing to write, so the code takes the left side, and the answer has the right one for itself. */
+  const bare = $derived(!call.body);
+  const sides = $derived<Side[]>(bare ? ['answer', ...(Object.keys(call.fields).length ? ['fields' as const] : [])] : [...(call.id === 'realtime' ? [] : ['code' as const]), ...(Object.keys(call.fields).length ? ['fields' as const] : []), 'answer']);
   let chosen = $state<Side | null>(null);
-  const side = $derived(chosen ?? sides[0]!);
+  const side = $derived(chosen && sides.includes(chosen) ? chosen : sides[0]!);
   const byId = $derived(call.path.includes(':id'));
-  const known = $derived(trialsFor(call.id, app.model));
-  const switches = $derived(switchesFor(call.id, app.model));
-  const able = $derived(can(call.need, app.usable ? app.model : undefined));
+  const model = $derived(tester.modelFor(call));
+  const known = $derived(trialsFor(call.id, model ?? app.model));
+  const switches = $derived(switchesFor(call.id, model ?? app.model));
+  const able = $derived(!call.need || model !== null);
   const ready = $derived(able && (!byId || tester.idOf(call).trim() !== ''));
   const sample = $derived(['transcription', 'upload'].includes(call.id) || ['spoken', 'recording'].includes(tester.trialOf(call) ?? ''));
   /** The request as it stands on the left. Null while its JSON is not complete. */
   const request = $derived.by(() => {
-    if (!call.body || byId) return {};
+    if (!call.body) return {};
     try {
       const body: unknown = JSON.parse(tester.bodyOf(call));
       return body && typeof body === 'object' && !Array.isArray(body) ? (body as Body) : null;
     } catch { return null; }
   });
-  const id = $derived(tester.idOf(call).trim() || (call.path.startsWith('/files/') ? 'file_id' : 'resp_id'));
+  const id = $derived(tester.idOf(call).trim() || (call.path.startsWith('/files/') ? 'file_id' : call.path.startsWith('/runs/') ? 'run_id' : call.path.startsWith('/agents/') ? 'agent-name' : 'resp_id'));
   const code = (key: string) => (call.id === 'realtime' || !request ? '' : example(language, call.id, app.status?.address ?? '', key, id, request));
 
   function send() {
@@ -52,6 +55,19 @@
   }
 </script>
 
+{#snippet languageBar()}
+  <div class="bar languages">
+    <span class="segments" role="radiogroup" aria-label={text.language}>
+      {#each languages as option}<button class="plain" role="radio" aria-checked={language === option} data-content onclick={() => (language = option)}>{option}</button>{/each}
+    </span>
+    {#if request}<CopyButton label={text.example} value={code(app.settings!.key)} />{/if}
+  </div>
+{/snippet}
+{#snippet program()}
+  <pre data-content>{@html colour(code('YOUR_API_KEY'), { Python: 'python', JavaScript: 'javascript', curl: 'bash' }[language])}</pre>
+  <p class="muted small">{call.body ? text.same : ''} {text.withKey}</p>
+{/snippet}
+
 <section class="call">
   <div class="title">
     <h1 data-content><span class={['method', call.method]}>{call.method}</span> /v1{call.path}</h1>
@@ -68,13 +84,15 @@
       {/if}
       {#if byId}
         <div class="id"><label for="call-id">{text.id}</label><input id="call-id" spellcheck="false" value={tester.idOf(call)} oninput={(e) => (tester.ids[call.id] = e.currentTarget.value)} onkeydown={(e) => { if (e.key === 'Enter') send(); }} /></div>
-      {:else if call.body}
+      {/if}
+      {#if bare}{@render languageBar()}<div class="scroll content">{@render program()}</div>
+      {:else}
         <textarea class="scroll" aria-label={text.body} spellcheck="false" value={tester.bodyOf(call)} oninput={(e) => (tester.bodies[call.id] = e.currentTarget.value)} onkeydown={key}></textarea>
       {/if}
       <div class="foot">
         {#if tester.running}<button onclick={() => tester.running?.abort()}>{text.stop}</button>
-        {:else}<button class="primary" disabled={!ready} title={call.body && !byId ? text.keys : undefined} onclick={send}>{text.send}</button>{/if}
-        {#if !able}<span class="muted">{text.needs[call.need!]}</span>{:else if sample}<span class="muted">{text.sample}</span>{/if}
+        {:else}<button class="primary" disabled={!ready} title={call.body ? text.keys : undefined} onclick={send}>{text.send}</button>{/if}
+        {#if !able}<span class="muted">{text.needs[call.need!]}</span>{:else if model && model !== app.model && call.need}<span class="muted">{text.loads(model.name)}</span>{:else if sample}<span class="muted">{text.sample}</span>{/if}
       </div>
     </div>
 
@@ -84,19 +102,10 @@
           {#each sides as one}<button class="plain" role="tab" id={`tab-${one}`} aria-controls="side" aria-selected={side === one} tabindex={side === one ? 0 : -1} onclick={() => (chosen = one)}>{text.sides[one]}</button>{/each}
         </div>
       </div>
-      {#if side === 'code'}
-        <div class="bar languages">
-          <span class="segments" role="radiogroup" aria-label={text.language}>
-            {#each languages as option}<button class="plain" role="radio" aria-checked={language === option} data-content onclick={() => (language = option)}>{option}</button>{/each}
-          </span>
-          {#if request}<CopyButton label={text.example} value={code(app.settings!.key)} />{/if}
-        </div>
-      {/if}
+      {#if side === 'code'}{@render languageBar()}{/if}
       <div class="scroll content" id="side" role="tabpanel" aria-labelledby={`tab-${side}`}>
         {#if side === 'code' && !request}<p class="muted">{text.broken}</p>
-        {:else if side === 'code'}
-          <pre data-content>{@html colour(code('YOUR_API_KEY'), { Python: 'python', JavaScript: 'javascript', curl: 'bash' }[language])}</pre>
-          <p class="muted small">{call.body && !byId ? text.same : ""} {text.withKey}</p>
+        {:else if side === 'code'}{@render program()}
         {:else if side === 'fields'}
           <dl data-content>
             {#each Object.entries(call.fields) as [field, type] (field)}
@@ -125,7 +134,7 @@
   .bar > :global(.icon) { border-color: transparent; }
   textarea { flex: 1; min-height: 120px; width: 100%; padding: 14px 20px; border: 0; background: none; resize: none; font: 13px/1.6 var(--mono); }
   textarea:focus-visible { outline-offset: -2px; }
-  .id { flex: 1; display: grid; gap: 6px; align-content: start; padding: 16px 20px; }
+  .id { flex: 0 0 auto; display: grid; gap: 6px; align-content: start; padding: 16px 20px; }
   .id input { font-family: var(--mono); font-size: 13px; }
   .foot { flex: none; display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 8px 20px; border-top: 1px solid var(--line); font-size: 13px; }
   .foot button { min-width: 84px; font-size: 15px; }

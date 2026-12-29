@@ -4,8 +4,10 @@ import { createInterface } from 'node:readline';
 import { text as readText } from 'node:stream/consumers';
 import type { Calls, Download } from '../src/lib/backend/types.ts';
 import { Answer } from '../src/lib/answer.ts';
+import { readEvents } from '../src/lib/backend/sse.ts';
 import { gigabytes } from '../src/lib/format.ts';
-import { NOT_RUNNING, exactModel, modelDetails, modelList, pageOf, pickFile, pickModel, statusText } from './command.ts';
+import { AgentBook } from './agents/book.ts';
+import { NOT_RUNNING, agentsText, exactModel, modelDetails, modelList, pageOf, pickAgent, pickFile, pickModel, statusText } from './command.ts';
 import { Library } from './models/library.ts';
 import { folders, homeFolder } from './service.ts';
 import { findSeat } from './single.ts';
@@ -45,6 +47,11 @@ export function desk() {
 }
 
 export function list() { console.log(modelList(desk().library.models()) || 'There is no model on this PC yet.'); }
+function agentsHere() {
+  const book = new AgentBook(join(folders().data, 'app.db'));
+  try { return book.agents(); } finally { book.close(); }
+}
+export function agents() { console.log(agentsText(agentsHere(), desk().library.models())); }
 export function show(wanted?: string) { console.log(modelDetails(pickModel(desk().library.models(), wanted, 'show'))); }
 export function key() { console.log(desk().store.settings().key); }
 
@@ -112,65 +119,110 @@ export async function pull(wanted?: string) {
   }
 }
 
-/** Chats in the terminal, through the same API as other apps. 'open' starts a Lomodo when none runs. */
-export async function run([wanted, ...words]: string[], open: () => Promise<{ load(id: string): Promise<void>; close(): void }>) {
-  const { store, library } = desk();
-  const model = pickModel(library.models(), wanted, 'run');
-  if (!model.chats) throw new Error(`${model.name} cannot chat. ${model.embeds ? 'It makes embeddings.' : model.transcribes ? 'It writes down speech.' : 'It answers typed questions.'} Use it in the app or through the API.`);
+interface Opened { load(id: string): Promise<void>; close(): void }
+type Ask = (words: string, signal: AbortSignal, question: (text: string) => Promise<string>) => Promise<void>;
+
+/** Asks once, or goes on line by line until /bye. */
+async function converse(name: string, question: string, ask: Ask) {
   const { stdin, stdout } = process;
+  const lines = stdin.isTTY ? createInterface({ input: stdin, output: stdout, prompt: '\n> ' }) : null;
+  const answer = (text: string) => (lines ? new Promise<string>((done) => lines.question(text, done)) : Promise.resolve(''));
+  let reply: AbortController | null = null;
+  const turn = async (words: string) => {
+    reply = new AbortController();
+    try { await ask(words, reply.signal, answer); } catch (error) { if (!reply.signal.aborted) throw error; } finally { reply = null; }
+    stdout.write('\n');
+  };
+  lines?.on('SIGINT', () => { if (reply) reply.abort(); else lines.close(); });
+  try {
+    if (question || !lines) return await turn(question);
+    console.log(`${name} is ready. Ctrl+C stops an answer, /bye ends the chat.`);
+    lines.prompt();
+    for await (const line of lines) {
+      if (/^\/(bye|exit|quit)$/.test(line.trim())) break;
+      if (line.trim()) await turn(line.trim()).catch((error: Error) => console.error(error.message));
+      lines.prompt();
+    }
+  } finally { lines?.close(); }
+}
+
+/** Chats in the terminal, through the same API as other apps. 'open' starts a Lomodo when none runs. */
+export async function run([wanted, ...words]: string[], open: () => Promise<Opened>) {
+  const { store, library } = desk();
+  const models = library.models();
+  const agent = /^agent\//i.test(wanted ?? '') ? pickAgent(agentsHere(), models, wanted!) : null;
+  const model = agent ? null : pickModel(models, wanted, 'run');
+  if (model && !model.chats) throw new Error(`${model.name} cannot chat. ${model.embeds ? 'It makes embeddings.' : model.transcribes ? 'It writes down speech.' : 'It answers typed questions.'} Use it in the app or through the API.`);
+  const { stdin } = process;
+  const name = agent ? `agent/${agent.name}` : model!.short;
   const question = words.join(' ') || (stdin.isTTY ? '' : (await readText(stdin)).trim());
-  if (!question && !stdin.isTTY) throw new Error('Type a question, for example: lomodo run ' + model.short + ' "Why did my bread come out flat?"');
+  if (!question && !stdin.isTTY) throw new Error(`Type a question, for example: lomodo run ${name} "Why did my bread come out flat?"`);
   const running = await findRunning();
   const at = running ?? await open();
-  if (!running || (await running.overview()).status.modelId !== model.id) {
+  if (model && (!running || (await running.overview()).status.modelId !== model.id)) {
     console.error(`Loading ${model.name}`);
     await at.load(model.id);
   }
-  const settings = store.settings();
-  const messages: { role: string; content: string }[] = [];
-  let reply: AbortController | null = null;
+  const { port, key } = store.settings();
+  const send = async (path: string, body: object, signal?: AbortSignal) => {
+    const response = await fetch(`http://127.0.0.1:${port}/v1${path}`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body) });
+    if (!response.ok) throw new Error(((await response.json()) as { error: { message: string } }).error.message);
+    return response;
+  };
+  try {
+    await converse(agent?.name ?? model!.name, question, agent ? withAgent(agent.name, send) : withModel(model!.short, send));
+  } finally {
+    if ('close' in at) at.close();
+  }
+}
 
-  const ask = async (content: string) => {
+type Send = (path: string, body: object, signal?: AbortSignal) => Promise<Response>;
+const grey = (text: string) => (process.stdout.isTTY ? `\x1b[90m${text}\x1b[0m` : text);
+
+function withModel(model: string, send: Send): Ask {
+  const { stdout } = process;
+  const messages: { role: string; content: string }[] = [];
+  return async (content, signal) => {
     messages.push({ role: 'user', content });
-    reply = new AbortController();
     const answer = new Answer(true, () => 0);
+    let [thought, said] = [0, 0];
     const tell = () => {
       // Thinking is for people. A program that reads the output only wants the answer.
-      if (stdout.isTTY && answer.thinking.length > thought) { stdout.write(`\x1b[90m${answer.thinking.slice(thought)}\x1b[0m`); thought = answer.thinking.length; }
+      if (stdout.isTTY && answer.thinking.length > thought) { stdout.write(grey(answer.thinking.slice(thought))); thought = answer.thinking.length; }
       if (answer.text.length > said) { stdout.write(`${!said && thought ? '\n\n' : ''}${answer.text.slice(said)}`); said = answer.text.length; }
     };
-    let thought = 0;
-    let said = 0;
     try {
-      const response = await fetch(`http://127.0.0.1:${settings.port}/v1/chat/completions`, {
-        method: 'POST', signal: reply.signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${settings.key}` }, body: JSON.stringify({ model: model.short, messages, stream: true }),
-      });
-      if (!response.ok) throw new Error(((await response.json()) as { error: { message: string } }).error.message);
+      const response = await send('/chat/completions', { model, messages, stream: true }, signal);
       const decoder = new TextDecoder();
       for await (const chunk of response.body!) { answer.add(decoder.decode(chunk, { stream: true })); tell(); }
       if (answer.error) throw new Error(answer.error);
     } catch (error) {
-      if (!reply.signal.aborted) throw error;
-    } finally {
-      reply = null;
+      if (!signal.aborted) { messages.pop(); throw error; }
     }
-    stdout.write('\n');
     messages.push({ role: 'assistant', content: answer.text });
   };
+}
 
-  try {
-    if (question) return await ask(question);
-    console.log(`${model.name} is ready. Ctrl+C stops an answer, /bye ends the chat.`);
-    const lines = createInterface({ input: stdin, output: stdout, prompt: '\n> ' });
-    lines.on('SIGINT', () => { if (reply) reply.abort(); else lines.close(); });
-    lines.prompt();
-    for await (const line of lines) {
-      if (/^\/(bye|exit|quit)$/.test(line.trim())) break;
-      if (line.trim()) await ask(line.trim()).catch((error: Error) => { messages.pop(); console.error(error.message); });
-      lines.prompt();
+/** Shows the tools an agent uses, and asks before those that wait for a yes. The steps go to the error output, so that a program only reads the answer. */
+function withAgent(name: string, send: Send): Ask {
+  let thread: string | undefined;
+  const short = (value: unknown) => { const text = JSON.stringify(value) ?? ''; return text.length > 300 ? `${text.slice(0, 300)}…` : text; };
+  return async (input, signal, question) => {
+    const response = await send(`/agents/${name}/runs`, { input, stream: true, ...(thread ? { thread_id: thread } : {}) }, signal);
+    let id = '';
+    for await (const line of readEvents(response.body!)) {
+      const event = JSON.parse(line);
+      const { step, run: whole } = event;
+      if (event.type === 'run.created') { id = whole.id; thread = whole.thread_id; }
+      else if (event.type === 'run.requires_approval') {
+        console.error(`${step.agent} wants to use ${step.name} ${short(step.input)}`);
+        const said = (await question('Allow it? y = yes, a = always in this run, n = no: ')).trim().toLowerCase();
+        if (!process.stdin.isTTY) console.error('Nobody can be asked here, so it is refused.');
+        await send(`/runs/${id}/approve`, { step_id: step.id, approve: /^(y|yes|a)$/.test(said), always: said === 'a' });
+      } else if (event.type === 'step.completed' && step.type === 'handoff') console.error(grey(`${step.agent} hands over to ${step.name}`));
+      else if (event.type === 'step.completed' && step.type === 'tool') console.error(grey(`${step.name} ${short(step.input)}${step.status === 'completed' ? '' : `: ${step.error?.message ?? step.status}`}`));
+      else if (event.type === 'run.completed') process.stdout.write(whole.output);
+      else if (event.type === 'run.failed') throw new Error(whole.error.message);
     }
-    lines.close();
-  } finally {
-    if ('close' in at) at.close();
-  }
+  };
 }

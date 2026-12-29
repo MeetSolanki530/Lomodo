@@ -5,11 +5,11 @@ use tauri::Url;
 use windows_sys::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        System::Threading::GetCurrentThreadId,
+        System::Threading::{GetCurrentProcessId, GetCurrentThreadId},
         UI::{
             Shell::{DefSubclassProc, SetWindowSubclass, ShellExecuteW},
             WindowsAndMessaging::{
-                EnumThreadWindows, GetClassNameW, IDRETRY, IDYES, MB_ICONERROR, MB_ICONWARNING, MB_RETRYCANCEL, MB_YESNO, MessageBoxW,
+                EnumThreadWindows, GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, IDRETRY, IDYES, MB_ICONERROR, MB_ICONWARNING, MB_RETRYCANCEL, MB_YESNO, MessageBoxW,
                 SW_SHOWNORMAL, WM_CLOSE,
             },
         },
@@ -62,6 +62,16 @@ unsafe extern "system" fn hear(window: HWND, message: u32, w: WPARAM, l: LPARAM,
     }
     // SAFETY: everything else goes on as it came.
     unsafe { DefSubclassProc(window, message, w, l) }
+}
+
+/// Whether a window of this app is in front.
+pub fn is_ours_in_front() -> bool {
+    let mut process = 0;
+    // SAFETY: a window that is gone in the meantime only leaves the number as it was.
+    unsafe {
+        GetWindowThreadProcessId(GetForegroundWindow(), &mut process);
+        process == GetCurrentProcessId()
+    }
 }
 
 pub fn tell(title: &str, text: &str) {

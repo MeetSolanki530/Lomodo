@@ -12,6 +12,7 @@ export function checkSettings({ port, key }: Settings) {
 }
 
 const RESPONSE_DAYS = 30;
+const summary = ({ call, ...row }: Record<string, unknown>) => ({ ...row, ...(call ? { call: JSON.parse(String(call)) } : {}) }) as unknown as ChatSummary;
 
 /** Chats, settings, model names and API responses in one SQLite file. */
 export class Store implements ResponseLog, NameBook {
@@ -33,9 +34,11 @@ export class Store implements ResponseLog, NameBook {
       );
       CREATE TABLE IF NOT EXISTS names (model TEXT PRIMARY KEY, name TEXT NOT NULL);
     `);
+    // Calls are chats that know how they went. Since 1.6.
+    if (!this.#db.prepare('PRAGMA table_info(chats)').all().some((c) => c.name === 'call')) this.#db.exec('ALTER TABLE chats ADD COLUMN call TEXT');
     this.#db.prepare('DELETE FROM responses WHERE created < ?').run(Date.now() - RESPONSE_DAYS * 86_400_000);
     const initial: Settings = {
-      port: 8080, network: false, key: createKey(), context: 8192, idleMinutes: 5, thinkTokens: 1024, efforts: {}, hearing: 'normal', voice: '', readAloud: false, theme: 'system', sidebar: true, autoLoad: true, tray: false, ...defaults,
+      port: 8080, network: false, key: createKey(), context: 8192, idleMinutes: 5, thinkTokens: 1024, efforts: {}, hearing: 'normal', microphone: '', thinkingSound: 'voice', callThinks: false, callMusic: true, captions: true, voice: '', readAloud: false, theme: 'system', sidebar: true, autoLoad: true, tray: false, ...defaults,
     };
     // Up to 1.4 the first value was 10 minutes. Whoever chose another one keeps it.
     if (!this.#db.prepare('PRAGMA user_version').get()!.user_version) this.#db.exec("UPDATE settings SET value = '5' WHERE name = 'idleMinutes' AND value = '10'; PRAGMA user_version = 1;");
@@ -44,20 +47,20 @@ export class Store implements ResponseLog, NameBook {
   }
 
   chats(): ChatSummary[] {
-    return this.#db.prepare('SELECT id, title, updated FROM chats ORDER BY updated DESC').all().map((row) => ({ ...row })) as unknown as ChatSummary[];
+    return this.#db.prepare('SELECT id, title, updated, call FROM chats ORDER BY updated DESC').all().map(summary);
   }
 
   chat(id: string): Chat | null {
-    const row = this.#db.prepare('SELECT id, title, updated FROM chats WHERE id = ?').get(id);
+    const row = this.#db.prepare('SELECT id, title, updated, call FROM chats WHERE id = ?').get(id);
     if (!row) return null;
     const messages = this.#db.prepare('SELECT body FROM messages WHERE chat_id = ? ORDER BY position').all(id);
-    return { ...(row as unknown as ChatSummary), messages: messages.map((m) => JSON.parse(m.body as string) as Message) };
+    return { ...summary(row), messages: messages.map((m) => JSON.parse(m.body as string) as Message) };
   }
 
   saveChat(chat: Chat) {
     this.#transaction(() => {
-      this.#db.prepare(`INSERT INTO chats VALUES (?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET title = excluded.title, updated = excluded.updated`).run(chat.id, chat.title, chat.updated);
+      this.#db.prepare(`INSERT INTO chats (id, title, updated, call) VALUES (?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET title = excluded.title, updated = excluded.updated, call = excluded.call`).run(chat.id, chat.title, chat.updated, chat.call ? JSON.stringify(chat.call) : null);
       this.#db.prepare('DELETE FROM messages WHERE chat_id = ?').run(chat.id);
       const add = this.#db.prepare('INSERT INTO messages VALUES (?, ?, ?)');
       chat.messages.forEach((message, i) => add.run(chat.id, i, JSON.stringify(message)));

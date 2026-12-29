@@ -1,3 +1,4 @@
+import type { Agent } from '../src/lib/backend/agents.ts';
 import type { Download, Model, RepoFile, Settings, Status } from '../src/lib/backend/types.ts';
 import { gigabytes, memoryGb, thousands } from '../src/lib/format.ts';
 import { version } from '../src/lib/releases.ts';
@@ -6,6 +7,7 @@ import { version } from '../src/lib/releases.ts';
 export const usage = `Lomodo ${version}
 
   lomodo run <model> [question]   Chat in this window, or get one answer.
+  lomodo run agent/<name> [...]   The same with one of your agents. Shows its tools, and asks before some of them.
   lomodo serve [model]            Run the API without the app window. Stop it with Ctrl+C.
 
   lomodo status                   Show what is loaded and how much memory is used.
@@ -16,6 +18,8 @@ export const usage = `Lomodo ${version}
   lomodo show <model>             Show the details of one model.
   lomodo pull <page>[:size]       Download a model from Hugging Face.
   lomodo rm <model>               Delete a model from this PC.
+
+  lomodo agents                   Show your agents.
 
   lomodo key                      Show the API key.
   lomodo version                  Show the version.
@@ -28,6 +32,22 @@ export const modelList = (models: Model[]) => {
   const wide = (pick: (m: Model) => string) => Math.max(...models.map((m) => pick(m).length));
   return models.map((m) => `${m.short.padEnd(wide((x) => x.short))}   ${m.id.padEnd(wide((x) => x.id))}   ${gigabytes(m.bytes)} GB${job(m)}`).join('\n');
 };
+
+/** One line for each agent, by the name that "run" and other apps use. */
+export const agentList = (agents: Agent[], models: Model[]) => {
+  const names = agents.map((a) => `agent/${a.name}`);
+  const wide = Math.max(...names.map((n) => n.length));
+  return agents.map((a, i) => `${names[i]!.padEnd(wide)}   ${a.kind === 'model' ? (a.model ? models.find((m) => m.id === a.model)?.short ?? 'its model was deleted' : 'the loaded model') : a.kind === 'loop' ? 'agents in rounds' : 'agents in order'}${a.description ? `, ${a.description}` : ''}`).join('\n');
+};
+const NO_AGENTS = 'There is no agent yet. Make one on the Agents page of Lomodo.';
+export function pickAgent(agents: Agent[], models: Model[], wanted: string): Agent {
+  const name = wanted.replace(/^agent\//i, '').toLowerCase();
+  const same = agents.filter((a) => a.name === name);
+  const found = same.length ? same : name ? agents.filter((a) => a.name.includes(name)) : [];
+  if (found.length === 1) return found[0]!;
+  throw new Error(!agents.length ? NO_AGENTS : `${found.length ? `Several agents match "${name}". Type more of the name.` : `No agent matches "${name}".`}\n\n${agentList(found.length ? found : agents, models)}`);
+}
+export const agentsText = (agents: Agent[], models: Model[]) => (agents.length ? agentList(agents, models) : NO_AGENTS);
 
 const NO_MODELS = 'There is no model on this PC yet. Open Lomodo to find one, or use "lomodo pull".';
 /** Finds the model that was meant, or says what to type instead. 'verb' is the command that was typed. */

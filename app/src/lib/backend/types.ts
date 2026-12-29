@@ -1,3 +1,5 @@
+import type { AgentCalls, RunEvent } from './agents.ts';
+
 export type Fit = 'gpu' | 'split' | 'none';
 
 /** A model file on this PC. */
@@ -25,6 +27,8 @@ export interface Model {
   /** Answers typed questions about a text with probabilities. */
   decides: boolean;
   licence: string;
+  /** Codes such as en, if its file names them. It may only read some of them and not speak them. */
+  languages?: string[];
 }
 
 /** A search result on Hugging Face. */
@@ -104,6 +108,8 @@ export interface Status {
   setup?: EngineSetup;
   /** Settings changed after the model was loaded. */
   stale: boolean;
+  /** The graphics card crashed the engine, so the model runs on the processor. */
+  onlyCpu?: boolean;
   /** Tokens that the loaded model can keep in mind. */
   context: number;
   error?: string;
@@ -129,12 +135,34 @@ export interface Message {
   /** The oldest messages were not sent, because the chat no longer fits. */
   shortened?: boolean;
   error?: string;
+  /** Of a call. */
+  spoken?: Spoken;
+}
+/** How something was said in a call. */
+export interface Spoken {
+  /** Seconds after the start of the call. */
+  at: number;
+  seconds: number;
+  /** Until the first sound of the answer, in ms. */
+  wait?: number;
+  /** How loud each moment of a question was, from 0 to 1. */
+  loud?: number[];
+}
+/** Of a chat that was a call. */
+export interface CallFacts {
+  model: string;
+  began: number;
+  seconds: number;
+  answers: number;
+  /** The middle of all waiting times, in ms. */
+  usual: number;
 }
 
 export interface ChatSummary {
   id: string;
   title: string;
   updated: number;
+  call?: CallFacts;
 }
 
 export interface Chat extends ChatSummary {
@@ -153,6 +181,15 @@ export interface Settings {
   thinkTokens: number;
   /** How easily the microphone of a call hears somebody. */
   hearing: 'low' | 'normal' | 'high';
+  /** Of a call. Empty is the one that Windows uses. */
+  microphone: string;
+  /** What is heard while the model thinks in a call. */
+  thinkingSound: 'voice' | 'bells' | 'music' | 'typing' | 'off';
+  /** In a call the model thinks before it answers, if it can. */
+  callThinks: boolean;
+  /** Signals and waiting music of a call. */
+  callMusic: boolean;
+  captions: boolean;
   /** The last choice of thinking for each model. */
   efforts: Record<string, string>;
   /** Empty is the first voice of the model. */
@@ -216,6 +253,8 @@ export interface ChatRequest {
   messages: Message[];
   /** 'off', 'on', or a level of the model. */
   effort: string;
+  /** How the model should answer. */
+  instructions?: string;
 }
 
 export type Delta =
@@ -230,14 +269,15 @@ export type StreamChat = (request: ChatRequest, signal: AbortSignal) => AsyncIte
 export type AppEvent =
   | { type: 'status'; status: Status }
   | { type: 'downloads'; downloads: Download[] }
-  | { type: 'models'; models: Model[] };
+  | { type: 'models'; models: Model[] }
+  | { type: 'agent'; event: RunEvent };
 
 /** An event of live voice, as OpenAI describes it. 'open' comes from us. */
 export interface LiveEvent {
   type: string;
   delta?: string;
   response?: { status?: string; usage?: { output_tokens?: number } };
-  error?: { message?: string };
+  error?: { message?: string; code?: string };
 }
 export interface LiveLine { send(event: Record<string, unknown>): void; close(): void }
 
@@ -245,7 +285,7 @@ export interface LiveLine { send(event: Record<string, unknown>): void; close():
 export interface WindowsVoice { name: string; language: string }
 
 /** Calls answered by the local service. */
-export interface Calls {
+export interface Calls extends AgentCalls {
   /** Only finds models that the engine can run. */
   /** 'fits' leaves out what needs more memory than this PC has. */
   search(query: string, kind?: Repo['kind'], how?: { sort?: 'downloads' | 'updated'; fits?: boolean }): Promise<Repo[]>;
@@ -274,6 +314,8 @@ export interface Calls {
   windowsVoices(): Promise<WindowsVoice[]>;
   /** What runs now, for the commands in a terminal. */
   overview(): Promise<{ status: Status; downloads: Download[] }>;
+  /** A call begins or ends, so that a small window can stay over other programs. 'show' brings the app to the front. */
+  callWindow(what: 'on' | 'off' | 'show'): Promise<void>;
   /** Shows the model folder in Explorer. */
   openFolder(): Promise<void>;
 }

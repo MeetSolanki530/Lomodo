@@ -15,6 +15,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   await page.goto(app);
   await page.getByRole('navigation').getByRole('button', { name: 'API', exact: true }).click();
+  await page.getByRole('tab', { name: 'All calls' }).click();
   const result = page.locator('.result');
   const send = page.getByRole('button', { name: 'Send', exact: true });
 
