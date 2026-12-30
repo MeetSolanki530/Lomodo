@@ -114,7 +114,7 @@ test('appearance: every font of the list is really used', async ({ page }) => {
 test('appearance: the widest font and the largest text fit a small window on every page', async ({ page }) => {
   await page.setViewportSize({ width: 620, height: 700 });
   await start(page);
-  await ask(page, 'Hello, this is a longer question that has to break into several lines in a small window');
+  await ask(page, 'Hello, this question has so many words that it has to break into several lines in a small window');
   await openPage(page, 'Settings');
   await pick(page, 'Text size', 'Largest');
   await pick(page, 'Messages', 'Bubbles');
