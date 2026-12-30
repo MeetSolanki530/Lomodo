@@ -17,6 +17,9 @@ export function readAll(message: IncomingMessage, limit = LIMIT): Promise<Buffer
   return body;
 }
 
+/** Another body for the calls that read it later. */
+export function replaceBody(message: IncomingMessage, body: Item) { read.set(message, Promise.resolve(Buffer.from(JSON.stringify(body)))); }
+
 async function collect(message: IncomingMessage, limit: number): Promise<Buffer<ArrayBuffer>> {
   const chunks: Buffer[] = [];
   let size = 0;

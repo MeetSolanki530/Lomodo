@@ -8,6 +8,7 @@ import { EventOrder, fromEngine, toEngine } from './anthropic.ts';
 import { ResponseEvents, Unsupported, callsTool, chatRequest, customCalls, customNames, inTwoSteps, responsesRequest } from './openai.ts';
 import type { AgentApi } from '../agents/api.ts';
 import type { SkillApi } from './skills.ts';
+import type { CharacterApi } from './characters.ts';
 import { ANTHROPIC_ERRORS, ApiError, refusal, refused } from './errors.ts';
 import { join, refuse, sayBusy } from './live.ts';
 import { json, parse, readAll, readJson } from './http.ts';
@@ -69,6 +70,8 @@ export class Gateway {
   agents: AgentApi | null = null;
   /** Skills, which requests can name. */
   skills: SkillApi | null = null;
+  /** Characters, which are asked like a model. */
+  characters: CharacterApi | null = null;
 
   /** 'loader' gives nothing while requests may not change the model. */
   constructor(readonly log: ResponseLog, readonly key: () => string, readonly installed: () => Named[] = () => [], readonly loader: () => Loader | null = () => null, readonly files: Files | null = null) {}
@@ -147,6 +150,9 @@ export class Gateway {
       if (/^\/v1\/files(\/|$)/.test(pathname) && this.files) return await this.files.handle(request, response, url);
       if (/^\/v1\/skills(\/|$)/.test(pathname) && this.skills) return await this.skills.handle(request, response, url, forAnthropic(request));
       if (/^\/v1\/(agents|runs)(\/|$)/.test(pathname) && this.agents) return await this.agents.handle(request, response, pathname);
+      if (/^\/v1\/characters(\/|$)/.test(pathname) && this.characters) return await this.characters.handle(request, response, pathname);
+      // A character is the persona and a usual model, so the request goes on with both.
+      if (request.method === 'POST' && this.characters) await this.characters.play(request, pathname);
       const wanted = await wantedModel(request);
       // An agent brings its own model, so nothing is loaded for this request itself.
       if (wanted?.startsWith('agent/') && this.agents && await this.agents.asModel(request, response, pathname)) return;
@@ -247,14 +253,15 @@ export class Gateway {
     if (wanted) {
       const found = others.find((m) => isCalled(m, wanted));
       if (found && this.#find(wanted) === found) return json(response, 200, describe(found, false));
-      if (wanted.startsWith('agent/')) { /* Below. */ }
+      if (/^(agent|character)\//.test(wanted)) { /* Below. */ }
       else if (!this.target) throw this.#absent(wanted);
       else this.#check(wanted);
     }
-    const agents = this.agents?.models() ?? [];
-    if (wanted.startsWith('agent/')) {
+    const agents = [...this.agents?.models() ?? [], ...this.characters?.models() ?? []];
+    if (/^(agent|character)\//.test(wanted)) {
       const agent = agents.find(({ id }) => id === wanted);
-      if (!agent) throw new ApiError(404, 'agent_not_found', `There is no agent '${wanted.slice(6)}'.`, 'model');
+      const [kind, name] = wanted.split('/');
+      if (!agent) throw new ApiError(404, `${kind}_not_found`, `There is no ${kind} '${name}'.`, 'model');
       return json(response, 200, agent);
     }
     const all = [...(this.target ? [await this.#running()] : []), ...others.map((m) => describe(m, false)), ...agents];

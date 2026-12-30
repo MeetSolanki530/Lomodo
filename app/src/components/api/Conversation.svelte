@@ -78,7 +78,7 @@
     {/if}
   {:else}
     <div class="empty">
-      <Icon name={talk.agents ? 'bot' : 'chat'} /><h1>{talk.agents ? text.tryAgent : text.tryModel}</h1><p class="muted">{text.follows}</p>
+      <Icon name={talk.kind === 'characters' ? 'characters' : talk.agents ? 'bot' : 'chat'} /><h1>{talk.kind === 'characters' ? text.tryCharacter : talk.agents ? text.tryAgent : text.tryModel}</h1><p class="muted">{text.follows}</p>
       {#if !talk.agents}<div class="starts"><button onclick={starts.plain}>{text.starts.plain}</button><button onclick={starts.json}>{text.starts.json}</button><button onclick={starts.tool}>{text.starts.tool}</button></div>{/if}
     </div>
   {/each}
@@ -95,7 +95,7 @@
     <textarea rows="2" bind:value={talk.draft} aria-label={chat.input} placeholder={talk.waits ? text.sendResult : chat.hint} disabled={talk.waits} onkeydown={key} onpaste={(e) => { const files = [...(e.clipboardData?.files ?? [])]; if (files.length) { e.preventDefault(); void add(files); } }}></textarea>
     <div class="row">
       <AddMenu {sees} {hears} onfiles={add} />
-      <span class="muted">{#if !talk.name}{talk.agents ? text.noAgents : strings.api.needs.chats}{:else if loads}{able ? strings.api.loads(loads.name) : strings.api.needs.chats}{/if}</span>
+      <span class="muted">{#if !talk.name}{talk.kind === 'characters' ? text.noCharacters : talk.agents ? text.noAgents : strings.api.needs.chats}{:else if loads}{able ? strings.api.loads(loads.name) : strings.api.needs.chats}{/if}</span>
       {#if talk.turns.length}<button type="button" class="plain opener" onclick={() => talk.clear()}><Icon name="plus" />{text.fresh}</button>{/if}
       {#if talk.running}<button type="button" class="primary icon" aria-label={strings.api.stop} title={strings.api.stop} onclick={() => talk.stop()}><Icon name="square" solid /></button>
       {:else}<button class="primary icon" aria-label={strings.api.send} title={strings.api.send} disabled={!able || talk.wrong !== null || (!talk.waits && !talk.draft.trim() && !talk.images.length && !talk.sounds.length)}><Icon name="up" /></button>{/if}

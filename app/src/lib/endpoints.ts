@@ -1,6 +1,6 @@
 import type { Model } from './backend/types.ts';
 
-export type EndpointId = 'skills' | 'makeSkill' | 'skill' | 'removeSkill' | 'agents' | 'makeAgent' | 'runAgent' | 'runs' | 'run' | 'approve' | 'chat' | 'responses' | 'response' | 'removeResponse' | 'messages' | 'countTokens' | 'embeddings' | 'decide' | 'upload' | 'files' | 'file' | 'removeFile' | 'speech' | 'transcription' | 'realtime' | 'models' | 'model';
+export type EndpointId = 'characters' | 'makeCharacter' | 'character' | 'removeCharacter' | 'skills' | 'makeSkill' | 'skill' | 'removeSkill' | 'agents' | 'makeAgent' | 'runAgent' | 'runs' | 'run' | 'approve' | 'chat' | 'responses' | 'response' | 'removeResponse' | 'messages' | 'countTokens' | 'embeddings' | 'decide' | 'upload' | 'files' | 'file' | 'removeFile' | 'speech' | 'transcription' | 'realtime' | 'models' | 'model';
 /** What the loaded model must be able to do. */
 export type Need = 'chats' | 'embeds' | 'decides' | 'speaks' | 'hears';
 export interface Endpoint {
@@ -22,7 +22,7 @@ export const angry = { type: 'noul', instructions: 'Is this customer losing pati
 const messages = [{ role: 'user', content: question }];
 
 /** The whole public API, in the order of the page. */
-export const groups: { id: 'agents' | 'text' | 'anthropic' | 'numbers' | 'decisions' | 'sound' | 'skills' | 'files' | 'list'; endpoints: Endpoint[] }[] = [
+export const groups: { id: 'agents' | 'text' | 'anthropic' | 'numbers' | 'decisions' | 'sound' | 'characters' | 'skills' | 'files' | 'list'; endpoints: Endpoint[] }[] = [
   { id: 'text', endpoints: [
     { id: 'chat', method: 'POST', path: '/chat/completions', need: 'chats', body: (model) => ({ model, messages }),
       fields: { 'messages*': 'list', model: 'string', stream: 'boolean', max_tokens: 'number', temperature: 'number', skills: 'list', tools: 'list', tool_choice: 'string or object', parallel_tool_calls: 'boolean', response_format: 'object', chat_template_kwargs: 'object' } },
@@ -61,6 +61,13 @@ export const groups: { id: 'agents' | 'text' | 'anthropic' | 'numbers' | 'decisi
     { id: 'transcription', method: 'POST', path: '/audio/transcriptions', need: 'hears', body: (model) => ({ model, response_format: 'json' }),
       fields: { 'file*': 'file', model: 'string', response_format: 'string', 'timestamp_granularities[]': 'string', language: 'string', prompt: 'string', stream: 'boolean', temperature: 'number' } },
     { id: 'realtime', method: 'GET', path: '/realtime', need: 'speaks', fields: {}, body: () => ({}) },
+  ] },
+  { id: 'characters', endpoints: [
+    { id: 'characters', method: 'GET', path: '/characters', fields: {} },
+    { id: 'makeCharacter', method: 'POST', path: '/characters', body: () => ({ name: 'Captain Ada', who: 'Captain of a steamer in 1880. Knows nothing that came after her time.', manner: 'Short, dry sentences.', first_message: 'The barometer has dropped since noon. What do you want to know?', examples: [{ user: 'Is a red sky bad?', character: 'In the morning, aye. I lost a good hat to a red dawn off Lisbon.' }] }),
+      fields: { 'name*': 'string', who: 'string', manner: 'string', rules: 'string', first_message: 'string', examples: 'list', about: 'string', starters: 'list', emoji: 'string', model: 'string', temperature: 'number' } },
+    { id: 'character', method: 'GET', path: '/characters/:id', fields: { 'id*': 'string' } },
+    { id: 'removeCharacter', method: 'DELETE', path: '/characters/:id', fields: { 'id*': 'string' } },
   ] },
   { id: 'skills', endpoints: [
     { id: 'skills', method: 'GET', path: '/skills', fields: {} },

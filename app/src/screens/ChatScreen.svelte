@@ -6,6 +6,8 @@
   import type { App } from '../lib/app.svelte.ts';
   import { strings } from '../lib/strings.ts';
   import Icon from '../components/Icon.svelte';
+  import Face from '../components/Face.svelte';
+  import Formatted from '../components/Formatted.svelte';
   import ProjectForm from '../components/ProjectForm.svelte';
   import ProjectPanel from '../components/ProjectPanel.svelte';
 
@@ -51,13 +53,17 @@
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (Enter on a summary is a click too) -->
       <div class="column" role="log" aria-label={text.transcript} {@attach watchHeight} onclick={reading}>
         {#each messages as message, i (message.id)}
-          <MessageView {message} waiting={!app.ready && app.model ? strings.memory.loading(app.model.name) : undefined} last={message === messages.at(-1)} live={app.replying && message === messages.at(-1)} onretry={() => app.retry()}
+          <MessageView {message} character={app.character} waiting={!app.ready && app.model ? strings.memory.loading(app.model.name) : undefined} last={message === messages.at(-1)} live={app.replying && message === messages.at(-1)} onretry={() => app.retry()}
             later={i < messages.length - 2} canAsk={app.canChat && !app.replying} onask={(words, apart) => app.ask(message.id, words, apart)} onbranch={() => app.branch(message.id)}
             canSpeak={app.model?.audioOut} speaking={app.speaking === message.id} onspeak={() => (app.speaking === message.id ? app.silence() : app.speak(message))}
-            writing={message === messages.at(-1) ? app.writing : 0} onrate={(good, why) => app.rate(message, good, why)} onsave={(file) => app.saveFile(file)} />
+            writing={message === messages.at(-1) ? app.writing : 0} onrate={i ? (good, why) => app.rate(message, good, why) : undefined} onsave={(file) => app.saveFile(file)} />
         {/each}
       </div>
     {:else if loads}<Loading {app} />
+    {:else if start && app.character}
+      <div class="meet"><Face character={app.character} size={72} /><h1 data-content>{app.character.name}</h1>{#if app.character.about}<p class="muted" data-content>{app.character.about}</p>{/if}
+        {#if app.opening}<div class="opening" data-content><Formatted source={app.opening} /></div>{/if}
+        <div class="starters">{#each app.character.starters as one}<button data-content disabled={!app.canChat} onclick={() => app.send(one)}>{one}</button>{/each}{#if app.character.firsts.length}<button class="plain opener" onclick={() => app.beginning++}><Icon name="retry" />{strings.characters.other}</button>{/if}</div></div>
     {:else if start}<h1 class="ask">{text.start}</h1>
     {:else if app.status && app.status.state !== 'loading'}
       <div class="column empty">
@@ -67,7 +73,7 @@
       </div>
     {/if}
   </div>
-  <div class="bottom">{#key app.chat?.id}<Composer {app} />{/key}</div>
+  <div class="bottom">{#key app.chat?.id}<Composer {app} hint={app.character ? strings.characters.write(app.character.name) : undefined} />{/key}</div>
 </section>
 {/snippet}
 
@@ -80,12 +86,26 @@
     <div class="work">{@render conversation()}{#if details}<ProjectPanel {app} project={app.project} onedit={() => (editing = true)} />{/if}</div>
   </div>
   {#if editing}<ProjectForm {app} project={app.project} onclose={() => (editing = false)} />{/if}
+{:else if app.character && app.chat}
+  {const who = $derived(app.character)}
+  <div class="inside">
+    <header><span class="with"><Face character={who} size={30} /><b data-content>{who.name}</b></span>
+      <span class="with"><button class="plain icon" aria-label={strings.characters.edit} title={strings.characters.edit} onclick={() => { app.persona = who.id; app.screen = 'characters'; }}><Icon name="edit" /></button><button class="plain icon" aria-label={strings.characters.newChat} title={strings.characters.newChat} onclick={() => app.openCharacter(who.id)}><Icon name="plus" /></button></span></header>
+    <div class="work">{@render conversation()}</div>
+  </div>
 {:else}{@render conversation()}{/if}
 
 <style>
   .inside { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   header { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px 0 14px; border-bottom: 1px solid var(--line); }
   .sign { display: grid; }
+  .with { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .with + .with { gap: 0; }
+  .meet { display: grid; justify-items: center; gap: 8px; padding: 0 24px 24px; text-align: center; }
+  .meet h1 { font-size: 26px; font-weight: 600; }
+  .opening { max-width: 620px; max-height: 34vh; overflow-y: auto; margin-top: 8px; }
+  .starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
+  .starters button { white-space: normal; min-height: 38px; }
   .work { flex: 1; min-height: 0; display: flex; }
   section { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .view { flex: 1; }

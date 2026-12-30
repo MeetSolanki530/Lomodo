@@ -125,7 +125,7 @@ export function httpChat(url: string, request: typeof fetch = fetch): StreamChat
         // The closing words after a file need no thoughts.
         chat_template_kwargs: { enable_thinking: chat.effort !== 'off' && !after.length },
         ...(['off', 'on'].includes(chat.effort) || after.length ? {} : { reasoning_effort: chat.effort }),
-        ...(skills.length ? { skills } : {}), ...(chat.project ? { project: chat.project } : {}), ...(choices ? { choose: true } : {}), ...(chat.makes ? { makes: true } : {}), ...(chat.learn ? { learn: true } : {}),
+        ...(skills.length ? { skills } : {}), ...(chat.project ? { project: chat.project } : {}), ...(choices ? { choose: true } : {}), ...(chat.makes ? { makes: true } : {}), ...(chat.learn ? { learn: true } : {}), ...(chat.character ? { character: chat.character } : {}),
       }),
     });
     /** Sends the question, and leaves out the oldest messages when they do not fit. */

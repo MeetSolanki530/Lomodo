@@ -33,7 +33,7 @@
       return body && typeof body === 'object' && !Array.isArray(body) ? (body as Body) : null;
     } catch { return null; }
   });
-  const id = $derived(tester.idOf(call).trim() || (call.path.startsWith('/files/') ? 'file_id' : call.path.startsWith('/skills/') ? 'skill-name' : call.path.startsWith('/runs/') ? 'run_id' : call.path.startsWith('/agents/') ? 'agent-name' : 'resp_id'));
+  const id = $derived(tester.idOf(call).trim() || (call.path.startsWith('/files/') ? 'file_id' : call.path.startsWith('/skills/') ? 'skill-name' : call.path.startsWith('/runs/') ? 'run_id' : call.path.startsWith('/agents/') ? 'agent-name' : call.path.startsWith('/characters/') ? 'character-name' : 'resp_id'));
   const code = (key: string) => (call.id === 'realtime' || !request ? '' : example(language, call.id, app.status?.address ?? '', key, id, request));
 
   function send() {

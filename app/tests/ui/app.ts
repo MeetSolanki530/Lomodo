@@ -1,4 +1,4 @@
-import { expect, test as base } from '@playwright/test';
+import { type Page, expect, test as base } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,20 @@ import { testDecider, testEars, testEmbedder, testHelper, testModel, testWhisper
 import { startHub } from '../fixtures/hub.ts';
 
 export { expect };
+/** Opens a page from the menu, or from More when it stands there. */
+export async function openPage(page: Page, screen: string) {
+  const nav = page.getByRole('navigation');
+  const entry = nav.getByRole('button', { name: screen, exact: true }).first();
+  if (!(await entry.isVisible())) await nav.getByRole('button', { name: 'More', exact: true }).click();
+  await entry.click();
+}
+/** Opens a tab of the API page. */
+export async function openTab(page: Page, name: string) {
+  const tab = page.getByRole('tab', { name, exact: true });
+  if (await tab.isVisible()) return tab.click();
+  await page.locator('main').getByRole('button', { name: 'More', exact: true }).click();
+  await page.locator('#more-tabs').getByRole('button', { name, exact: true }).click();
+}
 const project = resolve(import.meta.dirname, '../..');
 
 /** Each test gets the real service, with its own folder, a small engine and a small model site. */

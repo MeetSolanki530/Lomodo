@@ -2,10 +2,10 @@ import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeZip } from '../../src/lib/zip.ts';
-import { expect, test } from './app.ts';
+import { expect, openPage, test } from './app.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
-const open = (page: Page, screen: string) => page.getByRole('navigation').getByRole('button', { name: screen, exact: true }).click();
+const open = openPage;
 async function load(page: Page) {
   await button(page, 'Load Alpha 1B').click();
   await expect(page.locator('form [popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 });

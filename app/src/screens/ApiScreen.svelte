@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import ApiConnection from '../components/ApiConnection.svelte';
   import Calls from '../components/api/Calls.svelte';
   import Code from '../components/api/Code.svelte';
@@ -11,18 +11,18 @@
   import Icon from '../components/Icon.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import type { Language } from '../lib/examples.ts';
-  import { Once, type Request, type Tab, Talk, tabs } from '../lib/playground.svelte.ts';
+  import { FIRST_TABS, Once, type Request, type Tab, Talk, tabs } from '../lib/playground.svelte.ts';
   import { strings } from '../lib/strings.ts';
 
   let { app }: { app: App } = $props();
   const text = strings.api;
   // svelte-ignore state_referenced_locally
-  const talks = { chat: new Talk(app, false), agents: new Talk(app, true) };
+  const talks = { chat: new Talk(app, 'chat'), characters: new Talk(app, 'characters'), agents: new Talk(app, 'agents') };
   // svelte-ignore state_referenced_locally
   const once = new Once(app);
   // For the names of agents.
   onMount(() => void app.studio.load());
-  onDestroy(() => { once.close(); talks.chat.stop(); talks.agents.stop(); });
+  onDestroy(() => { once.close(); Object.values(talks).forEach((t) => t.stop()); });
   let chosen = $state<Tab | null>(null);
   /** Starts with what the loaded model can do. */
   const tab = $derived<Tab>(chosen ?? (!app.usable || app.model!.chats ? 'chat' : app.model!.embeds ? 'embeddings' : app.model!.decides ? 'decisions' : 'speech'));
@@ -30,22 +30,29 @@
   let code = $state(false);
   /** Of the pages with a single request. */
   let single = $state<Request | null>(null);
-  const talk = $derived(tab === 'chat' || tab === 'agents' ? talks[tab] : null);
+  const talk = $derived(tab === 'chat' || tab === 'agents' || tab === 'characters' ? talks[tab] : null);
   const request = $derived(talk ? talk.request : single);
-  function open(next: Tab) { once.close(); single = null; chosen = next; }
+  /** The open one always stands in the bar. */
+  const bar = $derived(tabs.filter((one, i) => i < FIRST_TABS || one === tab));
+  let more = $state<HTMLElement>();
+  function open(next: Tab) { more?.hidePopover(); once.close(); single = null; chosen = next; }
   /** The arrows move between the tabs. */
   function move(event: KeyboardEvent) {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
     if (!step) return;
-    open(tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length]!);
-    (event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role=tab]')[tabs.indexOf(tab)]?.focus();
+    const row = event.currentTarget as HTMLElement;
+    open(bar[(bar.indexOf(tab) + step + bar.length) % bar.length]!);
+    void tick().then(() => row.querySelector<HTMLElement>('[aria-selected=true]')?.focus());
   }
 </script>
 
 {#if app.settings}
   <div class="api">
     <header>
-      <div class="tabs" role="tablist" aria-label={text.play.tabsLabel} tabindex="-1" onkeydown={move}>{#each tabs as one (one)}<button class="plain" role="tab" aria-selected={tab === one} tabindex={tab === one ? 0 : -1} onclick={() => open(one)}>{text.play.tabs[one]}</button>{/each}</div>
+      <div class="tabs" role="tablist" aria-label={text.play.tabsLabel} tabindex="-1" onkeydown={move}>{#each bar as one (one)}<button class="plain" role="tab" aria-selected={tab === one} tabindex={tab === one ? 0 : -1} onclick={() => open(one)}>{text.play.tabs[one]}</button>{/each}</div>
+      <button class="plain opener more" popovertarget="more-tabs">{text.play.moreTabs}<Icon name="down" /></button>
+      <div id="more-tabs" class="menu" popover bind:this={more} aria-label={text.play.moreTabs}>{#each tabs.filter((one) => !bar.includes(one)) as one (one)}<button class="plain row" onclick={() => open(one)}>{text.play.tabs[one]}</button>{/each}</div>
+      <span class="gap"></span>
       <ApiConnection {app} />
       {#if tab !== 'calls'}<button class={['opener', { primary: !code }]} aria-pressed={code} onclick={() => (code = !code)}><Icon name="api" />{text.play.code}</button>{/if}
     </header>
@@ -66,7 +73,10 @@
 <style>
   .api { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   header { flex: none; display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 16px 0 10px; border-bottom: 1px solid var(--line); }
-  .tabs { flex: 1; min-width: 0; align-self: stretch; display: flex; overflow-x: auto; scrollbar-width: none; }
+  .gap { flex: 1; }
+  .more { color: var(--muted); }
+  .menu[popover] { position-area: bottom span-right; margin: 6px 0; min-width: 190px; }
+  .tabs { flex: 0 1 auto; min-width: 0; align-self: stretch; display: flex; overflow-x: auto; scrollbar-width: none; }
   .tabs button { flex: none; min-height: 56px; padding: 0 13px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); }
   .tabs button:focus-visible { outline-offset: -3px; }
   .tabs [aria-selected='true'] { color: var(--text); font-weight: 600; border-bottom-color: var(--action); }

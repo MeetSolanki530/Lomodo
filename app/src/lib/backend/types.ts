@@ -179,6 +179,8 @@ export interface ChatSummary {
   call?: CallFacts;
   /** The id of its project. */
   project?: string;
+  /** The id of the character that answers. */
+  character?: string;
 }
 
 export interface Chat extends ChatSummary {
@@ -224,6 +226,39 @@ export interface Rating {
   /** Counts for every answer, and not only for questions like this one. */
   all: boolean;
   created: number;
+}
+
+/** Somebody to chat with: a persona for the model. */
+export interface Character {
+  id: string;
+  name: string;
+  /** What other apps call it: character/ and this. */
+  short: string;
+  /** An emoji. Empty shows the letters of the name. */
+  face: string;
+  /** A data address. It comes before the emoji. */
+  picture: string;
+  /** #rrggbb, of the tile behind the face. */
+  colour: string;
+  /** One line for people. The model does not get it. */
+  about: string;
+  who: string;
+  manner: string;
+  /** What it does, and never does. */
+  rules: string;
+  /** What it says at the start of a chat. */
+  first: string;
+  /** Other beginnings. */
+  firsts: string[];
+  examples: { you: string; they: string }[];
+  /** Things to ask, shown at the start. */
+  starters: string[];
+  /** Empty is the model in use. */
+  model: string;
+  temperature: number | null;
+  /** Who made it, when it came as a card. */
+  maker: string;
+  updated: number;
 }
 
 export interface SkillFile { path: string; bytes: number; /** It could be run. */ program: boolean }
@@ -292,6 +327,8 @@ export interface Settings {
   cliAccent: string;
   /** How much of its colour the window shows. */
   tint: 'little' | 'normal' | 'medium';
+  /** Pages that stand in the menu beside the usual ones. The others are under More. */
+  pinned: string[];
   /** The list of chats is shown beside the chat. */
   sidebar: boolean;
   /** Writes in any program what is said while the keys are held. */
@@ -378,6 +415,8 @@ export interface ChatRequest {
   /** The service adds their text. */
   skills?: string[];
   project?: string;
+  /** The id of a character, or one that is not saved yet. */
+  character?: string | Character;
   /** The model may choose more skills by itself. */
   choose?: boolean;
   /** The model may make files. */
@@ -409,6 +448,7 @@ export type AppEvent =
   | { type: 'settings'; settings: Settings }
   | { type: 'skills'; skills: Skill[] }
   | { type: 'projects'; projects: Project[] }
+  | { type: 'characters'; characters: Character[] }
   | { type: 'agent'; event: RunEvent };
 
 /** An event of live voice, as OpenAI describes it. 'open' comes from us. */
@@ -462,6 +502,13 @@ export interface Calls extends AgentCalls {
   removeProject(id: string, chats: 'keep' | 'delete'): Promise<void>;
   addProjectFile(project: string, file: { name: string; bytes: number; text: string }): Promise<void>;
   removeProjectFile(project: string, file: string): Promise<void>;
+  characters(): Promise<Character[]>;
+  /** Gives it back as it was saved. Without a name for apps it gets one. */
+  saveCharacter(character: Character): Promise<Character>;
+  /** Its chats stay, and go on without it. */
+  removeCharacter(id: string): Promise<void>;
+  /** Saves a file in the folder for downloads, and tells where. 'data' is base64. */
+  saveBytes(name: string, data: string): Promise<string>;
   skills(): Promise<Skill[]>;
   /** 'before' is the name it had, or null for a new one. */
   saveSkill(before: string | null, skill: NewSkill): Promise<void>;

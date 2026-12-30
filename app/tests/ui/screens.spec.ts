@@ -1,9 +1,9 @@
 import type { Page } from '@playwright/test';
 import { wavBytes } from '../../src/lib/wav.ts';
-import { expect, test } from './app.ts';
+import { expect, openPage, openTab, test } from './app.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
-const open = (page: Page, screen: string) => page.getByRole('navigation').getByRole('button', { name: screen, exact: true }).click();
+const open = openPage;
 async function load(page: Page) {
   await button(page, 'Load Alpha 1B').click();
   await ready(page, 'Alpha 1B');
@@ -30,7 +30,7 @@ for (const theme of ['light', 'dark'] as const) {
     await load(page);
     await ask(page, 'What does this test show?');
     await expect(button(page, 'Try again')).toBeVisible();
-    for (const screen of ['Chat', 'Talk', 'Agents', 'Transcribe', 'Models', 'Downloads', 'Embeddings', 'Decisions', 'API', 'Settings']) {
+    for (const screen of ['Chat', 'Talk', 'Characters', 'Agents', 'Transcribe', 'Models', 'Downloads', 'Skills', 'Embeddings', 'Decisions', 'API', 'Settings']) {
       await open(page, screen);
       if (screen === 'Models') {
         await button(page, /Beta-2B/).click();
@@ -126,7 +126,7 @@ test.describe('with a model that hears and speaks', () => {
     await expect(button(page, 'Read aloud')).toBeVisible();
     await page.screenshot({ path: 'shots/voice.png' });
     await open(page, 'API');
-    await page.getByRole('tab', { name: 'Full API list' }).click();
+    await openTab(page, 'Full API list');
     await button(page, /Write down a recording$/).click();
     await button(page, 'Send').click();
     await expect(page.locator('main').getByRole('status').last()).toContainText('Hello from my own PC.');
@@ -269,7 +269,7 @@ test('opening the thinking stays where it is, and the list of chats can be hidde
 test('API: the code is always the request beside it', async ({ page }) => {
   await load(page);
   await open(page, 'API');
-  await page.getByRole('tab', { name: 'Full API list' }).click();
+  await openTab(page, 'Full API list');
   const request = page.getByLabel('Request', { exact: true });
   const code = page.getByRole('tabpanel');
   await expect(code).toContainText('content": "My bread dough');
@@ -638,9 +638,9 @@ test('API: an agent and speech have their own pages', async ({ page }) => {
   await expect(page.getByText('Load a model that hears speech to try this.')).toBeVisible();
   await page.getByRole('radio', { name: 'Text to speech' }).click();
   await expect(page.getByLabel('Text to read')).toBeVisible();
-  await page.getByRole('tab', { name: 'Embed texts' }).click();
+  await openTab(page, 'Embed texts');
   await expect(page.getByText('Load an embedding model to try this.')).toBeVisible();
-  await page.getByRole('tab', { name: 'Decide' }).click();
+  await openTab(page, 'Decide');
   await page.getByLabel('Kind').selectOption('On a scale');
   await expect(page.getByLabel('Levels from low to high, one per line')).toHaveValue(/right now/);
   await page.setViewportSize({ width: 760, height: 560 });
@@ -657,7 +657,7 @@ test('API: real address, new key, and a test request', async ({ page }) => {
   await expect(key).toHaveAttribute('type', 'password');
   const old = await key.inputValue();
   await page.keyboard.press('Escape');
-  await page.getByRole('tab', { name: 'Full API list' }).click();
+  await openTab(page, 'Full API list');
   const status = page.locator('main').getByRole('status').last();
   // The first call is open from the start.
   await button(page, /Chat with a model$/).click();
@@ -785,7 +785,7 @@ test.describe('with an embedding model', () => {
     await expect(page.getByRole('alert')).toContainText('at most 2048');
     await expect(rows).toHaveCount(2);
     await open(page, 'API');
-    await page.getByRole('tab', { name: 'Full API list' }).click();
+    await openTab(page, 'Full API list');
     await button(page, 'Send').click();
     await expect(page.locator('main').getByRole('status').last()).toContainText('"embedding"');
     await page.screenshot({ path: 'shots/embeddings-api.png' });
@@ -1047,7 +1047,7 @@ test.describe('with a decision model', () => {
     await page.screenshot({ path: 'shots/small-decisions-found.png' });
     await page.setViewportSize({ width: 1280, height: 720 });
     await open(page, 'API');
-    await page.getByRole('tab', { name: 'Full API list' }).click();
+    await openTab(page, 'Full API list');
     await button(page, 'Send').click();
     const status = page.locator('main').getByRole('status').last();
     await expect(status).toContainText('angry: yes 90%, no 10%');
@@ -1120,7 +1120,7 @@ test.describe('with a speech model', () => {
     await expect(page.getByLabel('Message')).toBeDisabled();
     await page.screenshot({ path: 'shots/transcribe-chat.png' });
     await open(page, 'API');
-    await page.getByRole('tab', { name: 'Full API list' }).click();
+    await openTab(page, 'Full API list');
     await button(page, 'Send').click();
     await expect(page.locator('main').getByRole('status').last()).toContainText('Hello from my own PC.');
   });
@@ -1140,7 +1140,7 @@ test('Whisper is downloaded, loaded and used', async ({ page }) => {
   await page.locator('input[type=file]').setInputFiles({ name: 'note.wav', mimeType: 'audio/wav', buffer: Buffer.from(wavBytes(Float32Array.from({ length: 32_000 }, (_, i) => 0.3 * Math.sin(i / 4)), 16_000)) });
   await expect(page.getByRole('log')).toHaveText('Hello from GPU. auto end');
   await open(page, 'API');
-  await page.getByRole('tab', { name: 'Full API list' }).click();
+  await openTab(page, 'Full API list');
   // The call that fits the model is open already.
   await page.getByLabel('Test', { exact: true }).selectOption('Subtitles');
   await button(page, 'Send').click();
@@ -1153,7 +1153,7 @@ test.describe('sound for other apps', () => {
   test('a recording in a request, and one that is uploaded first', async ({ page }) => {
     await button(page, /Omni/).click();
     await open(page, 'API');
-    await page.getByRole('tab', { name: 'Full API list' }).click();
+    await openTab(page, 'Full API list');
     await button(page, /Ask, and keep the answer$/).click();
     await page.getByLabel('Test', { exact: true }).selectOption('Recording');
     await expect(page.getByLabel('Request')).toHaveValue(/base64,SAMPLE/);
@@ -1206,7 +1206,7 @@ test('give a model a short name for other apps', async ({ page }) => {
   await expect(name).toHaveText('my-alpha');
   await button(page, 'Load: Alpha 1B').click();
   await open(page, 'API');
-  await page.getByRole('tab', { name: 'Full API list' }).click();
+  await openTab(page, 'Full API list');
   await expect(page.locator('pre')).toContainText('model="my-alpha"');
   await expect(page.getByLabel('Start without a window', { exact: true })).toHaveValue('lomodo serve my-alpha');
   await open(page, 'Downloads');
@@ -1344,7 +1344,7 @@ test('settings stay after a restart of the page', async ({ page }) => {
   await expect(page.getByLabel('Closing the window')).toHaveValue('tray');
   await expect(page.getByLabel('When an app names another model')).toHaveValue('refuse');
   await open(page, 'API');
-  await page.getByRole('tab', { name: 'Full API list' }).click();
+  await openTab(page, 'Full API list');
   await expect(page.getByLabel('Start without a window', { exact: true })).toHaveValue('lomodo serve');
   await page.screenshot({ path: 'shots/api-serve.png' });
 });

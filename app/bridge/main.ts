@@ -153,6 +153,7 @@ async function command([name, ...rest]: string[]): Promise<boolean> {
     case 'list': case 'ls': actions.list(); break;
     case 'agents': actions.agents(); break;
     case 'skills': actions.skills(); break;
+    case 'characters': actions.characters(); break;
     case 'show': actions.show(wanted); break;
     case 'pull': await actions.pull(wanted); break;
     case 'rm': await actions.remove(wanted); break;

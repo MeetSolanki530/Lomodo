@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { Complaint, Message } from '../lib/backend/types.ts';
+  import type { Character, Complaint, Message } from '../lib/backend/types.ts';
+  import Face from './Face.svelte';
   import MadeFile from './MadeFile.svelte';
   import Rate from './Rate.svelte';
   import { seconds } from '../lib/format.ts';
@@ -11,8 +12,8 @@
 
   interface Props { message: Message; live?: boolean; last?: boolean; canSpeak?: boolean; speaking?: boolean; onretry: () => void; onspeak: () => void; waiting?: string;
     /** Something was said after the answer to this question. */ later?: boolean; canAsk?: boolean; onask: (words: string, apart: boolean) => void; onbranch: () => void;
-    /** Letters of a file that is being written. */ writing?: number; onrate?: (good: boolean | null, why?: { reasons: Complaint[]; note: string; all: boolean }) => void; onsave?: (file: { name: string; text: string }) => Promise<string | null> }
-  let { message, live = false, last = false, canSpeak = false, speaking = false, onretry, onspeak, waiting, later = false, canAsk = false, onask, onbranch, writing = 0, onrate, onsave }: Props = $props();
+    /** Who answers. */ character?: Character | null; /** Letters of a file that is being written. */ writing?: number; onrate?: (good: boolean | null, why?: { reasons: Complaint[]; note: string; all: boolean }) => void; onsave?: (file: { name: string; text: string }) => Promise<string | null> }
+  let { message, live = false, last = false, canSpeak = false, speaking = false, onretry, onspeak, waiting, later = false, canAsk = false, onask, onbranch, character = null, writing = 0, onrate, onsave }: Props = $props();
   const text = strings.chat;
   let copied = $state(false);
   /** The question while it is being changed. */
@@ -98,7 +99,8 @@
     {/if}
   </div>
 {:else}
-  <div class="answer" data-content>
+  <div class={['answer', { played: character }]} data-content>
+    {#if character}<span class="of"><Face {character} size={32} /></span>{/if}
     {#if message.read}<p class="muted used"><Icon name="file" />{strings.projects.read(message.read)}</p>{/if}
     {#if message.skills?.length}<p class="muted used"><Icon name="skills" />{strings.skills.used(message.skills)}</p>{/if}
     {#if message.thinking}
@@ -141,6 +143,8 @@
   .bubble { padding: 10px 16px; background: var(--hover); border-radius: 8px; font-size: 16px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
   img { display: block; max-width: 100%; max-height: 180px; border-radius: 4px; }
   .answer { min-width: 0; padding-top: 16px; }
+  .played { position: relative; margin-top: 12px; padding-top: 5px; padding-left: 46px; }
+  .of { position: absolute; top: 0; left: 0; }
   .used { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13px; }
   .used :global(svg) { width: 16px; height: 16px; }
   .given { max-width: 100%; margin: 0; }

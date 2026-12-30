@@ -15,8 +15,8 @@
 </script>
 
 <Fold id="how" title={talk.agents ? text.extra : text.instructions}><textarea class="scroll" aria-labelledby="how" placeholder={talk.agents ? text.extraHint : text.instructionsHint} bind:value={s.instructions}></textarea></Fold>
-<Fold title={talk.agents ? strings.agents.stepKinds.agent : text.model}>
-  <label class="line">{talk.agents ? text.which : text.name}<select value={talk.name} onchange={(e) => (s.model = e.currentTarget.value)}>{#each talk.models as one (one.id)}<option value={one.id}>{one.name}</option>{:else}<option value="">{talk.agents ? text.noAgents : text.noModels}</option>{/each}</select></label>
+<Fold title={talk.kind === 'characters' ? strings.characters.they : talk.agents ? strings.agents.stepKinds.agent : text.model}>
+  <label class="line">{talk.agents ? text.which : text.name}<select value={talk.name} onchange={(e) => (s.model = e.currentTarget.value)}>{#each talk.models as one (one.id)}<option value={one.id}>{one.name}</option>{:else}<option value="">{talk.kind === 'characters' ? text.noCharacters : talk.agents ? text.noAgents : text.noModels}</option>{/each}</select></label>
   <label class="line">{text.form}<select value={s.form} onchange={(e) => (s.form = e.currentTarget.value as Form)}>{#each forms as form (form)}<option value={form}>{text.forms[form]}</option>{/each}</select></label>
   {#if !talk.agents}
     {#if efforts.length}<label class="line">{strings.thinking.label}<select bind:value={s.effort}><option value="">{text.usual}</option>{#each efforts as level (level)}<option value={level}>{strings.thinking.levels[level] ?? level}</option>{/each}</select></label>{/if}

@@ -6,7 +6,7 @@ export type Body = Record<string, unknown>;
 /** Live voice is a WebSocket, which needs a whole program. */
 type Shown = Exclude<EndpointId, 'realtime'>;
 /** No package knows these calls, so the code sends plain requests. */
-const plain: Shown[] = ['agents', 'makeAgent', 'runAgent', 'runs', 'run', 'approve'];
+const plain: Shown[] = ['agents', 'makeAgent', 'runAgent', 'runs', 'run', 'approve', 'characters', 'makeCharacter', 'character', 'removeCharacter'];
 const endpoint = (id: Shown) => groups.flatMap((g) => g.endpoints).find((e) => e.id === id)!;
 const isAnthropic = (id: EndpointId) => id === 'messages' || id === 'countTokens';
 
@@ -73,7 +73,7 @@ function call(id: Shown, name: string, body: Body): Code {
   const tools = Array.isArray(body.tools) && body.tools.length > 0;
   const both = ({ python, javascript }: Code, variable: string, py: string, js: string): Code => ({ python: `${variable} = ${python}\n${py}`, javascript: `const ${variable} = ${javascript};\n${js}` });
   switch (id) {
-    case 'agents': case 'makeAgent': case 'runAgent': case 'runs': case 'run': case 'approve': return { python: '', javascript: '' };
+    case 'agents': case 'makeAgent': case 'runAgent': case 'runs': case 'run': case 'approve': case 'characters': case 'makeCharacter': case 'character': case 'removeCharacter': return { python: '', javascript: '' };
     case 'chat': return both(make('client.chat.completions.create', 'client.chat.completions.create'), 'reply',
       stream ? `for part in reply:\n    for choice in part.choices:\n        print(${tools ? 'choice.delta.tool_calls or ' : ''}choice.delta.content or "", end="", flush=True)` : tools ? 'message = reply.choices[0].message\nprint(message.tool_calls or message.content)' : 'print(reply.choices[0].message.content)',
       stream ? `for await (const part of reply) {\n  for (const { delta } of part.choices) process.stdout.write(${tools ? 'delta.tool_calls ? JSON.stringify(delta.tool_calls) : ' : ''}delta.content ?? "");\n}` : tools ? 'const { message } = reply.choices[0];\nconsole.log(message.tool_calls ?? message.content);' : 'console.log(reply.choices[0].message.content);');
@@ -116,7 +116,7 @@ function request(language: 'Python' | 'JavaScript', id: Shown, address: string, 
   const { method, path, body: sends } = endpoint(id);
   const url = `${address}/v1${path.replace(':id', name)}`;
   const stream = body.stream === true;
-  const read = { agents: ['["data"]', '.data'], runs: ['["data"]', '.data'], runAgent: ['["output"]', '.output'] }[id as string] ?? ['', ''];
+  const read = { agents: ['["data"]', '.data'], characters: ['["data"]', '.data'], runs: ['["data"]', '.data'], runAgent: ['["output"]', '.output'] }[id as string] ?? ['', ''];
   if (language === 'Python') return `import requests
 
 reply = requests.${method.toLowerCase()}(

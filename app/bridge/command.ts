@@ -1,5 +1,5 @@
 import type { Agent } from '../src/lib/backend/agents.ts';
-import type { Download, Model, RepoFile, Settings, Skill, Status } from '../src/lib/backend/types.ts';
+import type { Download, Model, RepoFile, Character, Settings, Skill, Status } from '../src/lib/backend/types.ts';
 import { gigabytes, memoryGb, thousands } from '../src/lib/format.ts';
 import { version } from '../src/lib/releases.ts';
 import { bar, bold, gpu, grey, inked, main, pad, ram, sign } from './ink.ts';
@@ -22,6 +22,8 @@ export const usage = `Lomodo ${version}
   lomodo rm <model>               Delete a model from this PC.
 
   lomodo agents                   Show your agents.
+  lomodo run character/<name>     Chat with one of your characters.
+  lomodo characters               Show your characters.
   lomodo skills                   Show your skills. Start a question with / and its name to use one.
 
   lomodo colour [name]            Choose the colour of this text, also as #rrggbb.
@@ -60,6 +62,20 @@ export function pickAgent(agents: Agent[], models: Model[], wanted: string): Age
   throw new Error(!agents.length ? NO_AGENTS : `${found.length ? `Several agents match "${name}". Type more of the name.` : `No agent matches "${name}".`}\n\n${agentList(found.length ? found : agents, models)}`);
 }
 export const agentsText = (agents: Agent[], models: Model[]) => (agents.length ? agentList(agents, models) : NO_AGENTS);
+
+const NO_CHARACTERS = 'There is no character yet. Make one on the Characters page of Lomodo.';
+export const charactersText = (all: Character[]) => {
+  if (!all.length) return NO_CHARACTERS;
+  const wide = Math.max(...all.map((c) => c.short.length));
+  return all.map((c) => `${main('character/')}${pad(main(c.short), wide)}   ${c.name}${c.about ? grey(`, ${c.about}`) : ''}`).join('\n');
+};
+export function pickCharacter(all: Character[], wanted: string): Character {
+  const name = wanted.replace(/^character\//i, '').toLowerCase();
+  const found = all.filter((c) => c.short === name);
+  const near = found.length ? found : name ? all.filter((c) => c.short.includes(name) || c.name.toLowerCase().includes(name)) : [];
+  if (near.length === 1) return near[0]!;
+  throw new Error(!all.length ? NO_CHARACTERS : `${near.length ? `Several characters match "${name}". Type more of the name.` : `No character matches "${name}".`}\n\n${charactersText(near.length ? near : all)}`);
+}
 
 /** One line for each skill, by the name that is typed after a slash. */
 export const skillsText = (skills: Skill[]) => {

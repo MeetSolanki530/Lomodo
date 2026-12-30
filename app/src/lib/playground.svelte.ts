@@ -6,8 +6,10 @@ import { type Setup, type Turn, bodyFor, broken, said, setup, withFiles } from '
 import { strings } from './strings.ts';
 import { type Shown, exchange } from './tester.svelte.ts';
 
-export type Tab = 'chat' | 'agents' | 'speech' | 'embeddings' | 'decisions' | 'calls';
-export const tabs: Tab[] = ['chat', 'agents', 'speech', 'embeddings', 'decisions', 'calls'];
+export type Tab = 'chat' | 'characters' | 'agents' | 'speech' | 'embeddings' | 'decisions' | 'calls';
+export const tabs: Tab[] = ['chat', 'characters', 'agents', 'speech', 'embeddings', 'decisions', 'calls'];
+/** The others are under More. */
+export const FIRST_TABS = 4;
 /** An answer of the model with how it came. */
 export type Heard = Turn & Partial<Shown>;
 /** Shows how an endpoint is called. Empty where the settings cannot be read. */
@@ -23,15 +25,17 @@ export class Talk {
   images = $state<string[]>([]);
   sounds = $state<string[]>([]);
 
-  constructor(readonly app: App, readonly agents: boolean) {}
+  /** Agents and characters bring their own settings. */
+  readonly agents: boolean;
+  constructor(readonly app: App, readonly kind: 'chat' | 'agents' | 'characters') { this.agents = kind !== 'chat'; }
 
-  readonly models = $derived.by(() => (this.agents ? this.app.studio.agents.map((a) => ({ id: `agent/${a.name}`, name: a.name })) : this.app.models.filter((m) => m.chats).map((m) => ({ id: m.short, name: m.name }))));
+  readonly models = $derived.by(() => (this.kind === 'characters' ? this.app.characters.map((c) => ({ id: `character/${c.short}`, name: c.name })) : this.agents ? this.app.studio.agents.map((a) => ({ id: `agent/${a.name}`, name: a.name })) : this.app.models.filter((m) => m.chats).map((m) => ({ id: m.short, name: m.name }))));
   /** The chosen one, or what is loaded, or the first. */
   readonly name = $derived(this.models.some((m) => m.id === this.setup.model) ? this.setup.model : this.models.find((m) => m.id === this.app.model?.short)?.id ?? this.models[0]?.id ?? '');
   /** What answers in the end. For an agent it is the model of that agent. */
   readonly model = $derived.by<Model | null>(() => {
     if (!this.agents) return this.app.models.find((m) => m.short === this.name) ?? null;
-    const agent = this.app.studio.agents.find((a) => `agent/${a.name}` === this.name);
+    const agent = this.kind === 'characters' ? this.app.characters.find((c) => `character/${c.short}` === this.name) : this.app.studio.agents.find((a) => `agent/${a.name}` === this.name);
     return this.app.models.find((m) => m.id === agent?.model) ?? this.app.model ?? null;
   });
   readonly wrong = $derived(broken(this.setup));
@@ -49,7 +53,7 @@ export class Talk {
     // After an answer the code shows the request that brought it.
     const asked = open.length ? [...all, ...open] : all.at(-1)?.role === 'assistant' && !this.waits ? all.slice(0, -1) : all;
     const s = this.#setup();
-    return bodyFor(s, withFiles(asked.length ? asked : [said(this.agents ? strings.agents.sampleQuestion : question)], s.form)) as Request;
+    return bodyFor(s, withFiles(asked.length ? asked : [said(this.kind === 'characters' ? this.app.characters.find((c) => `character/${c.short}` === this.name)?.starters[0] ?? strings.agents.sampleQuestion : this.agents ? strings.agents.sampleQuestion : question)], s.form)) as Request;
   });
 
   add() {

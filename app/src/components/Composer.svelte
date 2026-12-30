@@ -11,7 +11,7 @@
   import SkillChips from './SkillChips.svelte';
   import SoundPlayer from './SoundPlayer.svelte';
 
-  let { app, hint = strings.chat.hint }: { app: App; hint?: string } = $props();
+  let { app, hint = strings.chat.hint }: { app: App; hint?: string | undefined } = $props();
   const text = strings.chat;
   let draft = $state('');
   let images = $state<string[]>([]);

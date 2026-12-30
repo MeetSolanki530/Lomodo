@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { type Duplex, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { AgentCalls } from '../src/lib/backend/agents.ts';
-import type { AppEvent, Calls, Settings, Status } from '../src/lib/backend/types.ts';
+import type { AppEvent, Calls, Character, Settings, Status } from '../src/lib/backend/types.ts';
 import { fitOf } from '../src/lib/format.ts';
 import { identity } from '../src/lib/identity.ts';
 import { AgentApi } from './agents/api.ts';
@@ -26,6 +26,8 @@ import { Dictation } from './dictation.ts';
 import { Store, checkSettings, createKey } from './store.ts';
 import { Skills } from './skills.ts';
 import { SkillApi } from './api/skills.ts';
+import { CharacterApi } from './api/characters.ts';
+import { checkCharacter, shortFrom } from './characters.ts';
 import { briefed } from './briefing.ts';
 import { forTraining } from './learning.ts';
 
@@ -99,6 +101,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     settings: (): AppEvent => ({ type: 'settings', settings: store.settings() }),
     update: (): AppEvent => ({ type: 'update', update: updater.news }),
     skills: (): AppEvent => ({ type: 'skills', skills: skills.all() }),
+    characters: (): AppEvent => ({ type: 'characters', characters: store.characters() }),
     projects: (): AppEvent => ({ type: 'projects', projects: store.projects() }),
   };
   const send = (what: keyof typeof make) => {
@@ -165,6 +168,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
   engine.held = (id = '') => (dictate.speaking && !dictate.keeps(id) ? strings.dictation.inUse : '');
   const contextNow = () => engine.status.context || store.settings().context;
   gateway.skills = new SkillApi(skills, contextNow);
+  gateway.characters = new CharacterApi(store, keepCharacter, (id) => { store.removeCharacter(id); send('characters'); }, (id) => library.models().find((m) => m.id === id)?.short ?? null, (name) => gateway.idOf(name));
   gateway.agents = new AgentApi(agents, store, gateway.say);
   agents.runner.on((event) => { if (listeners.size) { const line = `data: ${JSON.stringify({ type: 'agent', event })}\n\n`; listeners.forEach((listener) => listener.write(line)); } });
 
@@ -208,6 +212,10 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     removeProject(id, chats) { store.removeProject(id, chats); send('projects'); },
     addProjectFile(project, file) { store.addProjectFile(project, file); send('projects'); },
     removeProjectFile(project, file) { store.removeProjectFile(project, file); send('projects'); },
+    characters: () => store.characters(),
+    saveCharacter: (character) => keepCharacter(character),
+    removeCharacter(id) { store.removeCharacter(id); send('characters'); },
+    saveBytes(name, data) { const [, plain, type] = /^([\w -]{1,80})\.(png|json)$/.exec(name) ?? []; if (!plain) throw new Error('This name is not possible for a file.'); const file = freeFile(plain, type!); writeFileSync(file, Buffer.from(data, 'base64')); return file; },
     skills: () => skills.all(),
     saveSkill(before, skill) {
       skills.save(before, skill);
@@ -258,6 +266,15 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     installUpdate: () => updater.start(),
     openFolder() { spawn('explorer.exe', [store.settings().folder], { detached: true, stdio: 'ignore' }).unref(); },
   };
+
+  function keepCharacter(given: Character): Character {
+    const others = store.characters();
+    const character = { ...given, name: given.name.trim(), short: given.short.trim() || shortFrom(given.name, others.filter((c) => c.id !== given.id).map((c) => c.short)), updated: Date.now() };
+    checkCharacter(character, others);
+    store.saveCharacter(character);
+    send('characters');
+    return character;
+  }
 
   /** A new file in the folder for downloads. */
   function freeFile(name: string, type: string): string {

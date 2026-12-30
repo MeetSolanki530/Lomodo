@@ -24,9 +24,10 @@
   import TalkScreen from './screens/TalkScreen.svelte';
   import SettingsScreen from './screens/SettingsScreen.svelte';
   import ProjectScreen from './screens/ProjectScreen.svelte';
+  import CharactersScreen from './screens/CharactersScreen.svelte';
   import SkillsScreen from './screens/SkillsScreen.svelte';
 
-  const screens = ['chat', 'talk', 'transcribe', 'embeddings', 'decisions', 'models', 'downloads', 'api', 'settings', 'agents', 'skills'] as const;
+  const screens = ['chat', 'talk', 'transcribe', 'embeddings', 'decisions', 'models', 'downloads', 'api', 'settings', 'agents', 'skills', 'characters'] as const;
   const app = new App(createBackend());
   // Each screen has its own address, so reload, Back and Forward work.
   const fromAddress = () => {
@@ -157,6 +158,7 @@
     {:else if app.screen === 'agents'}{#await import('./screens/AgentsScreen.svelte') then { default: AgentsScreen }}<AgentsScreen {app} />{/await}
     {:else if app.screen === 'models'}<ModelsScreen {app} />
     {:else if app.screen === 'skills'}<SkillsScreen {app} />
+    {:else if app.screen === 'characters'}<CharactersScreen {app} />
     {:else if app.screen === 'project'}{#if app.project}{#key app.project.id}<ProjectScreen {app} project={app.project} />{/key}{:else}<ChatScreen {app} />{/if}
     {:else if app.screen === 'downloads'}<DownloadsScreen {app} />
     {:else if app.screen === 'api'}<ApiScreen {app} />

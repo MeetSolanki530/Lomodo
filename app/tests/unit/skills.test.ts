@@ -154,7 +154,7 @@ describe('what the model reads', () => {
     expect(messages.map((m: { role: string }) => m.role)).toEqual(['system', 'user', 'assistant', 'user']);
     expect(messages[0].content).toMatch(/^Use litres\.[\s\S]*<skill name="table">/);
     expect(messages[1].content).toBe('<file name="oil.txt">\n15W-40\n</file>');
-    expect(messages[3].content).toBe('Hi\n\nUse litres.\nFollow the skill: table.');
+    expect(messages[3].content).toBe('Hi\n\nUse litres.\nFollow the skill table: Use references/columns.md.');
   });
   it('offers only skills that it may choose', () => {
     expect(ask({ choose: true }).tools).toBeUndefined();

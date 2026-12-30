@@ -2,18 +2,18 @@ import type { Socket } from 'node:net';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { buffer } from 'node:stream/consumers';
-import type { Calls, Download, Skill, Status } from '../src/lib/backend/types.ts';
+import type { Calls, Character, Download, Skill, Status } from '../src/lib/backend/types.ts';
 import { accents, isOwn } from '../src/lib/accent.ts';
 import { strings } from '../src/lib/strings.ts';
 import { Answer } from '../src/lib/answer.ts';
 import { httpChat, readEvents } from '../src/lib/backend/sse.ts';
 import { gigabytes } from '../src/lib/format.ts';
 import { AgentBook } from './agents/book.ts';
-import { NOT_RUNNING, agentsText, skillsText, exactModel, modelDetails, modelList, onCpu, pageOf, pickAgent, pickFile, pickModel, statusText } from './command.ts';
+import { NOT_RUNNING, agentsText, charactersText, pickCharacter, skillsText, exactModel, modelDetails, modelList, onCpu, pageOf, pickAgent, pickFile, pickModel, statusText } from './command.ts';
 import { Prose } from './prose.ts';
 import { bar, bold, field, grey, inked, main, red, seen, sign, typed, useColour, wordsFrom } from './ink.ts';
 import { pick } from './picker.ts';
-import { Library } from './models/library.ts';
+import { Library, type LocalModel } from './models/library.ts';
 import { folders, homeFolder, sharedSkills } from './service.ts';
 import { Skills } from './skills.ts';
 import { HEADER, takeKey } from './door.ts';
@@ -69,6 +69,7 @@ function agentsHere() {
 }
 export function agents() { console.log(agentsText(agentsHere(), desk().library.models())); }
 const skillsHere = (store: Store) => new Skills(folders().skills, sharedSkills(), store).all().filter((s) => !s.problem);
+export function characters() { console.log(charactersText(desk().store.characters())); }
 export function skills() { console.log(skillsText(skillsHere(desk().store))); }
 export function show(wanted?: string) { console.log(modelDetails(pickModel(desk().library.models(), wanted, 'show'))); }
 export function key() { console.log(desk().store.settings().key); }
@@ -186,15 +187,24 @@ async function converse(name: string, question: string, ask: Ask, skills: string
   } finally { lines?.close(); }
 }
 
+/** Its own model, or the first one that chats. */
+function characterModel(character: Character, models: LocalModel[]): LocalModel {
+  if (character.model) return models.find((m) => m.id === character.model) ?? (() => { throw new Error(`The model of ${character.name} is no longer on this PC. Choose another one in the app.`); })();
+  const chatty = models.filter((m) => m.chats);
+  if (!chatty.length) throw new Error('There is no chat model on this PC yet. Open Lomodo to find one, or use "lomodo pull".');
+  return chatty[0]!;
+}
+
 /** Chats in the terminal, through the same API as other apps. 'open' starts a Lomodo when none runs. */
 export async function run([wanted, ...words]: string[], open: () => Promise<Opened>) {
   const { store, library } = desk();
   const models = library.models();
   const agent = /^agent\//i.test(wanted ?? '') ? pickAgent(agentsHere(), models, wanted!) : null;
-  const model = agent ? null : pickModel(models, wanted, 'run');
+  const character = /^character\//i.test(wanted ?? '') ? pickCharacter(store.characters(), wanted!) : null;
+  const model = agent ? null : character ? characterModel(character, models) : pickModel(models, wanted, 'run');
   if (model && !model.chats) throw new Error(`${model.name} cannot chat. ${model.embeds ? 'It makes embeddings.' : model.transcribes ? 'It writes down speech.' : 'It answers typed questions.'} Use it in the app or through the API.`);
   const { stdin } = process;
-  const name = agent ? `agent/${agent.name}` : model!.short;
+  const name = agent ? `agent/${agent.name}` : character ? `character/${character.short}` : model!.short;
   const question = words.join(' ') || (typed() ? '' : wordsFrom(await buffer(stdin)).trim());
   if (!question && !typed()) throw new Error(`Type a question, for example: lomodo run ${name} "Why did my bread come out flat?"`);
   // A wrong name is said before the model is loaded.
@@ -213,7 +223,8 @@ export async function run([wanted, ...words]: string[], open: () => Promise<Open
     return response;
   };
   try {
-    await converse(agent?.name ?? model!.name, question, agent ? withAgent(agent.name, send) : withModel(model!.short, send, () => skillsHere(store)), agent ? [] : skillsHere(store).filter((s) => s.on).map((s) => s.name));
+    if (character?.first && !question && seen()) console.error(new Prose().add(character.first.replace(/\{\{char\}\}/gi, character.name).replace(/\{\{user\}\}/gi, 'you'), true));
+    await converse(agent?.name ?? character?.name ?? model!.name, question, agent ? withAgent(agent.name, send) : withModel(name, send, () => skillsHere(store)), agent ? [] : skillsHere(store).filter((s) => s.on).map((s) => s.name));
   } finally {
     if ('close' in at) at.close();
   }
