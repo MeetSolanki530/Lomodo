@@ -31,6 +31,7 @@ export class AgentApi {
     if (!body || !name) return false;
     const form = ({ '/v1/chat/completions': 'chat', '/v1/responses': 'responses', '/v1/messages': 'messages' } as const)[path];
     if (!form) throw new ApiError(400, 'agent_not_supported', 'Agents answer at /v1/chat/completions, /v1/responses, /v1/messages and /v1/agents.', 'model');
+    if (body.skills || (body.container as Item | undefined)?.skills) throw new ApiError(400, 'skill_not_supported', 'An agent has skills of its own. Give them to it on the Agents page of Lomodo.', form === 'messages' ? 'container.skills' : 'skills');
     await answerAs(form, this.#agent(name), body, this.desk.runner, this.log, this.say, response);
     return true;
   }

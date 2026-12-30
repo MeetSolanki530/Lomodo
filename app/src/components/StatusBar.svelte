@@ -69,4 +69,6 @@
   .bar span { display: block; height: 100%; background: var(--gpu); transition: width 250ms ease-out; }
   .bar .cpu { background: var(--spill); }
   @media (max-width: 1000px) { dl { gap: 16px; } .bar { display: none; } }
+  /* Here too, what has no room goes to a line below. */
+  @media (max-width: 700px) { dl:last-child { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; align-content: flex-start; gap: 0 16px; height: 30px; overflow: hidden; } dl:last-child div { height: 30px; } .facts { display: none; } }
 </style>

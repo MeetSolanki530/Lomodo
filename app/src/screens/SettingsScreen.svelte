@@ -4,6 +4,7 @@
   import type { Snippet } from 'svelte';
   import Choice from '../components/Choice.svelte';
   import Progress from '../components/Progress.svelte';
+  import Ratings from '../components/Ratings.svelte';
   import Colours from '../components/Colours.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import type { Settings } from '../lib/backend/types.ts';
@@ -66,6 +67,11 @@
         {@render row(speak.model, 'dictation-model', speak.modelHelp, writer)}
         {@render row(speak.language, 'dictation-language', '', spoken)}
       {/if}
+    </section>
+    <section>
+      <h1>{strings.ratings.heading}</h1>
+      {@render row(strings.ratings.learn, 'learn', strings.ratings.learnHelp, learn)}
+      <Ratings {app} />
     </section>
     <section>
       <h1>{text.groups.apps}</h1>
@@ -152,6 +158,7 @@
   {:else}<button onclick={() => app.findModels('speech')}>{speak.find}</button>{/if}
 {/snippet}
 {#snippet spoken()}<select id="dictation-language" value={s!.dictationLanguage} onchange={(e) => app.change({ dictationLanguage: e.currentTarget.value })}><option value="">{speak.anyLanguage}</option>{#each spokenOnes as code (code)}<option value={code}>{languageName(code)}</option>{/each}</select>{/snippet}
+{#snippet learn()}<input id="learn" type="checkbox" role="switch" aria-describedby="learn-help" checked={s!.learn} onchange={(e) => app.change({ learn: e.currentTarget.checked })} />{/snippet}
 {#snippet startup()}<input id="startup" type="checkbox" role="switch" aria-describedby="startup-help" checked={s!.startup} onchange={(e) => app.change({ startup: e.currentTarget.checked })} />{/snippet}
 {#snippet auto()}
   <select id="auto" aria-describedby="auto-help" value={s!.autoLoad ? 'load' : 'refuse'} onchange={(e) => app.change({ autoLoad: e.currentTarget.value === 'load' })}>

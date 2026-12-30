@@ -442,6 +442,9 @@ export class Engine {
       // The reader's own recording, or a short sample.
       const own = typeof file === 'string' ? /^data:([\w./+-]+)[^,]*,(.*)$/s.exec(file) : null;
       send.append('file', new Blob([own ? Buffer.from(own[2]!, 'base64') : SAMPLE], { type: own?.[1] ?? 'audio/wav' }), 'speech.wav');
+    } else if (path === '/v1/skills' && method === 'POST') {
+      send = new FormData();
+      send.append('files[]', new File(['---\nname: sample-skill\ndescription: Answers as a haiku. Use it to see how skills work.\n---\n\nAnswer every question with one haiku and nothing else.\n'], 'sample-skill/SKILL.md', { type: 'text/markdown' }));
     } else if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
       // As for live voice, the reader sees a short word in place of the recording.

@@ -166,6 +166,7 @@ export class Studio {
   /** What a tool is for and what it takes. */
   infoOf({ from, name }: Pick<ToolUse, 'from' | 'name'>): Pick<ToolInfo, 'description' | 'schema'> | undefined {
     if (from === 'own') return this.toolbox?.own.find((t) => t.name === name);
+    if (from === 'skill') { const skill = this.toolbox?.skills?.find((s) => s.name === name); return skill && { description: skill.description, schema: {} }; }
     if (from !== 'http') return this.toolbox?.servers.find((s) => `mcp:${s.id}` === from)?.live.tools.find((t) => t.name === name);
     const tool = this.toolbox?.http.find((t) => t.name === name);
     return tool && { description: tool.description, schema: { properties: Object.fromEntries(tool.values.map((v) => [v.name, { type: v.type, description: v.about }])), required: tool.values.filter((v) => v.required).map((v) => v.name) } };

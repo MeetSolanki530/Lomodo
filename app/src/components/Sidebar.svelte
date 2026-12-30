@@ -3,19 +3,22 @@
   import { clock } from '../lib/format.ts';
   import { strings } from '../lib/strings.ts';
   import ChatList from './ChatList.svelte';
+  import ProjectList from './ProjectList.svelte';
   import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
 
   let { app }: { app: App } = $props();
   const text = strings.chats;
   /** For every day, the models, and what one needs to build apps. */
-  const groups: Screen[][] = [['chat', 'talk', 'agents', 'transcribe'], ['models', 'downloads'], ['embeddings', 'decisions', 'api']];
+  const groups: Screen[][] = [['chat', 'talk', 'agents', 'transcribe'], ['models', 'downloads', 'skills'], ['embeddings', 'decisions', 'api']];
   const name = (screen: Screen) =>
     screen === 'downloads' && app.running ? strings.running(app.running)
     : screen === 'talk' && app.talking && app.screen !== 'talk' ? strings.talk.going(clock(app.call!.seconds))
     : strings.nav[screen];
 
   // As in other Windows apps: in a narrow window only the icons stay, and the panel opens over the page.
+  /** In a project, the project is marked and not the page. */
+  const at = $derived(app.screen === 'chat' && app.project ? null : app.screen);
   const query = matchMedia('(max-width: 860px)');
   let narrow = $state(query.matches);
   let over = $state(false);
@@ -48,15 +51,15 @@
       <button class="plain icon" aria-label={open ? text.hide : text.show} title={open ? text.hide : text.show} aria-expanded={open} onclick={toggle}><Icon name="side" /></button>
     </div>
     {#each groups as screens}<div class="group">{#each screens as screen (screen)}{@render page(screen)}{/each}</div>{/each}
-    {#if open}<ChatList {app} onopen={() => (over = false)} />
-    {:else}<button class="plain item new" aria-label={text.create} title={text.create} onclick={() => app.openChat(null)}><Icon name="plus" /></button>{/if}
+    {#if open}<ProjectList {app} onopen={() => (over = false)} /><ChatList {app} onopen={() => (over = false)} />
+    {:else}{#if app.projects.length}<button class="plain item new" aria-label={strings.projects.heading} title={strings.projects.heading} onclick={toggle}><Icon name="project" /></button>{/if}<button class={['plain', 'item', { new: !app.projects.length }]} aria-label={text.create} title={text.create} onclick={() => app.openChat(null)}><Icon name="plus" /></button>{/if}
     <div class="last">{@render page('settings')}</div>
   </nav>
 </div>
 
 {#snippet page(screen: Screen)}
-  <button class="plain item" aria-label={name(screen)} title={open ? undefined : name(screen)} aria-current={app.screen === screen ? 'page' : undefined} onclick={() => { app.screen = screen; over = false; }}>
-    <Icon name={screen === 'talk' ? 'phone' : screen} solid={app.screen === screen} />{#if open}<span>{name(screen)}</span>{/if}
+  <button class="plain item" aria-label={name(screen)} title={open ? undefined : name(screen)} aria-current={at === screen ? 'page' : undefined} onclick={() => { if (screen === 'skills') app.skill = null; if (screen === 'chat' && app.screen === 'project') app.projectId = null; app.screen = screen; over = false; }}>
+    <Icon name={screen === 'talk' ? 'phone' : screen} solid={at === screen} />{#if open}<span>{name(screen)}</span>{/if}
   </button>
 {/snippet}
 

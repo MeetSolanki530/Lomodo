@@ -14,6 +14,7 @@ import { isPrivate, readPage, readable, videoOn } from '../../bridge/agents/web.
 import { Gateway } from '../../bridge/api/gateway.ts';
 import { Store } from '../../bridge/store.ts';
 import { graphOf } from '../../src/lib/agents/graph.ts';
+import { Skills } from '../../bridge/skills.ts';
 import type { Agent, Run, RunEvent } from '../../src/lib/backend/agents.ts';
 
 let home: string;
@@ -613,3 +614,44 @@ describe('agents in the API', () => {
   });
 });
 
+
+describe('an agent with skills', () => {
+  const skillsHere = () => {
+    const store = new Store(join(home, 'skills.db'), { folder: home });
+    closers.push(() => store.close());
+    mkdirSync(join(home, 'own'));
+    const skills = new Skills(join(home, 'own'), join(home, 'shared'), store);
+    skills.save(null, { name: 'table', description: 'Makes tables', text: 'Use references/columns.md.' });
+    skills.addFile('table', 'references/columns.md', Buffer.from('item, price'));
+    skills.save(null, { name: 'mail', description: 'Writes mails', text: 'Be brief.' });
+    return skills;
+  };
+  const skill = (name: string) => ({ from: 'skill', name, ask: false });
+  const withSkills = (ask: ReturnType<typeof script>['ask'], skills: Skills) => { const at = desk(ask); at.runner.deps.skills = skills; return at; };
+  it('always follows a single one, and can open its files', async () => {
+    const { ask, asked } = script({ calls: [['read_skill_file', { path: 'references/columns.md' }]] }, 'Done.');
+    const at = withSkills(ask, skillsHere());
+    const run = await finish(at, add(at, { name: 'a', instructions: 'Be kind.', tools: [skill('table')] }), 'Go');
+    expect(asked[0].messages[0].content).toMatch(/^Be kind\.[\s\S]*Use references\/columns\.md\.[\s\S]*read_skill_file opens: references\/columns\.md/);
+    expect(asked[0].tools.map((t: any) => t.function.name)).toEqual(['read_skill_file']);
+    expect(asked[1].messages.at(-1).content).toBe('item, price');
+    expect(names(run)).toContain('tool:table:done');
+    expect(run.output).toBe('Done.');
+  });
+  it('opens the one that fits when it has several, and cannot leave the skill', async () => {
+    const { ask, asked } = script({ calls: [['use_skill', { name: 'mail' }]] }, { calls: [['read_skill_file', { name: 'table', path: '../mail/SKILL.md' }]] }, { calls: [['use_skill', { name: 'other' }]] }, 'Ok.');
+    const at = withSkills(ask, skillsHere());
+    await finish(at, add(at, { name: 'a', tools: [skill('table'), skill('mail')] }), 'Write');
+    expect(JSON.stringify(asked[0].messages)).not.toContain('Be brief');
+    expect(asked[1].messages.at(-1).content).toContain('Be brief.');
+    expect(asked[2].messages.at(-1).content).toMatch(/^Error: There is no/);
+    expect(asked[3].messages.at(-1).content).toMatch(/no skill other/);
+  });
+  it('says at once when a skill is switched off', async () => {
+    const skills = skillsHere();
+    skills.set('mail', { on: false });
+    const at = withSkills(script().ask, skills);
+    const run = await finish(at, add(at, { name: 'a', tools: [skill('mail')] }), 'Go');
+    expect(run).toMatchObject({ state: 'failed', error: expect.stringContaining('switched off') });
+  });
+});

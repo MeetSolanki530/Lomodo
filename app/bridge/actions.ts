@@ -2,19 +2,20 @@ import type { Socket } from 'node:net';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { buffer } from 'node:stream/consumers';
-import type { Calls, Download, Status } from '../src/lib/backend/types.ts';
+import type { Calls, Download, Skill, Status } from '../src/lib/backend/types.ts';
 import { accents, isOwn } from '../src/lib/accent.ts';
 import { strings } from '../src/lib/strings.ts';
 import { Answer } from '../src/lib/answer.ts';
 import { httpChat, readEvents } from '../src/lib/backend/sse.ts';
 import { gigabytes } from '../src/lib/format.ts';
 import { AgentBook } from './agents/book.ts';
-import { NOT_RUNNING, agentsText, exactModel, modelDetails, modelList, onCpu, pageOf, pickAgent, pickFile, pickModel, statusText } from './command.ts';
+import { NOT_RUNNING, agentsText, skillsText, exactModel, modelDetails, modelList, onCpu, pageOf, pickAgent, pickFile, pickModel, statusText } from './command.ts';
 import { Prose } from './prose.ts';
 import { bar, bold, field, grey, inked, main, red, seen, sign, typed, useColour, wordsFrom } from './ink.ts';
 import { pick } from './picker.ts';
 import { Library } from './models/library.ts';
-import { folders, homeFolder } from './service.ts';
+import { folders, homeFolder, sharedSkills } from './service.ts';
+import { Skills } from './skills.ts';
 import { HEADER, takeKey } from './door.ts';
 import { findSeat } from './single.ts';
 import { Store } from './store.ts';
@@ -67,6 +68,8 @@ function agentsHere() {
   try { return book.agents(); } finally { book.close(); }
 }
 export function agents() { console.log(agentsText(agentsHere(), desk().library.models())); }
+const skillsHere = (store: Store) => new Skills(folders().skills, sharedSkills(), store).all().filter((s) => !s.problem);
+export function skills() { console.log(skillsText(skillsHere(desk().store))); }
 export function show(wanted?: string) { console.log(modelDetails(pickModel(desk().library.models(), wanted, 'show'))); }
 export function key() { console.log(desk().store.settings().key); }
 
@@ -158,9 +161,11 @@ interface Opened { load(id: string): Promise<void>; close(): void; status(): Sta
 type Ask = (words: string, signal: AbortSignal, question: (text: string) => Promise<string>) => Promise<void>;
 
 /** Asks once, or goes on line by line until /bye. */
-async function converse(name: string, question: string, ask: Ask) {
+async function converse(name: string, question: string, ask: Ask, skills: string[] = []) {
   const { stdin, stdout } = process;
-  const lines = typed() ? createInterface({ input: stdin, output: stdout, terminal: Boolean(stdin.isTTY && stdout.isTTY), prompt: `\n${main('>')} ` }) : null;
+  const lines = typed() ? createInterface({ input: stdin, output: stdout, terminal: Boolean(stdin.isTTY && stdout.isTTY), prompt: `\n${main('>')} `,
+    // Tab fills in the name of a skill, or shows those that begin like this.
+    completer: (line: string) => (/^\/[\w-]*$/.test(line) ? [skills.map((s) => `/${s} `).filter((s) => s.startsWith(line)), line] : [[], line]) }) : null;
   const answer = (text: string) => (lines ? new Promise<string>((done) => lines.question(text, done)) : Promise.resolve(''));
   let reply: AbortController | null = null;
   const turn = async (words: string) => {
@@ -171,7 +176,7 @@ async function converse(name: string, question: string, ask: Ask) {
   lines?.on('SIGINT', () => { if (reply) reply.abort(); else lines.close(); });
   try {
     if (question || !lines) return await turn(question);
-    console.log(`${sign()} ${bold(name)} is ready. ${grey('Ctrl+C stops an answer, /bye ends the chat.')}`.trimStart());
+    console.log(`${sign()} ${bold(name)} is ready. ${grey(`Ctrl+C stops an answer, /bye ends the chat.${skills.length ? ' Type / and Tab for your skills.' : ''}`)}`.trimStart());
     lines.prompt();
     for await (const line of lines) {
       if (/^\/(bye|exit|quit)$/.test(line.trim())) break;
@@ -192,6 +197,8 @@ export async function run([wanted, ...words]: string[], open: () => Promise<Open
   const name = agent ? `agent/${agent.name}` : model!.short;
   const question = words.join(' ') || (typed() ? '' : wordsFrom(await buffer(stdin)).trim());
   if (!question && !typed()) throw new Error(`Type a question, for example: lomodo run ${name} "Why did my bread come out flat?"`);
+  // A wrong name is said before the model is loaded.
+  if (!agent && question.startsWith('/')) skillIn(question, skillsHere(store));
   const running = await findRunning();
   const at = running ?? await open();
   if (model && (!running || (await running.overview()).status.modelId !== model.id)) {
@@ -206,7 +213,7 @@ export async function run([wanted, ...words]: string[], open: () => Promise<Open
     return response;
   };
   try {
-    await converse(agent?.name ?? model!.name, question, agent ? withAgent(agent.name, send) : withModel(model!.short, send));
+    await converse(agent?.name ?? model!.name, question, agent ? withAgent(agent.name, send) : withModel(model!.short, send, () => skillsHere(store)), agent ? [] : skillsHere(store).filter((s) => s.on).map((s) => s.name));
   } finally {
     if ('close' in at) at.close();
   }
@@ -245,12 +252,35 @@ export async function talk(wanted: string | undefined, open: () => Promise<Opene
   } finally { if ('close' in at) at.close(); }
 }
 
+/** The skill that a line begins with. Null when it does not begin with a slash and a name. 'near' are those that look like it. */
+function skillIn(line: string, all: Skill[]): { found?: Skill; near: Skill[]; rest: string } | null {
+  // A path such as /etc/hosts is no skill.
+  const [, name, rest = ''] = /^\/([\w-]*)(?:\s+([\s\S]*))?$/.exec(line) ?? [];
+  if (name === undefined) return null;
+  const found = all.find((s) => s.name === name.toLowerCase());
+  if (found && !found.on) throw new Error(`The skill ${found.name} is switched off. Switch it on in Lomodo, on the Skills page.`);
+  const near = all.filter((s) => s.on && s.name.includes(name.toLowerCase()));
+  if (!found && !near.length && all.length && name) throw new Error(`There is no skill "${name}". Type "lomodo skills" to see them.`);
+  return { found, near: near.length ? near : all, rest };
+}
+
 type Send = (path: string, body: object, signal?: AbortSignal) => Promise<Response>;
 
-function withModel(model: string, send: Send): Ask {
+function withModel(model: string, send: Send, known: () => Skill[]): Ask {
   const { stdout } = process;
   const messages: { role: string; content: string }[] = [];
-  return async (content, signal) => {
+  /** They stay for the whole chat, as in the app. */
+  const skills: string[] = [];
+  return async (typedIn, signal) => {
+    let content = typedIn;
+    const asked = skillIn(typedIn, known());
+    if (asked) {
+      const { found, near, rest } = asked;
+      if (!found) return void stdout.write(skillsText(near));
+      if (!skills.includes(found.name)) { skills.push(found.name); if (seen()) console.error(`${grey('Skill')}  ${main(found.name)}\n`); }
+      if (!rest.trim()) return;
+      content = rest.trim();
+    }
     messages.push({ role: 'user', content });
     const answer = new Answer(true, () => 0);
     const ink = new Prose();
@@ -261,7 +291,7 @@ function withModel(model: string, send: Send): Ask {
       if (answer.text.length > said) { stdout.write(`${!said && thought ? '\n\n' : ''}${ink.add(answer.text.slice(said))}`); said = answer.text.length; }
     };
     try {
-      const response = await send('/chat/completions', { model, messages, stream: true }, signal);
+      const response = await send('/chat/completions', { model, messages, stream: true, ...(skills.length ? { skills } : {}) }, signal);
       const decoder = new TextDecoder();
       for await (const chunk of response.body!) { answer.add(decoder.decode(chunk, { stream: true })); tell(); }
       stdout.write(ink.add('', true));

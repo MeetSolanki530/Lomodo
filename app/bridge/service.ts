@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -24,15 +24,22 @@ import { strings } from '../src/lib/strings.ts';
 import { write } from './api/whisper.ts';
 import { Dictation } from './dictation.ts';
 import { Store, checkSettings, createKey } from './store.ts';
+import { Skills } from './skills.ts';
+import { SkillApi } from './api/skills.ts';
+import { briefed } from './briefing.ts';
+import { forTraining } from './learning.ts';
 
 export const homeFolder = () => process.env.APP_HOME ?? join(homedir(), identity.folder);
 
 /** Everything the app keeps is in one folder of the user, one subfolder per job. */
 export function folders(home = homeFolder()) {
-  const all = { data: join(home, 'data'), models: join(home, 'models'), engine: join(home, 'engine'), logs: join(home, 'logs') };
+  const all = { data: join(home, 'data'), models: join(home, 'models'), engine: join(home, 'engine'), logs: join(home, 'logs'), skills: join(home, 'skills') };
   Object.values(all).forEach((folder) => mkdirSync(folder, { recursive: true }));
   return all;
 }
+
+/** Skills that other programs on this PC use too. */
+export const sharedSkills = () => join(process.env.APP_HOME ?? homedir(), '.agents', 'skills');
 
 /** Only this page may call the service: not other websites, not other hosts. */
 export function isOwnPage(headers: IncomingMessage['headers']): boolean {
@@ -91,12 +98,15 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     models: (): AppEvent => ({ type: 'models', models: library.models().map(visible) }),
     settings: (): AppEvent => ({ type: 'settings', settings: store.settings() }),
     update: (): AppEvent => ({ type: 'update', update: updater.news }),
+    skills: (): AppEvent => ({ type: 'skills', skills: skills.all() }),
+    projects: (): AppEvent => ({ type: 'projects', projects: store.projects() }),
   };
   const send = (what: keyof typeof make) => {
     if (!listeners.size) return;
     const line = `data: ${JSON.stringify(make[what]())}\n\n`;
     listeners.forEach((listener) => listener.write(line));
   };
+  const skills = new Skills(home.skills, sharedSkills(), store, () => send('skills'));
   const reader = new Reader();
   const updater = new Updater(join(homeFolder(), 'updates'), () => send('update'), onInstall);
   if (onInstall) updater.watch(() => store.settings().updates);
@@ -124,6 +134,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     modelName: (id) => library.models().find((m) => m.id === id)?.short ?? null,
     senses: (id) => { const model = library.models().find((m) => m.id === (id || (engine.status.modelId ?? engine.status.resting))); return model ? { sees: model.vision, hears: model.audioIn } : null; },
     context: () => engine.status.context || store.settings().context,
+    skills,
   }, (name) => gateway.idOf(name));
   dictation = new Dictation({
     settings: () => store.settings(), models: () => library.models(), current: () => engine.status.modelId ?? engine.status.resting,
@@ -152,6 +163,8 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
   const dictate = dictation;
   engine.keeps = (id) => dictate.keeps(id);
   engine.held = (id = '') => (dictate.speaking && !dictate.keeps(id) ? strings.dictation.inUse : '');
+  const contextNow = () => engine.status.context || store.settings().context;
+  gateway.skills = new SkillApi(skills, contextNow);
   gateway.agents = new AgentApi(agents, store, gateway.say);
   agents.runner.on((event) => { if (listeners.size) { const line = `data: ${JSON.stringify({ type: 'agent', event })}\n\n`; listeners.forEach((listener) => listener.write(line)); } });
 
@@ -174,6 +187,48 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     saveChat: (chat) => store.saveChat(chat),
     renameChat: (id, title) => store.renameChat(id, title),
     removeChat: (id) => store.removeChat(id),
+    saveFile(name, text) {
+      const [, plain = 'file', type = 'txt'] = /^(.*?)(?:\.([a-z0-9]{1,10}))?$/i.exec(name.split(/[\\/]/).at(-1)!) ?? [];
+      // A name from a model must not become a program or a place elsewhere.
+      const file = freeFile(plain.replace(/[<>:"|?*\u0000-\u001f]/g, ' ').trim().replace(/^(con|prn|aux|nul|com\d|lpt\d)$/i, '$1-file').replace(/^\.+|[. ]+$/g, '').slice(0, 100) || 'file', /^(exe|dll|com|scr|msi|lnk|pif|cpl|hta|reg)$/i.test(type) ? 'txt' : type);
+      writeFileSync(file, text);
+      return file;
+    },
+    ratings: () => store.ratings(),
+    rate: (rating) => store.rate(rating),
+    removeRating: (id) => store.removeRating(id),
+    exportRatings() {
+      const file = freeFile('lomodo-ratings', 'jsonl');
+      writeFileSync(file, store.ratings().map((r) => `${JSON.stringify(forTraining(r))}\n`).join(''));
+      return file;
+    },
+    moveChat: (id, project) => store.moveChat(id, project),
+    projects: () => store.projects(),
+    saveProject(project) { store.saveProject(project); send('projects'); },
+    removeProject(id, chats) { store.removeProject(id, chats); send('projects'); },
+    addProjectFile(project, file) { store.addProjectFile(project, file); send('projects'); },
+    removeProjectFile(project, file) { store.removeProjectFile(project, file); send('projects'); },
+    skills: () => skills.all(),
+    saveSkill(before, skill) {
+      skills.save(before, skill);
+      if (before && before !== skill.name) renamed(before, skill.name);
+    },
+    setSkill: (name, change) => skills.set(name, change),
+    removeSkill(name) {
+      const user = agents.book.agents().find((a) => a.tools.some((t) => t.from === 'skill' && t.name === name));
+      if (user) throw new Error(`${user.name} uses this skill. Remove it there first.`);
+      skills.remove(name);
+      renamed(name, null);
+    },
+    lookAtSkill: (files) => skills.look(files),
+    addSkill: (draft, on) => skills.add(draft, on),
+    addSkillFile: (name, { path, data }) => skills.addFile(name, path, Buffer.from(data, 'base64')),
+    removeSkillFile: (name, path) => skills.removeFile(name, path),
+    exportSkill(name) {
+      const file = freeFile(name, 'zip');
+      writeFileSync(file, skills.pack(name));
+      return file;
+    },
     settings: () => store.settings(),
     async saveSettings(change) {
       const next = { ...store.settings(), ...change };
@@ -203,6 +258,22 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     installUpdate: () => updater.start(),
     openFolder() { spawn('explorer.exe', [store.settings().folder], { detached: true, stdio: 'ignore' }).unref(); },
   };
+
+  /** A new file in the folder for downloads. */
+  function freeFile(name: string, type: string): string {
+    const place = join(homedir(), 'Downloads');
+    const to = process.env.APP_HOME || !existsSync(place) ? home.data : place;
+    let file = join(to, `${name}.${type}`);
+    for (let i = 2; existsSync(file); i++) file = join(to, `${name} (${i}).${type}`);
+    return file;
+  }
+
+  /** Projects and agents keep a skill that got another name. Null means it is gone. */
+  function renamed(before: string, name: string | null) {
+    for (const project of store.projects()) if (project.skills.includes(before)) store.saveProject({ ...project, skills: project.skills.flatMap((s) => (s !== before ? [s] : name ? [name] : [])) });
+    if (name) for (const agent of agents.book.agents()) if (agent.tools.some((t) => t.from === 'skill' && t.name === before)) agents.book.saveAgent({ ...agent, tools: agent.tools.map((t) => (t.from === 'skill' && t.name === before ? { ...t, name } : t)) });
+    send('projects');
+  }
 
   // Every second while an answer is written, otherwise every four.
   let tick = 0;
@@ -283,7 +354,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
       }
       if (request.url === '/chat' || request.url === '/speech') {
         return await whileOpen(async (signal) => {
-          const answer = request.url === '/chat' ? await engine.chat(body, signal) : await engine.speak(String(JSON.parse(body).input ?? ''), signal);
+          const answer = request.url === '/chat' ? await engine.chat(briefed({ store, skills }, body, contextNow()), signal) : await engine.speak(String(JSON.parse(body).input ?? ''), signal);
           response.writeHead(answer.status, { 'Content-Type': answer.headers.get('content-type') ?? 'application/json' });
           await pipeline(Readable.fromWeb(answer.body as never), response);
         });

@@ -37,7 +37,7 @@ export async function think(page, on) {
 
 export async function attach(page, file) {
   const chosen = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Add image or sound', exact: true }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   const name = typeof file === 'string' ? file : file.name;
   await page.locator('#add-menu').getByRole('button', { name: /\.(png|jpe?g|webp|gif|bmp)$/i.test(name) ? /^Image/ : /^Sound/ }).click();
   await (await chosen).setFiles(file);

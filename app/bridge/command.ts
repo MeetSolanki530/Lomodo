@@ -1,5 +1,5 @@
 import type { Agent } from '../src/lib/backend/agents.ts';
-import type { Download, Model, RepoFile, Settings, Status } from '../src/lib/backend/types.ts';
+import type { Download, Model, RepoFile, Settings, Skill, Status } from '../src/lib/backend/types.ts';
 import { gigabytes, memoryGb, thousands } from '../src/lib/format.ts';
 import { version } from '../src/lib/releases.ts';
 import { bar, bold, gpu, grey, inked, main, pad, ram, sign } from './ink.ts';
@@ -22,6 +22,7 @@ export const usage = `Lomodo ${version}
   lomodo rm <model>               Delete a model from this PC.
 
   lomodo agents                   Show your agents.
+  lomodo skills                   Show your skills. Start a question with / and its name to use one.
 
   lomodo colour [name]            Choose the colour of this text, also as #rrggbb.
   lomodo key                      Show the API key.
@@ -59,6 +60,13 @@ export function pickAgent(agents: Agent[], models: Model[], wanted: string): Age
   throw new Error(!agents.length ? NO_AGENTS : `${found.length ? `Several agents match "${name}". Type more of the name.` : `No agent matches "${name}".`}\n\n${agentList(found.length ? found : agents, models)}`);
 }
 export const agentsText = (agents: Agent[], models: Model[]) => (agents.length ? agentList(agents, models) : NO_AGENTS);
+
+/** One line for each skill, by the name that is typed after a slash. */
+export const skillsText = (skills: Skill[]) => {
+  if (!skills.length) return 'There is no skill yet. Make one on the Skills page of Lomodo.';
+  const wide = Math.max(...skills.map((s) => s.name.length));
+  return skills.map((s) => `${pad(main(s.name), wide)}   ${s.on ? '' : grey('(off) ')}${s.description.replace(/\s+/g, ' ').slice(0, 110)}`).join('\n');
+};
 
 const NO_MODELS = 'There is no model on this PC yet. Open Lomodo to find one, or use "lomodo pull".';
 /** Finds the model that was meant, or says what to type instead. 'verb' is the command that was typed. */

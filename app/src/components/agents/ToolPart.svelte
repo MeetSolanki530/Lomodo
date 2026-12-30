@@ -15,6 +15,7 @@
   const text = strings.agents;
   const server = $derived(studio.toolbox?.servers.find((s) => `mcp:${s.id}` === use.from));
   const info = $derived(studio.infoOf(use));
+  const skill = $derived(use.from === 'skill' ? studio.toolbox?.skills?.find((s) => s.name === use.name) : undefined);
   const fields = $derived(fieldsOf(info?.schema));
   // svelte-ignore state_referenced_locally
   let given = $state<Record<string, string>>(typedFrom(step?.input));
@@ -49,15 +50,16 @@
       {:else}<p class="muted">{text.nothing}</p>{/each}
     {/if}
   {/snippet}
-  {#snippet tabs()}<span class="kind muted">{server?.name ?? text.from[use.from as 'own' | 'http'] ?? text.server}</span><button class="primary opener" disabled={!ready} title={folderMissing ? text.folderFirst : 'Ctrl+Enter'} onclick={run}><Icon name="play" />{text.runStep}</button>{/snippet}
+  {#snippet tabs()}<span class="kind muted">{server?.name ?? text.from[use.from as 'own' | 'http' | 'skill'] ?? text.server}</span>{#if use.from === 'skill'}<button class="opener" onclick={() => { studio.opened = null; studio.app.skill = use.name; studio.app.screen = 'skills'; }}>{text.skillPage}</button>{:else}<button class="primary opener" disabled={!ready} title={folderMissing ? text.folderFirst : 'Ctrl+Enter'} onclick={run}><Icon name="play" />{text.runStep}</button>{/if}{/snippet}
   {#snippet settings()}
     <div class="scroll sheet">
       <p data-content>{info?.description ?? server?.live.error ?? ''}</p>
       {#if folderMissing}<p class="error">{text.folderFirst}</p>{/if}
-      <div><label><input type="checkbox" checked={use.ask} onchange={(e) => change({ ask: e.currentTarget.checked })} />{text.ask}</label><p class="muted">{text.askHelp}</p></div>
+      {#if use.from === 'skill'}<p class="muted">{text.skillHelp}</p>{:else}
+      <div><label><input type="checkbox" checked={use.ask} onchange={(e) => change({ ask: e.currentTarget.checked })} />{text.ask}</label><p class="muted">{text.askHelp}</p></div>{/if}
       <div><label><input type="checkbox" checked={use.off ?? false} onchange={(e) => change({ off: e.currentTarget.checked || undefined })} />{text.offHere}</label><p class="muted">{text.offHelp}</p></div>
-      <div><label><input type="checkbox" checked={use.pinned !== undefined} onchange={(e) => change({ pinned: e.currentTarget.checked ? last ?? '' : undefined })} />{text.pin}</label><p class="muted">{text.pinHelp}</p>
-        {#if use.pinned !== undefined}<textarea class="scroll mono" aria-label={text.pinned} value={use.pinned} oninput={(e) => change({ pinned: e.currentTarget.value })}></textarea>{/if}</div>
+      {#if use.from !== 'skill'}<div><label><input type="checkbox" checked={use.pinned !== undefined} onchange={(e) => change({ pinned: e.currentTarget.checked ? last ?? '' : undefined })} />{text.pin}</label><p class="muted">{text.pinHelp}</p>
+        {#if use.pinned !== undefined}<textarea class="scroll mono" aria-label={text.pinned} value={use.pinned} oninput={(e) => change({ pinned: e.currentTarget.value })}></textarea>{/if}</div>{/if}
     </div>
   {/snippet}
   {#snippet output()}
@@ -71,6 +73,7 @@
       <p class="muted facts">{step.pinned ? `${text.pinned}, ` : ''}{text.states[step.state]}{step.ended ? `, ${span(step.ended - step.began)}` : ''}</p>
       {#if step.error}<p class="error" data-content>{step.error}</p>
       {:else}{#if step.media?.length && studio.run}<Media run={studio.run} refs={step.media} />{/if}<Json value={step.output || text.nothingBack} label={text.output} />{/if}
+    {:else if skill}<Json value={skill.text} label={text.output} />
     {:else}<p class="muted">{text.notRun}</p>{/if}
   {/snippet}
 </Panes>

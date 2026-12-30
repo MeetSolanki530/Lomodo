@@ -234,6 +234,8 @@ code, pre { font-family: var(--mono); font-size: 13px; }
 .segments { display: flex; flex: none; padding: 2px; background: var(--ground); border: 1px solid var(--line); border-radius: 4px; }
 .segments button { min-height: 26px; padding: 0 10px; border: 0; border-radius: 3px; color: var(--muted); }
 .segments [aria-checked='true'], .segments [aria-checked='true']:hover:not(:disabled) { background: var(--selected); color: var(--text); font-weight: 600; }
+/* The icon of a project in its colour, a little nearer to the text so that it is seen on every ground. */
+.sign { color: color-mix(in srgb, var(--of) 78%, var(--text)); }
 .muted { color: var(--muted); }
 .error { color: var(--danger); }
 .hidden-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

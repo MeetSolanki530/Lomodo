@@ -1,5 +1,7 @@
 <script lang="ts">
-  import type { Message } from '../lib/backend/types.ts';
+  import type { Complaint, Message } from '../lib/backend/types.ts';
+  import MadeFile from './MadeFile.svelte';
+  import Rate from './Rate.svelte';
   import { seconds } from '../lib/format.ts';
   import { strings } from '../lib/strings.ts';
   import Formatted from './Formatted.svelte';
@@ -8,13 +10,14 @@
   import SoundPlayer from './SoundPlayer.svelte';
 
   interface Props { message: Message; live?: boolean; last?: boolean; canSpeak?: boolean; speaking?: boolean; onretry: () => void; onspeak: () => void; waiting?: string;
-    /** Something was said after the answer to this question. */ later?: boolean; canAsk?: boolean; onask: (words: string, apart: boolean) => void; onbranch: () => void }
-  let { message, live = false, last = false, canSpeak = false, speaking = false, onretry, onspeak, waiting, later = false, canAsk = false, onask, onbranch }: Props = $props();
+    /** Something was said after the answer to this question. */ later?: boolean; canAsk?: boolean; onask: (words: string, apart: boolean) => void; onbranch: () => void;
+    /** Letters of a file that is being written. */ writing?: number; onrate?: (good: boolean | null, why?: { reasons: Complaint[]; note: string; all: boolean }) => void; onsave?: (file: { name: string; text: string }) => Promise<string | null> }
+  let { message, live = false, last = false, canSpeak = false, speaking = false, onretry, onspeak, waiting, later = false, canAsk = false, onask, onbranch, writing = 0, onrate, onsave }: Props = $props();
   const text = strings.chat;
   let copied = $state(false);
   /** The question while it is being changed. */
   let words = $state<string | null>(null);
-  const empty = $derived(!words?.trim() && !message.images?.length && !message.audio?.length);
+  const empty = $derived(!words?.trim() && !message.images?.length && !message.audio?.length && !message.files?.length);
 
   function ask(apart: boolean) {
     if (empty || !canAsk) return;
@@ -78,6 +81,7 @@
   <div class={['question', { editing: words !== null }]} data-content>
     {#each message.images ?? [] as image}<img src={image} alt={text.attached} />{/each}
     {#each message.audio ?? [] as sound}<div class="sound"><SoundPlayer src={sound} /></div>{/each}
+    {#each message.files ?? [] as file}<details class="given"><summary><Icon name="file" /><span>{file.name}</span></summary><pre class="scroll">{file.text}</pre></details>{/each}
     {#if words !== null}
       <form onsubmit={(e) => { e.preventDefault(); ask(false); }}>
         <textarea aria-label={text.edited} rows="1" bind:value={words} onkeydown={key} {@attach begin}></textarea>
@@ -95,6 +99,8 @@
   </div>
 {:else}
   <div class="answer" data-content>
+    {#if message.read}<p class="muted used"><Icon name="file" />{strings.projects.read(message.read)}</p>{/if}
+    {#if message.skills?.length}<p class="muted used"><Icon name="skills" />{strings.skills.used(message.skills)}</p>{/if}
     {#if message.thinking}
       <details open={thinks || whole} class={{ thinks, passes: thinks && !whole }}>
         <summary onclick={unfold}>{#if thinks}<Mark size={20} does="thinks" />{:else}<Icon name="right" />{/if}<span>{message.thinkingMs === undefined ? text.thinking : text.thought(seconds(message.thinkingMs))}</span>{#if thinks && passed}<span class="time">{text.thinkingFor(passed)}</span>{/if}{#if thinks}<span class="all">{whole ? text.thinkingLess : text.thinkingAll}<Icon name="down" /></span>{/if}</summary>
@@ -102,6 +108,8 @@
       </details>
     {:else if live && !message.text}<p class="muted waits"><Mark size={20} does="thinks" />{waiting ?? text.reading}</p>{/if}
     <Formatted source={message.text} {live} />
+    {#each message.made ?? [] as file}<MadeFile {file} onsave={onsave!} />{/each}
+    {#if writing}<p class="muted waits" role="status"><Mark size={20} does="thinks" />{text.writingFile(writing)}</p>{/if}
     {#if message.error}<p class="error" role="alert">{message.error}</p>{/if}
     {#if message.shortened && !live}<p class="muted note">{text.shortened}</p>{/if}
     {#if message.end === 'full'}<p class="muted note">{text.full}</p>{/if}
@@ -109,6 +117,7 @@
       <div class="after">
         {#if message.text && !live}<button class="plain icon" aria-label={copied ? text.copied : text.copy} title={copied ? text.copied : text.copy} onclick={copy}><Icon name={copied ? 'check' : 'copy'} /></button>{/if}
         {#if canSpeak && message.text && !live}<button class="plain icon" aria-label={speaking ? text.silence : text.speak} title={speaking ? text.silence : text.speak} aria-pressed={speaking} onclick={onspeak}><Icon name={speaking ? 'square' : 'speaker'} /></button>{/if}
+        {#if onrate && message.text && !live}<Rate {message} {onrate} />{/if}
         {#if last && !live}<button class="plain icon" aria-label={text.retry} title={text.retry} onclick={onretry}><Icon name="retry" /></button>{/if}
         {#if message.text && canAsk}<button class="plain icon" aria-label={text.branch} title={text.branch} onclick={onbranch}><Icon name="branch" /></button>{/if}
         {#if message.end === 'stopped'}<span>{text.stopped}</span>{/if}
@@ -132,6 +141,12 @@
   .bubble { padding: 10px 16px; background: var(--hover); border-radius: 8px; font-size: 16px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
   img { display: block; max-width: 100%; max-height: 180px; border-radius: 4px; }
   .answer { min-width: 0; padding-top: 16px; }
+  .used { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13px; }
+  .used :global(svg) { width: 16px; height: 16px; }
+  .given { max-width: 100%; margin: 0; }
+  .given summary { padding: 5px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; color: var(--text); font-size: 13px; }
+  .given[open] summary :global(svg) { transform: none; }
+  .given pre { max-height: 260px; margin: 6px 0 0; padding: 10px 12px; background: var(--code); border: 1px solid var(--line); border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
   details { margin-bottom: 12px; color: var(--muted); }
   summary { display: flex; align-items: center; gap: 8px; width: fit-content; padding: 4px 0; list-style: none; cursor: pointer; }
   summary :global(svg) { transition: transform 120ms; }

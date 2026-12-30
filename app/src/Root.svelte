@@ -23,14 +23,20 @@
   import TranscribeScreen from './screens/TranscribeScreen.svelte';
   import TalkScreen from './screens/TalkScreen.svelte';
   import SettingsScreen from './screens/SettingsScreen.svelte';
+  import ProjectScreen from './screens/ProjectScreen.svelte';
+  import SkillsScreen from './screens/SkillsScreen.svelte';
 
-  const screens = ['chat', 'talk', 'transcribe', 'embeddings', 'decisions', 'models', 'downloads', 'api', 'settings', 'agents'] as const;
+  const screens = ['chat', 'talk', 'transcribe', 'embeddings', 'decisions', 'models', 'downloads', 'api', 'settings', 'agents', 'skills'] as const;
   const app = new App(createBackend());
   // Each screen has its own address, so reload, Back and Forward work.
-  const fromAddress = () => (app.screen = screens.find((name) => location.pathname === `/${name}`) ?? 'chat');
+  const fromAddress = () => {
+    const [, project] = /^\/project\/([\w-]+)$/.exec(location.pathname) ?? [];
+    if (project) app.projectId = project;
+    app.screen = project ? 'project' : screens.find((name) => location.pathname === `/${name}`) ?? 'chat';
+  };
   fromAddress();
   $effect(() => {
-    const path = app.screen === 'chat' ? '/' : `/${app.screen}`;
+    const path = app.screen === 'chat' ? '/' : app.screen === 'project' ? `/project/${app.projectId}` : `/${app.screen}`;
     if (location.pathname !== path) history.pushState(null, '', path);
   });
   onMount(() => {
@@ -150,6 +156,8 @@
     {:else if app.screen === 'decisions'}<DecisionsScreen {app} />
     {:else if app.screen === 'agents'}{#await import('./screens/AgentsScreen.svelte') then { default: AgentsScreen }}<AgentsScreen {app} />{/await}
     {:else if app.screen === 'models'}<ModelsScreen {app} />
+    {:else if app.screen === 'skills'}<SkillsScreen {app} />
+    {:else if app.screen === 'project'}{#if app.project}{#key app.project.id}<ProjectScreen {app} project={app.project} />{/key}{:else}<ChatScreen {app} />{/if}
     {:else if app.screen === 'downloads'}<DownloadsScreen {app} />
     {:else if app.screen === 'api'}<ApiScreen {app} />
     {:else}<SettingsScreen {app} />{/if}

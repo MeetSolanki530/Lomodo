@@ -25,7 +25,7 @@ process.env.APP_ENGINES ??= join(here, 'engine');
 /** Always the same when free, because Windows remembers the microphone permission for each address. */
 const PORT = 41_734;
 const types: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
 };
 const rules = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
@@ -152,6 +152,7 @@ async function command([name, ...rest]: string[]): Promise<boolean> {
     case 'unload': case 'stop': await actions.unload(); break;
     case 'list': case 'ls': actions.list(); break;
     case 'agents': actions.agents(); break;
+    case 'skills': actions.skills(); break;
     case 'show': actions.show(wanted); break;
     case 'pull': await actions.pull(wanted); break;
     case 'rm': await actions.remove(wanted); break;

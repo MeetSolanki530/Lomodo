@@ -1,4 +1,5 @@
-import type { Backend, Chat, ChatSummary, Decision, Download, Message, Model, Repo, Settings, Status, Update, WindowsVoice } from './backend/types.ts';
+import { type Backend, type Chat, type ChatSummary, type Complaint, type Project, type Skill, complaints } from './backend/types.ts';
+import type { Decision, Download, Message, Model, Repo, Settings, Status, Update, WindowsVoice } from './backend/types.ts';
 import { Studio } from './agents/studio.svelte.ts';
 import { RATE, playParts, samplesOf, spokenParts, toWav } from './audio.ts';
 import { Call } from './call/call.svelte.ts';
@@ -8,6 +9,7 @@ import type { Phrase } from './call/tune.ts';
 import { type Kind, questionFrom } from './decisions.ts';
 import { writesSpeech } from './endpoints.ts';
 import { titleFrom } from './format.ts';
+import { wantsFile } from './wants.ts';
 import { nameOf } from './naming.ts';
 import { placeNow } from './room.ts';
 import { strings } from './strings.ts';
@@ -15,7 +17,7 @@ import { choiceOf, choicesOf } from './thinking.ts';
 import { type Comparison, compare, linesOf } from './similarity.ts';
 import { type Transcript, isSilent, joinText, splitSpeech } from './transcript.ts';
 
-export type Screen = 'chat' | 'talk' | 'transcribe' | 'embeddings' | 'decisions' | 'agents' | 'models' | 'downloads' | 'api' | 'settings';
+export type Screen = 'chat' | 'project' | 'skills' | 'talk' | 'transcribe' | 'embeddings' | 'decisions' | 'agents' | 'models' | 'downloads' | 'api' | 'settings';
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** State shared by the screens. It only talks to the Backend interface. */
@@ -31,7 +33,17 @@ export class App {
   chats = $state<ChatSummary[]>([]);
   chat = $state<Chat | null>(null);
   settings = $state<Settings | null>(null);
+  skills = $state<Skill[]>([]);
+  projects = $state<Project[]>([]);
+  /** The project whose page is open. */
+  projectId = $state<string | null>(null);
+  /** The skill whose page is open. '' is a new one, null the list. */
+  skill = $state<string | null>(null);
+  /** Skills picked for a chat that has not begun. */
+  picked = $state<string[]>([]);
   replying = $state(false);
+  /** Letters of the file that the model writes now. */
+  writing = $state(0);
   problem = $state('');
   /** The answer being read aloud. */
   speaking = $state<string | null>(null);
@@ -57,12 +69,19 @@ export class App {
   /** The Talk page: the call that goes on, or the last one. */
   call = $state.raw<Call | null>(null);
 
+  /** The project that the page or the open chat belongs to. */
+  project = $derived(this.projects.find((p) => p.id === (this.screen === 'project' ? this.projectId : this.chat?.project)) ?? null);
+  /** Skills of the open chat, without those that are gone or switched off. */
+  chosen = $derived((this.chat ? this.chat.skills ?? [] : this.picked).filter((name) => this.skills.some((s) => s.name === name && s.on)));
+
   /** Unloaded because nobody used it, but still the chosen model. */
   resting = $derived(this.status?.state === 'stopped' ? this.status.resting : null);
   model = $derived(this.models.find((m) => m.id === (this.status?.modelId ?? this.resting)) ?? null);
   ready = $derived(this.status?.state === 'running' && this.model !== null);
   /** Can be used now. A resting model loads itself when it is needed. */
   usable = $derived(this.ready || (this.resting !== null && this.model !== null));
+  /** Tokens that the model can keep in mind, or will after it is loaded. */
+  context = $derived(this.status?.context || this.settings?.context || 8192);
   canChat = $derived(this.usable && this.model!.chats);
 
 
@@ -95,6 +114,8 @@ export class App {
       else if (event.type === 'update') this.update = event.update;
       // While a change of this page is on its way, what comes back may still be older.
       else if (event.type === 'settings') { if (this.settings && !this.#changing) this.settings = event.settings; }
+      else if (event.type === 'skills') this.skills = event.skills;
+      else if (event.type === 'projects') this.projects = event.projects;
       else this.studio.onEvent(event.event);
     });
   }
@@ -269,6 +290,7 @@ export class App {
     this.stop();
     this.silence();
     this.screen = 'chat';
+    this.picked = [];
     const turn = ++this.#opening;
     await this.attempt(async () => {
       const chat = id ? await this.backend.chat(id) : null;
@@ -293,11 +315,72 @@ export class App {
     await this.attempt(() => this.backend.removeChat(id));
   }
 
-  async send(text: string, { images = [], audio = [] }: Pick<Message, 'images' | 'audio'> = {}) {
-    if (!this.canChat || this.replying || (!text.trim() && !images.length && !audio.length)) return;
-    this.chat ??= { id: crypto.randomUUID(), title: titleFrom(text), updated: Date.now(), messages: [] };
+  /** Opens the page of a project. */
+  async openProject(id: string) {
+    await this.openChat(null);
+    this.projectId = id;
+    this.screen = 'project';
+  }
+  async saveProject(project: Project): Promise<boolean> { return this.attempt(() => this.backend.saveProject($state.snapshot(project) as Project)); }
+  async removeProject(id: string, chats: 'keep' | 'delete') {
+    if (this.chat?.project === id && chats === 'delete') await this.openChat(null);
+    if (!(await this.attempt(() => this.backend.removeProject(id, chats)))) return;
+    this.chats = this.chats.flatMap((c) => (c.project !== id ? [c] : chats === 'delete' ? [] : [{ ...c, project: undefined }]));
+    if (this.chat?.project === id) this.chat.project = undefined;
+    if (this.projectId === id) { this.projectId = null; if (this.screen === 'project') this.screen = 'chat'; }
+  }
+  async moveChat(id: string, project: string | null) {
+    if (!(await this.attempt(() => this.backend.moveChat(id, project)))) return;
+    this.chats = this.chats.map((c) => (c.id === id ? { ...c, project: project ?? undefined } : c));
+    // An answer that is being written saves the open chat again.
+    if (this.chat?.id === id) this.chat.project = project ?? undefined;
+  }
+
+  /** Puts a skill on the open chat, or takes it off. */
+  async pick(name: string, on = true) {
+    if (on && !this.skills.some((s) => s.name === name && s.on)) return;
+    const now = this.chosen;
+    const next = on ? (now.includes(name) ? now : [...now, name]) : now.filter((s) => s !== name);
+    if (!this.chat) { this.picked = next; return; }
+    const { chat } = this;
+    chat.skills = next;
+    // An answer saves the chat when it is done.
+    if (!this.replying && chat.messages.length) await this.attempt(() => this.backend.saveChat($state.snapshot(chat) as Chat));
+  }
+
+  /** Saves a file that the model made. Gives its place, or null when that failed. */
+  async saveFile({ name, text }: { name: string; text: string }): Promise<string | null> {
+    let place: string | null = null;
+    await this.attempt(async () => { place = await this.backend.saveFile(name, text); });
+    return place;
+  }
+
+  /** Keeps what a person thought of an answer. Null takes it back. */
+  async rate(message: Message, good: boolean | null, why: { reasons?: Complaint[]; note?: string; all?: boolean } = {}) {
+    const { chat } = this;
+    const at = chat?.messages.findIndex((m) => m.id === message.id) ?? -1;
+    if (!chat || at < 1) return;
+    const { text: question } = chat.messages[at - 1]!;
+    const reasons = complaints.filter((c) => why.reasons?.includes(c));
+    const saved = await this.attempt(async () => {
+      if (good === null) await this.backend.removeRating(message.id);
+      else await this.backend.rate({ id: message.id, chat: chat.id, question, answer: message.text, good, reasons, note: why.note?.trim() ?? '', all: why.all ?? false });
+    });
+    if (!saved) return;
+    chat.messages[at]!.rated = good === null ? undefined : good ? 'good' : 'bad';
+    if (!this.replying) await this.attempt(() => this.backend.saveChat($state.snapshot(chat) as Chat));
+  }
+
+  async send(text: string, { images = [], audio = [], files = [] }: Pick<Message, 'images' | 'audio' | 'files'> = {}) {
+    if (!this.canChat || this.replying || (!text.trim() && !images.length && !audio.length && !files.length)) return;
+    if (!this.chat) {
+      const project = this.screen === 'project' ? this.projectId : null;
+      this.chat = { id: crypto.randomUUID(), title: titleFrom(text || (files[0]?.name ?? '')), updated: Date.now(), messages: [], ...(project ? { project } : {}), ...(this.picked.length ? { skills: $state.snapshot(this.picked) } : {}) };
+      this.picked = [];
+      this.screen = 'chat';
+    }
     const chat = this.chat;
-    chat.messages.push({ id: crypto.randomUUID(), role: 'user', text: text.trim(), ...(images.length ? { images } : {}), ...(audio.length ? { audio } : {}) });
+    chat.messages.push({ id: crypto.randomUUID(), role: 'user', text: text.trim(), ...(images.length ? { images } : {}), ...(audio.length ? { audio } : {}), ...(files.length ? { files } : {}) });
     await this.#answer(chat);
   }
 
@@ -305,8 +388,8 @@ export class App {
   async ask(id: string, words: string, apart = false) {
     const at = this.chat?.messages.findIndex((m) => m.id === id && m.role === 'user') ?? -1;
     if (at < 0 || !this.canChat || this.replying) return;
-    const { images, audio } = this.chat!.messages[at]!;
-    if (!words.trim() && !images?.length && !audio?.length) return;
+    const { images, audio, files } = this.chat!.messages[at]!;
+    if (!words.trim() && !images?.length && !audio?.length && !files?.length) return;
     if (apart && !(await this.#copyUntil(at))) return;
     const chat = this.chat!;
     const { spoken: _, ...question } = chat.messages[at]!;
@@ -321,11 +404,11 @@ export class App {
   }
   /** Opens a copy of the chat that ends with this message. */
   async #copyUntil(last: number) {
-    const { id: from, title, messages } = $state.snapshot(this.chat!) as Chat;
+    const { id: from, title, messages, project, skills } = $state.snapshot(this.chat!) as Chat;
     const plain = title.replace(/ \(\d+\)$/, '');
     let number = 2;
     while (this.chats.some((c) => c.title === `${plain} (${number})`)) number++;
-    const copy: Chat = { id: crypto.randomUUID(), title: `${plain} (${number})`, updated: Date.now(), messages: messages.slice(0, last + 1).map((m) => ({ ...m, id: crypto.randomUUID() })) };
+    const copy: Chat = { id: crypto.randomUUID(), title: `${plain} (${number})`, updated: Date.now(), ...(project ? { project } : {}), ...(skills?.length ? { skills } : {}), messages: messages.slice(0, last + 1).map(({ rated: _, ...m }) => ({ ...m, id: crypto.randomUUID() })) };
     if (!(await this.attempt(() => this.#save(copy))) || this.chat?.id !== from) return false;
     this.silence();
     this.chat = copy;
@@ -369,7 +452,7 @@ export class App {
     chat.updated = Date.now();
     const saved = $state.snapshot(chat) as Chat;
     await this.backend.saveChat(saved);
-    this.chats = [{ id: saved.id, title: saved.title, updated: saved.updated, ...(saved.call ? { call: saved.call } : {}) }, ...this.chats.filter((c) => c.id !== saved.id)];
+    this.chats = [{ id: saved.id, title: saved.title, updated: saved.updated, ...(saved.call ? { call: saved.call } : {}), ...(saved.project ? { project: saved.project } : {}) }, ...this.chats.filter((c) => c.id !== saved.id)];
   }
 
   async #answer(chat: Chat) {
@@ -381,10 +464,18 @@ export class App {
     this.#reply = control;
     this.replying = true;
     const history = $state.snapshot(chat.messages) as Message[];
-    const request = { modelId: this.model!.id, messages: history, effort: this.effortOf(this.model!) };
+    const { chosen, project } = this;
+    const fixed = (project?.skills ?? []).filter((name) => this.skills.some((s) => s.name === name && s.on));
+    const used = [...new Set([...fixed, ...chosen])];
+    const read = project?.files.filter((f) => f.used).length ?? 0;
+    const request = {
+      modelId: this.model!.id, messages: history, effort: this.effortOf(this.model!), learn: this.settings?.learn !== false,
+      makes: wantsFile(history, this.skills.filter((s) => used.includes(s.name)).map((s) => s.text)),
+      ...(chosen.length ? { skills: $state.snapshot(chosen) } : {}), ...(project ? { project: project.id } : {}), choose: this.skills.some((s) => s.on && s.auto && !used.includes(s.name)),
+    };
     // Saved before the answer starts, so a crash does not lose the question.
     await this.attempt(() => this.#save(chat));
-    chat.messages.push({ id: crypto.randomUUID(), role: 'assistant', text: '' });
+    chat.messages.push({ id: crypto.randomUUID(), role: 'assistant', text: '', ...(used.length ? { skills: used } : {}), ...(read && !history.some((m) => m.read) ? { read } : {}) });
     const reply = chat.messages.at(-1)!;
     let began = performance.now();
     let asleep = !this.ready;
@@ -395,6 +486,9 @@ export class App {
         asleep = false;
         if (delta.type === 'thinking') reply.thinking = (reply.thinking ?? '') + delta.text;
         else if (delta.type === 'stats') { reply.stats = delta.stats; this.speed = { modelId: request.modelId, perSecond: delta.stats.perSecond }; }
+        else if (delta.type === 'writing') this.writing = delta.letters;
+        else if (delta.type === 'file') { this.writing = 0; reply.made = [...reply.made ?? [], delta.file]; }
+        else if (delta.type === 'skill') { reply.skills = [...reply.skills ?? [], delta.name]; chat.skills = [...chat.skills ?? [], delta.name]; }
         else if (delta.type === 'shortened') reply.shortened = true;
         else if (delta.type === 'full') reply.end = 'full';
         else {
@@ -406,6 +500,7 @@ export class App {
       reply.end = control.signal.aborted ? 'stopped' : 'failed';
       if (reply.end === 'failed') reply.error = reason(error);
     } finally {
+      this.writing = 0;
       if (reply.thinking) reply.thinkingMs ??= performance.now() - began;
       // A chat that began with only a sound or picture gets its name from the answer.
       chat.title ||= titleFrom(reply.text.replace(/[*#`_]/g, ''));

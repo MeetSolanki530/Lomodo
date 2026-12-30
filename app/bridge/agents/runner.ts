@@ -7,6 +7,7 @@ import { needs, partOf, refsIn, stow } from './media.ts';
 import { askModel } from './model.ts';
 import { ownTools, useOwn } from './own.ts';
 import { sendRequest } from './web.ts';
+import { type Skills, chooserOf, withPlaces } from '../skills.ts';
 
 type Message = Record<string, unknown>;
 export interface Deps {
@@ -22,6 +23,8 @@ export interface Deps {
   senses(id: string): { sees: boolean; hears: boolean } | null;
   /** Tokens that the model can keep in mind. */
   context(): number;
+  /** Instructions for kinds of work, which agents can be given like tools. */
+  skills?: Skills;
 }
 /** What else a run can start with, when it comes through the API. */
 export interface Start { by?: 'app' | 'api'; /** The conversation before the question. */ before?: Message[]; /** The question with its pictures and sounds, in the parts of chat completions. */ content?: Message[]; /** Instructions of the app that asks. */ extra?: string; /** Nobody can be asked, so tools that ask are refused. */ alone?: boolean }
@@ -29,12 +32,13 @@ export interface Start { by?: 'app' | 'api'; /** The conversation before the que
 interface Live { run: Run; control: AbortController; waiting: Map<string, (decision: Decision) => void>; allowed: Set<string>; stepwise: boolean; start: Start; done: Promise<Run>; /** What was said in the recordings, by their reference. */ heard: Map<string, string> }
 interface Outcome { text: string; /** An agent ended the loop. */ finished?: boolean }
 /** A tool as the model sees it, and what happens when it is called. */
-interface Offer { schema: Message; use?: ToolUse; job?: Agent; to?: Agent; finish?: boolean; required: string[] }
+interface Offer { schema: Message; use?: ToolUse; job?: Agent; to?: Agent; finish?: boolean; /** Opens a skill, or one of its files. */ skill?: 'use' | 'read'; required: string[] }
 
 const MOST_HANDOFFS = 10;
 const DEEPEST = 6;
 /** The same call so often ends the run. The third time it is only told so. */
 const STUBBORN = 4;
+export const SKILL = 'skill';
 const SAID = '(What is said in this recording: ';
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const asText = (content: unknown): string => (typeof content === 'string' ? content : Array.isArray(content) ? content.map((c: { text?: string }) => c.text ?? '').filter(Boolean).join('\n') : '');
@@ -217,7 +221,10 @@ export class Runner {
       offers.set(name, { ...more, required: Array.isArray(parameters.required) ? parameters.required as string[] : [], schema: { type: 'function', function: { name, description, parameters } } });
     };
     const mine = this.deps.book.httpTools();
-    for (const use of agent.tools.filter((t) => !t.off)) {
+    const skills = this.#skills(agent);
+    if (skills.length > 1) { const { function: { name, description, parameters } } = chooserOf(skills) as { function: { name: string; description: string; parameters: Record<string, unknown> } }; add(name, description, parameters, { skill: 'use' }); }
+    if (skills.some((s) => s.files.length)) add('read_skill_file', 'Reads a text file that belongs to a skill.', { type: 'object', properties: { ...(skills.length > 1 ? { name: { type: 'string', enum: skills.map((s) => s.name), description: 'The skill' } } : {}), path: { type: 'string', description: 'The file, as the skill names it' } }, required: [...(skills.length > 1 ? ['name'] : []), 'path'] }, { skill: 'read' });
+    for (const use of agent.tools.filter((t) => !t.off && t.from !== SKILL)) {
       const info = await this.info(use, mine);
       add(info.name, info.description, info.schema, { use });
     }
@@ -230,6 +237,18 @@ export class Runner {
     }
     if (inLoop) add('finish_loop', 'Ends the work, because the result is good enough. Call it only when nothing has to change any more.', { type: 'object', properties: {}, required: [] }, { finish: true });
     return offers;
+  }
+
+  /** The skills of an agent. One that is gone or switched off is said at once, because the agent would work without its instructions. */
+  #skills(agent: Agent) { return agent.tools.filter((t) => t.from === SKILL && !t.off).map(({ name }) => this.deps.skills!.use(name)); }
+
+  /** A skill as a model reads it. An agent opens the files by itself. */
+  #skillText(name: string, agent: Agent): string {
+    const skill = this.deps.skills!.use(name);
+    const runs = agent.tools.some((t) => t.from === 'own' && t.name === 'run_command' && !t.off);
+    const files = skill.files.length ? `Files of this skill, which read_skill_file opens: ${skill.files.slice(0, 60).map((f) => f.path).join(', ')}.` : '';
+    const programs = skill.files.some((f) => f.program) ? (runs ? 'To run a program of it, use run_command with its path as it is written here, such as: python scripts/name.py' : 'You have no tool that runs its programs. Do the work yourself, and say so when that is not possible.') : '';
+    return `<skill name="${name}">\n${[skill.text, files, programs].filter(Boolean).join('\n\n')}\n</skill>`;
   }
 
   /** A tool as it is now. */
@@ -262,7 +281,9 @@ export class Runner {
     const model = agent.model ? this.deps.modelName(agent.model) : '';
     if (model === null) throw new Error(`The model of ${agent.name} is no longer on this PC. Choose another one.`);
     const offers = await this.#offers(live, agent, inLoop);
-    const system = [fill(agent.instructions, live.run.values).trim(), shelf(agent, offers), crew(offers), depth ? '' : live.start.extra?.trim()].filter(Boolean).join('\n\n');
+    const [skill, another] = this.#skills(agent);
+    // One skill is always followed. With several, the model opens the one that fits.
+    const system = [fill(agent.instructions, live.run.values).trim(), skill && !another ? `Follow the instructions of this skill.\n\n${this.#skillText(skill.name, agent)}` : '', shelf(agent, offers), crew(offers), depth ? '' : live.start.extra?.trim()].filter(Boolean).join('\n\n');
     const settings: Record<string, unknown> = {
       ...(agent.temperature === null ? {} : { temperature: agent.temperature }),
       ...(agent.effort ? { chat_template_kwargs: { enable_thinking: agent.effort !== 'off' }, ...(['on', 'off'].includes(agent.effort) ? {} : { reasoning_effort: agent.effort }) } : {}),
@@ -374,12 +395,22 @@ export class Runner {
     let input: Record<string, unknown> = {};
     let broken = '';
     try { const given = JSON.parse(call.input || '{}'); if (given && typeof given === 'object' && !Array.isArray(given)) input = given; else broken = 'The arguments must be a JSON object.'; } catch { broken = 'The arguments are not valid JSON.'; }
-    const step = this.#open(live, { kind: offer?.to ? 'handoff' : 'tool', agent: agent.id, name: offer?.to?.name ?? offer?.job?.name ?? offer?.use?.name ?? call.name, from: offer?.use?.from ?? (offer?.job ? 'agent' : undefined), parent: parent.id, input: broken ? call.input : input });
+    if (offer?.use?.from === 'own' && offer.use.name === 'run_command' && typeof input.command === 'string') {
+      for (const { name, files } of this.#skills(agent)) if (files.length) input.command = withPlaces(String(input.command), this.deps.skills!.folderOf(name), files);
+    }
+    const skill = offer?.skill ? String(input.name ?? this.#skills(agent)[0]?.name ?? '') : '';
+    const step = this.#open(live, { kind: offer?.to ? 'handoff' : 'tool', agent: agent.id, name: offer?.to?.name ?? offer?.job?.name ?? offer?.use?.name ?? (skill || call.name), from: offer?.use?.from ?? (offer?.job ? 'agent' : offer?.skill ? SKILL : undefined), parent: parent.id, input: broken ? call.input : input });
     try {
       if (!offer) throw new Error(`There is no tool ${call.name}. These exist: ${names.join(', ') || 'none'}.`);
       if (broken) throw new Error(broken);
       const absent = offer.required.filter((name) => input[name] === undefined);
       if (absent.length) throw new Error(`These arguments are missing: ${absent.join(', ')}.`);
+      if (offer.skill) {
+        if (!this.#skills(agent).some((s) => s.name === skill)) throw new Error(`This agent has no skill ${skill}.`);
+        const said = offer.skill === 'use' ? this.#skillText(skill, agent) : this.#short(this.deps.skills!.read(skill, String(input.path)));
+        this.#close(live, step, { output: said });
+        return said;
+      }
       const key = offer.use ? toolKey(offer.use) : '';
       if (offer.use?.pinned !== undefined && live.run.by === 'app') {
         const output = this.#short(offer.use.pinned);

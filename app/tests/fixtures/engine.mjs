@@ -166,7 +166,9 @@ createServer(async (request, response) => {
     tell({}, { timings: { prompt_n: 20, cache_n: 0, predicted_n: 9, predicted_per_second: 41.5 } });
     return response.end('data: [DONE]\n\n');
   }
-  if (given?.length || choice === 'none') {
+  // Tools that only the page of the app gives. They change nothing until a question asks for a file or fits a skill.
+  const own = given?.length > 0 && given.every((t) => ['use_skill', 'create_file'].includes(t.function.name));
+  if ((given?.length && !own) || choice === 'none') {
     const free = choice !== 'none';
     // Like the real one.
     if (free && format) return response.writeHead(400, { 'Content-Type': 'application/json' }).end('{"error":{"message":"Cannot use response_format or json_schema with tools."}}');

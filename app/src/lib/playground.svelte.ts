@@ -38,7 +38,7 @@ export class Talk {
   /** The model called functions, and their results come next. */
   readonly waits = $derived((this.turns.at(-1)?.calls.length ?? 0) > 0);
 
-  #setup(): Setup { return { ...($state.snapshot(this.setup) as Setup), model: this.name, ...(this.agents ? { effort: '', temperature: null, longest: null, tools: null, schema: null } : {}) }; }
+  #setup(): Setup { return { ...($state.snapshot(this.setup) as Setup), model: this.name, ...(this.agents ? { effort: '', temperature: null, longest: null, tools: null, schema: null, skills: [] } : {}) }; }
   #turns(): Turn[] { return ($state.snapshot(this.turns) as Heard[]).filter((t) => t.role === 'user' || t.text || t.calls.length); }
 
   /** The request that the conversation stands for now, with files in place of long data. */

@@ -143,6 +143,23 @@ describe('the lomodo program', () => {
     expect(unknown).toMatch(/No model matches "zeta"/);
   }, 20_000);
 
+  it('shows skills, and asks with one', async () => {
+    mkdirSync(join(home, 'skills', 'short-mail'), { recursive: true });
+    writeFileSync(join(home, 'skills', 'short-mail', 'SKILL.md'), '---\nname: short-mail\ndescription: Writes a short mail.\n---\nBe brief.');
+    const list = run('skills');
+    expect(await list.ended).toBe(0);
+    expect(list.text()).toBe('short-mail   Writes a short mail.\n');
+    const serve = run('serve', 'alpha');
+    await serve.says('Alpha is ready');
+    const [asked, wrong, near] = [run('run', 'alpha', '/short-mail berth 27'), run('run', 'alpha', '/zzz x'), run('run', 'alpha', '/short')];
+    expect(await Promise.all([asked.ended, wrong.ended, near.ended])).toEqual([0, 1, 0]);
+    expect(asked.text()).toContain('Test reply');
+    expect(wrong.text()).toContain('no skill "zzz"');
+    expect(near.text()).toContain('Writes a short mail.');
+    const answer = await fetch('http://127.0.0.1:18471/v1/skills', { headers: { Authorization: 'Bearer sk-cli', 'anthropic-version': '2023-06-01' } }).then((r) => r.json());
+    expect(answer.data).toMatchObject([{ id: 'short-mail', type: 'skill', source: { type: 'custom' } }]);
+  }, 20_000);
+
   it('serves without a window, lets a window join, and ends the window when it stops', async () => {
     const serve = run('serve', 'alpha');
     await serve.says(/Alpha is ready\.\nAddress: http:\/\/127\.0\.0\.1:18471\/v1/);

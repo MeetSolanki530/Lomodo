@@ -5,6 +5,11 @@ export const releases: Release[] = [
   {
     version: '1.7.1', date: '2026-12-30',
     changes: [
+      'Skills: pages of instructions for one kind of work, in the open SKILL.md format. Type / in a chat to use one. Agents, the terminal, and requests in the forms of OpenAI and Anthropic can use them too.',
+      'Projects keep chats, instructions, files and skills together. The model reads the files with each question, as long as they fit.',
+      'Rate an answer with a thumb up or down and say what should be different. Later answers follow it. Settings show what was rated.',
+      'Add text, Markdown, code, PDF and Word files to a question.',
+      'Ask for a file, for example a list as CSV, and the model makes one that you can save.',
       'Dictation is quicker and never gets stuck: it writes in short pieces, after each pause or at most 6 seconds.',
       'The shortcuts of the app follow the colour you chose. An icon pinned to the taskbar changes when you sign in to Windows again.',
       'Settings that you change quickly one after the other are all kept.',

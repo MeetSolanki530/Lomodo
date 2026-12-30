@@ -141,6 +141,16 @@ export interface Message {
   error?: string;
   /** Of a call. */
   spoken?: Spoken;
+  /** Skills that this answer followed. */
+  skills?: string[];
+  /** Texts that came with a question. */
+  files?: { name: string; text: string }[];
+  /** Files that the model made with this answer. */
+  made?: { name: string; text: string }[];
+  /** How many files of its project the model read for it. */
+  read?: number;
+  /** What the person thought of this answer. */
+  rated?: 'good' | 'bad';
 }
 /** How something was said in a call. */
 export interface Spoken {
@@ -167,11 +177,81 @@ export interface ChatSummary {
   title: string;
   updated: number;
   call?: CallFacts;
+  /** The id of its project. */
+  project?: string;
 }
 
 export interface Chat extends ChatSummary {
   messages: Message[];
+  /** Skills that it follows, until they are taken off. */
+  skills?: string[];
 }
+
+/** Chats that belong together, with what the model should know in all of them. */
+export interface Project {
+  id: string;
+  name: string;
+  /** #rrggbb, of its icon. */
+  colour: string;
+  instructions: string;
+  skills: string[];
+  files: ProjectFile[];
+}
+/** The text of a file, kept by the app. The file itself is not touched. */
+export interface ProjectFile {
+  id: string;
+  name: string;
+  bytes: number;
+  tokens: number;
+  /** The model reads it with each question. */
+  used: boolean;
+}
+
+/** Why an answer was not good. The first three are about the way of all answers, the others about this one. */
+export const complaints = ['long', 'short', 'hard', 'wrong', 'missed'] as const;
+export type Complaint = (typeof complaints)[number];
+/** An answer that a person liked or not. Later questions learn from it. */
+export interface Rating {
+  /** The id of the answer. */
+  id: string;
+  chat: string;
+  question: string;
+  answer: string;
+  good: boolean;
+  reasons: Complaint[];
+  /** What should be different. */
+  note: string;
+  /** Counts for every answer, and not only for questions like this one. */
+  all: boolean;
+  created: number;
+}
+
+export interface SkillFile { path: string; bytes: number; /** It could be run. */ program: boolean }
+/** Instructions for one kind of work, in the open format of agentskills.io. */
+export interface Skill {
+  name: string;
+  /** What it does and when to use it. */
+  description: string;
+  licence: string;
+  /** What its author says it needs, such as a program. */
+  needs: string;
+  text: string;
+  tokens: number;
+  files: SkillFile[];
+  /** Kept by this app, or in the folder .agents that other programs use too. */
+  from: 'own' | 'shared';
+  on: boolean;
+  /** The model may choose it by itself. */
+  auto: boolean;
+  version: number;
+  changed: number;
+  problem?: 'noHead' | 'noDescription' | 'badName';
+}
+export type NewSkill = Pick<Skill, 'name' | 'description' | 'text'>;
+/** A file of a skill, with its place in it. 'data' is base64. */
+export interface SkillUpload { path: string; data: string }
+/** A skill from outside that was only looked at. */
+export interface SkillDraft extends Omit<Skill, 'from' | 'on' | 'auto' | 'version' | 'changed'> { id: string; /** An own skill has the same name. */ replaces: boolean }
 
 export interface Settings {
   port: number;
@@ -227,6 +307,8 @@ export interface Settings {
   autoLoad: boolean;
   /** Closing the window leaves the API running, with an icon next to the clock. */
   tray: boolean;
+  /** Later answers in chats follow what was rated. */
+  learn: boolean;
   /** Looks for a new version of the app at the start and once a day. */
   updates: boolean;
 }
@@ -293,12 +375,26 @@ export interface ChatRequest {
   effort: string;
   /** How the model should answer. */
   instructions?: string;
+  /** The service adds their text. */
+  skills?: string[];
+  project?: string;
+  /** The model may choose more skills by itself. */
+  choose?: boolean;
+  /** The model may make files. */
+  makes?: boolean;
+  /** Follows what earlier answers were rated. */
+  learn?: boolean;
 }
 
 export type Delta =
   | { type: 'thinking'; text: string }
   | { type: 'text'; text: string }
   | { type: 'stats'; stats: Stats }
+  /** The model writes a file, which is not shown until it is done. */
+  | { type: 'writing'; letters: number }
+  | { type: 'file'; file: { name: string; text: string } }
+  /** The model chose a skill, and answers with it. */
+  | { type: 'skill'; name: string }
   | { type: 'shortened' }
   | { type: 'full' };
 
@@ -311,6 +407,8 @@ export type AppEvent =
   | { type: 'update'; update: Update }
   /** They were changed, perhaps by a command in a terminal. */
   | { type: 'settings'; settings: Settings }
+  | { type: 'skills'; skills: Skill[] }
+  | { type: 'projects'; projects: Project[] }
   | { type: 'agent'; event: RunEvent };
 
 /** An event of live voice, as OpenAI describes it. 'open' comes from us. */
@@ -346,6 +444,36 @@ export interface Calls extends AgentCalls {
   saveChat(chat: Chat): Promise<void>;
   renameChat(id: string, title: string): Promise<void>;
   removeChat(id: string): Promise<void>;
+  /** Saves a text in the folder for downloads, and tells where. */
+  saveFile(name: string, text: string): Promise<string>;
+  /** The newest first. */
+  ratings(): Promise<Rating[]>;
+  /** Keeps what was thought of an answer. One for the same answer is replaced. */
+  rate(rating: Omit<Rating, 'created'>): Promise<void>;
+  removeRating(id: string): Promise<void>;
+  /** Saves all of them for training a model elsewhere, one JSON object on each line, and tells where. */
+  exportRatings(): Promise<string>;
+  /** Null takes it out of its project. */
+  moveChat(id: string, project: string | null): Promise<void>;
+  projects(): Promise<Project[]>;
+  /** Makes one, or changes its name, colour, instructions, skills and which files are read. */
+  saveProject(project: Project): Promise<void>;
+  /** Its chats go away with it, or to the other chats. */
+  removeProject(id: string, chats: 'keep' | 'delete'): Promise<void>;
+  addProjectFile(project: string, file: { name: string; bytes: number; text: string }): Promise<void>;
+  removeProjectFile(project: string, file: string): Promise<void>;
+  skills(): Promise<Skill[]>;
+  /** 'before' is the name it had, or null for a new one. */
+  saveSkill(before: string | null, skill: NewSkill): Promise<void>;
+  setSkill(name: string, change: { on?: boolean; auto?: boolean }): Promise<void>;
+  removeSkill(name: string): Promise<void>;
+  /** Looks into a ZIP file, a SKILL.md or the files of a folder. Nothing is kept yet. */
+  lookAtSkill(files: SkillUpload[]): Promise<SkillDraft>;
+  addSkill(draft: string, on: boolean): Promise<string>;
+  addSkillFile(name: string, file: SkillUpload): Promise<void>;
+  removeSkillFile(name: string, path: string): Promise<void>;
+  /** Saves it as a ZIP file in the folder for downloads, and tells where. */
+  exportSkill(name: string): Promise<string>;
   settings(): Promise<Settings>;
   /** Only the settings given are changed. */
   saveSettings(settings: Partial<Settings>): Promise<void>;

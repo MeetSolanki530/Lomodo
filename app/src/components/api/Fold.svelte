@@ -22,6 +22,6 @@
   .inner :global(textarea) { width: 100%; min-height: 84px; max-height: 40vh; field-sizing: content; padding: 9px 11px; resize: vertical; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 4px; line-height: 1.5; }
   .inner :global(textarea.code) { font: 12px/1.5 var(--mono); }
   .inner :global(.line) { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 32px; }
-  .inner :global(.line > :is(select, input:not([type='checkbox']))) { flex: none; width: 190px; min-width: 0; text-overflow: ellipsis; }
+  .inner :global(.line > :is(select, input:not([type='checkbox']))) { flex: 0 1 190px; min-width: 100px; text-overflow: ellipsis; }
   .inner :global(.small) { font-size: 13px; }
 </style>

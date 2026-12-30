@@ -16,7 +16,7 @@
   const name = $derived(node.kind === 'start' ? text.start : use?.name ?? data.agent?.name ?? '');
   const model = $derived(studio.app.models.find((m) => m.id === data.agent?.model)?.name ?? (data.agent?.model ? text.gone : text.loaded));
   const below = $derived(
-    mark && mark.state !== 'done' && node.kind !== 'start' ? text.states[mark.state] : node.off ? text.isOff : use ? (use.pinned !== undefined ? text.pinned : use.ask ? text.asks : '')
+    mark && mark.state !== 'done' && node.kind !== 'start' ? text.states[mark.state] : node.off ? text.isOff : use ? (use.from === 'skill' ? (data.agent?.tools.filter((t) => t.from === 'skill' && !t.off).length === 1 ? text.skillAlways : '') : use.pinned !== undefined ? text.pinned : use.ask ? text.asks : '')
     : node.kind === 'start' ? text.startFrom : data.agent?.kind === 'model' ? model : text.kinds[data.agent?.kind ?? 'model']);
   const removable = $derived(!data.fixed && node.kind !== 'start' && !data.root);
   function key(event: KeyboardEvent) {

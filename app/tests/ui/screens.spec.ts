@@ -295,7 +295,7 @@ test('API: the code is always the request beside it', async ({ page }) => {
 
 test('the plus shows what can be added, and takes other kinds of pictures', async ({ page }) => {
   await load(page);
-  await button(page, 'Add image or sound').click();
+  await button(page, 'Add').click();
   const menu = page.locator('#add-menu');
   await expect(menu.getByRole('button', { name: /^Image/ })).toContainText('PNG, JPEG, WebP, GIF, BMP');
   // This model only sees.
@@ -315,7 +315,7 @@ test('the plus shows what can be added, and takes other kinds of pictures', asyn
   await page.locator('input[type=file]').setInputFiles({ name: 'b.gif', mimeType: 'image/gif', buffer: Buffer.from('no picture') });
   await expect(page.getByText('This file could not be read as an image.')).toBeVisible();
   await page.locator('input[type=file]').setInputFiles({ name: 'c.pdf', mimeType: 'application/pdf', buffer: Buffer.from('x') });
-  await expect(page.getByText('Only images and sound can be added.')).toBeVisible();
+  await expect(page.getByText('c.pdf could not be read. It may be damaged, or not be text.')).toBeVisible();
   await button(page, 'Send').click();
   await expect(page.getByRole('log')).toContainText('I see an image.');
 });

@@ -4,7 +4,7 @@ const span = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000
 
 // All text of the app. A label may appear once per screen (tests check this).
 export const strings = {
-  nav: { label: 'Main', chat: 'Chat', talk: 'Talk', transcribe: 'Transcribe', embeddings: 'Embeddings', decisions: 'Decisions', agents: 'Agents', models: 'Models', downloads: 'Downloads', api: 'API', settings: 'Settings' },
+  nav: { label: 'Main', chat: 'Chat', talk: 'Talk', transcribe: 'Transcribe', embeddings: 'Embeddings', decisions: 'Decisions', agents: 'Agents', models: 'Models', downloads: 'Downloads', skills: 'Skills', project: 'Project', api: 'API', settings: 'Settings' },
   running: (n: number) => `Downloads (${n})`,
   memory: {
     choose: 'Choose a model', loading: (name: string) => `Loading ${name}`, menu: 'Your models',
@@ -24,17 +24,54 @@ export const strings = {
     create: 'New chat', heading: 'Chats', search: 'Search chats', nameHint: 'Name of a chat', hide: 'Hide sidebar', show: 'Show sidebar', nothing: 'Nothing found.', untitled: 'Untitled', rename: 'Rename', name: 'Chat name', remove: 'Delete', sure: 'Delete this chat?', keep: 'Keep',
     today: 'Today', yesterday: 'Yesterday', older: 'Older',
   },
+  /** Reasons why a file cannot be used. */
+  files: {
+    unknown: (name: string) => `${name} is not a kind of file that can be read. Text, Markdown, tables, code, PDF and Word are.`, empty: (name: string) => `${name} is empty.`,
+    large: (name: string, most: string) => `${name} is larger than ${most}, which is the most that can be read.`, locked: (name: string) => `${name} is protected with a password. Save it without one, then add it again.`, unreadable: (name: string) => `${name} could not be read. It may be damaged, or not be text.`,
+    scanned: (name: string) => `${name} holds only pictures of pages, and no text.`, many: (most: number) => `At most ${most} files are possible in one message.`,
+    long: (name: string, tokens: string, room: string) => `${name} has about ${tokens} tokens, and ${room} are left for files. Use a shorter part, or a longer context length in Settings.`,
+    tokens: (n: number) => `${n.toLocaleString('en')} tokens`, remove: (name: string) => `Remove ${name}`, reading: (name: string) => `Reading ${name}`,
+  },
+  skills: {
+    search: 'Search skills', about: 'A skill is a page of instructions for one kind of work. Type / in a chat to use one.', none: 'No skill has these words.', add: 'Add from a file', addFolder: 'Add a folder', create: 'New skill',
+    columns: { name: 'Name', from: 'From', used: 'Used', on: 'On' }, from: { own: 'This app', shared: 'Folder .agents, shared with other programs' }, uses: { pick: 'When you pick it', auto: 'The model may pick it too' }, off: 'Switched off',
+    turn: (name: string) => `Use ${name}`, first: 'Write your first skill', firstHelp: 'For example how your mails should sound, or how to make a table of a receipt.',
+    problems: { noHead: 'Its SKILL.md has no name and description at the top.', noDescription: 'It has no description.', badName: 'Its name has other letters than a to z, digits and dashes.' },
+    // One skill
+    name: 'Short name', nameHint: 'short-mail', does: 'What it does, and when to use it', doesHint: 'Writes a short, polite mail from a few notes. Use it for mails and letters.', text: 'Instructions', textHint: 'What the model should do, step by step', tokens: (n: number) => `${n.toLocaleString('en')} of at most 5,000 tokens`,
+    save: 'Save', saved: 'Saved', cancel: 'Cancel', tryIt: 'Try it in a chat', enabled: 'Switched on', auto: 'The model may pick it by itself', autoHelp: 'Small models miss it about one time in four when thinking is off.',
+    files: 'Files', addFile: 'Add a file', noFiles: 'None', program: 'program', removeFile: (path: string) => `Remove ${path}`, fixed: 'Always used in', fixedHelp: 'There it works without picking it.', export: 'Save as ZIP', exported: (where: string) => `Saved as ${where}`, remove: 'Delete', sure: 'Delete this skill?', keep: 'Keep',
+    readOnly: 'Other programs use this skill too, so it cannot be changed here.', licence: (name: string) => `Licence: ${name}`, needs: (what: string) => `Needs: ${what}`, size: (bytes: number) => (bytes < 1000 ? `${bytes} bytes` : bytes < 1e6 ? `${Math.round(bytes / 1000)} KB` : `${(bytes / 1e6).toFixed(1)} MB`),
+    // From outside
+    look: 'Add this skill?', replaces: 'It replaces your skill of the same name.', instructions: (n: number) => `Instructions, ${n.toLocaleString('en')} tokens`, programs: 'This skill brings a program', programsHelp: 'In a chat it cannot run. An agent with PowerShell can run it, and asks you each time. Read it before you switch the skill on.',
+    addOff: 'Add, but leave off', addOn: 'Add and switch on', close: 'Close',
+    // In a chat
+    menu: 'Your skills', all: 'All skills', inUse: 'Skills in use', newOne: 'New skill', newHelp: 'Write your own', used: (names: string[]) => `Used ${names.join(' and ')}`, takeOff: (name: string) => `Do not use ${name}`, choose: 'Skill', chooseHelp: 'Instructions for one kind of work',
+  },
+  projects: {
+    heading: 'Projects', create: 'New project', back: 'Close project', name: 'Project name', nameHint: 'Boat', colour: 'Colour', colourOf: (n: number) => `Colour ${n}`, instructions: 'Instructions', instructionsHelp: 'Instructions, for every chat in it', instructionsHint: 'What the model should know and do in all chats of this project', noInstructions: 'What should the model know in every chat of this project?',
+    edit: 'Change project', write: 'Write instructions', drop: 'Drop files here', kinds: 'Text, Markdown, tables, code, PDF and Word', choose: 'Choose files', make: 'Create', save: 'Save', cancel: 'Cancel', close: 'Close',
+    files: 'Files', addFiles: 'Add files', noFiles: 'The model reads them with each question.', room: (used: string, room: string) => `${used} of ${room} tokens. The model reads all of it with each question.`, tooMuch: (used: string, room: string) => `${used} of ${room} tokens. That is too much for the model. Untick a file, or choose a longer context length in Settings.`, use: (name: string) => `Read ${name}`,
+    skills: 'Skills in use', addSkill: 'Add a skill', noSkills: 'Picked skills work in every chat of the project.', ask: (name: string) => `Ask about ${name}`, empty: 'No chat yet.', remove: 'Delete project', sure: (name: string) => `Delete ${name}?`, delete: 'Delete',
+    keepChats: (n: number) => (n === 1 ? 'Keep its chat' : `Keep its ${n} chats`), keepHelp: 'They move to the other chats.', dropChats: 'Delete the chats too', dropHelp: 'They cannot be brought back.', diskHelp: 'The files on your disk stay where they are.',
+    move: 'Move to a project', out: 'Take out of the project', moveOf: (title: string) => `Move: ${title}`, details: 'Instructions and files', read: (n: number) => (n === 1 ? 'Read the file of the project' : `Read the ${n} files of the project`),
+  },
+  ratings: {
+    good: 'Good answer', bad: 'Not good', undo: 'Take back the rating', title: 'What was not good?', reasons: { long: 'Too long', short: 'Too short', hard: 'Too complicated', wrong: 'Wrong', missed: 'Not what I asked' }, note: 'What should be different', noteHint: 'For example: use kilograms, or write "du"', all: 'Keep in mind for all answers', allHelp: 'Otherwise only for questions like this one.', save: 'Save', cancel: 'Cancel',
+    heading: 'Learning from ratings', learn: 'Follow my ratings', learnHelp: 'Your ratings go into later questions on this PC. The model file itself does not change, and nothing is sent anywhere.', list: (n: number) => (n === 1 ? '1 rating' : `${n} ratings`), none: 'Rate an answer in a chat with a thumb up or down.', forAll: 'All answers', forLike: 'Questions like it', remove: (question: string) => `Forget the rating of: ${question}`, export: 'Save for training', exportHelp: 'One file for tools that train models with ratings (KTO).', exported: (where: string) => `Saved as ${where}`,
+  },
   chat: {
     input: 'Message', hint: 'Ask a question', start: 'What do you want to ask?',
     send: 'Send', stop: 'Stop', record: 'Record', stopRecording: 'Stop recording', removeSound: 'Remove sound', 
     speak: 'Read aloud', silence: 'Stop reading', noHearing: 'This model cannot hear sound.', badSound: 'This sound could not be read.',
     noMicrophone: 'The microphone is not available. Check the Windows privacy settings.', removeImage: 'Remove image',
-    thinking: 'Thinking', reading: 'Reading', thinkingAll: 'Show all', thinkingLess: 'Show less', thinkingFor: (s: number) => `${s} s`, thought: (s: string) => `Thought for ${s}`, copy: 'Copy answer', copied: 'Copied', copyCode: 'Copy code',
+    thinking: 'Thinking', reading: 'Reading', thinkingAll: 'Show all', thinkingLess: 'Show less', thinkingFor: (s: number) => `${s} s`, thought: (s: string) => `Thought for ${s}`, copy: 'Copy answer', copied: 'Copied', copyCode: 'Copy code', saveCode: 'Save', writingFile: (letters: number) => `Writing a file, ${letters.toLocaleString('en')} letters`, saveFile: (name: string) => `Save ${name}`, showFile: (name: string) => `Show ${name}`, hideFile: (name: string) => `Hide ${name}`, savedAt: (where: string) => `Saved as ${where}`,
     edit: 'Edit question', edited: 'Changed question', askAgain: 'Ask again', askApart: 'Ask in a new chat', leave: 'Cancel', replaces: 'Ask again replaces everything below this question.', branch: 'Go on from here in a new chat',
     retry: 'Try again', stopped: 'You stopped this answer.',
     tooLong: 'This message is too long for the model. Shorten it, or choose a longer context length in Settings.',
+    tooLongHere: 'This is too long for the model, together with the files of the project. Untick a file there, shorten the message, or choose a longer context length in Settings.',
     shortened: 'This chat is long, so the model no longer sees its oldest messages.', full: 'The answer was cut, because the context is full.', speed: (n: string) => `${n} tokens/s`, tokens: (n: number) => `${n} tokens`,
-    noVision: 'This model cannot read images.', badImage: 'This file could not be read as an image.', unknown: 'Only images and sound can be added.',
+    noVision: 'This model cannot read images.', badImage: 'This file could not be read as an image.', unknown: 'Only images, sound and text files can be added.',
     transcript: 'Conversation', attached: 'Attached image',
     idle: 'No model is loaded', pick: 'Choose the one to use now.', none: 'There is no model on this PC yet', find: 'Find one',
     load: (name: string) => `Load ${name}`,
@@ -144,13 +181,14 @@ export const strings = {
     tabs: { editor: 'Editor', runs: 'Runs' }, tabsLabel: 'View of this agent', code: 'Code', codeFor: (name: string) => `${name} in your own app`, stopRun: 'Stop run', menu: 'More', duplicate: 'Duplicate', isSaved: 'Saved', saving: 'Saving', notSaved: 'Not saved',
     states: { running: 'Working', waiting: 'Waits for you', done: 'Done', failed: 'Failed', stopped: 'Stopped', refused: 'Refused' },
     // The graph
-    graph: 'Graph', fit: 'Show everything', zoomIn: 'Zoom in', zoomOut: 'Zoom out', tidy: 'Tidy up', tidyHelp: 'puts everything back in rows', add: 'Add', find: 'Find on the canvas', findHint: 'Name of a tool or agent', start: 'Question', startFrom: 'Page, API or terminal', hasTools: 'Tools',
+    graph: 'Graph', fit: 'Show everything', zoomIn: 'Zoom in', zoomOut: 'Zoom out', tidy: 'Tidy up', tidyHelp: 'puts everything back in rows', add: 'Add', find: 'Find on the canvas', findHint: 'Name of a tool or agent', start: 'Question', startFrom: 'Page, API or terminal', hasTools: 'Skills and tools',
     note: 'Add note', noteText: 'Text of the note', noteHint: 'Double-click to write. Markdown works.', editNote: 'Edit note', removeNote: 'Remove note',
     openPart: (name: string) => `Open ${name}`, turnOff: (name: string) => `Switch off ${name}`, turnOn: (name: string) => `Switch on ${name}`, takeOff: (name: string) => `Remove ${name}`, addAfter: (name: string) => `Add an agent after ${name}`, isOff: 'Off', pinned: 'Fixed answer', times: (n: number) => `${n} times`, how: { handoff: 'hands over', tool: 'gives a job' }, asks: 'Asks first', pull: 'Drag to another agent, or into the free space', insertBefore: (name: string) => `Add step before ${name}`, linkTo: (name: string) => `What happens with ${name}`, againRounds: (n: number) => `again, at most ${n} ${n === 1 ? 'round' : 'rounds'}`, undo: 'Undo', redo: 'Redo',
     adding: {
       web: 'Your web requests', newAgent: 'New agent', newHelp: 'Starts empty, with a name you can change', agents: 'Other agents', connect: 'Connect', starting: 'Connecting', more: 'Set up tools', moreHelp: 'MCP servers and web requests of your own', to: (name: string) => `Add to ${name}`, search: 'Search tools and agents',
       title: (name: string) => `What should ${name} use?`, next: (name: string) => `Next step of ${name}`, another: 'Another agent', anotherHelp: 'Gives it a job, or hands over', back: 'All groups', hasAll: (name: string) => `${name} has all of these.`, tool: (name: string) => `Add a tool to ${name}`, asks: 'Tools that change or send something ask you first.',
-      groups: { files: ['Files', 'List, search, read and write in one folder'], web: ['Web page', 'Reads the text of a page'], console: ['PowerShell', 'Runs a command on this PC'], sums: ['Sums and time', 'Calculates exactly, knows the date'] } as Record<'files' | 'web' | 'console' | 'sums', [string, string]>,
+      noSkills: 'Write or switch on a skill on the Skills page first.',
+      groups: { skills: ['Skills', 'Instructions for one kind of work'], files: ['Files', 'List, search, read and write in one folder'], web: ['Web page', 'Reads the text of a page'], console: ['PowerShell', 'Runs a command on this PC'], sums: ['Sums and time', 'Calculates exactly, knows the date'] } as Record<'skills' | 'files' | 'web' | 'console' | 'sums', [string, string]>,
     },
     // An open part of the graph
     toCanvas: 'Back to the canvas', goTo: (name: string) => `Go to ${name}`, output: 'Output', settings: 'Settings', form: 'Form of the input', forms: { text: 'Text', json: 'JSON' }, settingParts: { main: 'Parameters', more: 'Settings' }, runStep: 'Run this step', tryHint: 'Write a question to run this agent alone', notRun: 'Has not run yet.', did: 'What it did',
@@ -166,7 +204,7 @@ export const strings = {
     order: 'Order', up: (name: string) => `Move ${name} up`, noTools: 'This model may not call tools well. Choose a chat model.', needsFolder: 'Choose a folder below, or the file tools have nothing to open.',
     remove: 'Delete agent', sure: 'Delete this agent?', yes: 'Delete', keep: 'Keep', modelName: 'Its name as a model', kit: 'Python package', install: 'Install', program: 'Program', sampleQuestion: 'What can you do?', askOutside: 'Nobody can be asked in these packages, so tools that ask first are refused. With Requests you can say yes: the API page has that call.',
     // Settings of a tool
-    ask: 'Ask me before it runs', askHelp: 'The run waits until you agree. Without a window, for example through the API, it is refused.', takes: 'What it takes', nothing: 'Nothing', required: 'required', test: 'Test it', tested: 'Result', take: 'Remove from agent', from: { own: 'Tool of the app', http: 'Your web request' }, unlink: 'Remove link',
+    ask: 'Ask me before it runs', askHelp: 'The run waits until you agree. Without a window, for example through the API, it is refused.', takes: 'What it takes', nothing: 'Nothing', required: 'required', test: 'Test it', tested: 'Result', take: 'Remove from agent', from: { own: 'Tool of the app', http: 'Your web request', skill: 'Skill' }, skillHelp: 'With one skill the agent always works by it. With several it opens the one that fits.', skillPage: 'Open its page', skillAlways: 'Always used', unlink: 'Remove link',
     // Trying it
     input: 'Input',
     chat: 'Chat', talk: 'Conversation', question: 'Question for the agent', hint: 'Ask the agent', send: 'Send', stop: 'Stop', fresh: 'New conversation', earlier: 'Earlier conversations', stepwise: 'Stop before every tool', stepwiseHelp: 'Waits for your yes at each tool and agent, so you can look at the arguments and change them.', empty: 'Ask something below. The graph shows what the agent does.', run: 'Run agent', logs: 'Logs', noLogs: 'Each step of a run appears here.', canvasHelp: 'Double-click a part to change it', fold: 'Hide logs', size: 'Height of the logs', width: 'Width of the chat', widthHelp: 'Drag to make the chat wider. A double click brings back the usual width.', forget: 'Delete conversation',
@@ -183,7 +221,7 @@ export const strings = {
     request: 'Web request', addRequest: 'Add web request', requestHelp: 'Turns the address of a web service into a tool.', requestName: 'Name of the tool', requestAbout: 'What it does', requestAboutHint: 'The model decides by this text when to use it.', method: 'Method', address: 'Address', addressHint: 'https://example.com/parcels/{number}', values: 'Values the model fills in', valueName: 'Name', valueAbout: 'Meaning', valueType: 'Type', types: { string: 'Text', number: 'Number', boolean: 'Yes or no' }, addValue: 'Add value', removeValue: (name: string) => `Remove ${name || 'value'}`,
   },
   add: {
-    label: 'Add image or sound', image: 'Image', images: 'PNG, JPEG, WebP, GIF, BMP', noImages: 'This model cannot see',
+    label: 'Add', file: 'Text file', files: 'TXT, Markdown, CSV, code, PDF, Word', image: 'Image', images: 'PNG, JPEG, WebP, GIF, BMP', noImages: 'This model cannot see',
     sound: 'Sound', sounds: 'WAV, MP3, M4A, FLAC, OGG', noSounds: 'This model cannot hear',
   },
   thinking: { label: 'Thinking', of: (name: string) => `Thinking of ${name}`, levels: { off: 'Off', on: 'On', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Maximum' } as Record<string, string> },
@@ -219,7 +257,7 @@ export const strings = {
       tabsLabel: 'What to try', tabs: { chat: 'Ask a model', agents: 'Ask an agent', speech: 'Speech', embeddings: 'Embed texts', decisions: 'Decide', calls: 'Full API list' }, code: 'Code', closeCode: 'Close code', search: 'Search the list',
       instructions: 'Instructions', instructionsHint: 'How the model should behave', extra: 'Extra instructions', extraHint: 'Added to what the agent already has', model: 'Model', name: 'Name', which: 'Which one', noModels: 'None on this PC', noAgents: 'No agents yet', form: 'Sent in the form of', forms: { responses: 'OpenAI Responses', chat: 'OpenAI Chat', messages: 'Anthropic Messages' },
       usual: 'Usual', noLimit: 'No limit', temperature: 'Temperature', longest: 'Longest answer', longestHelp: 'In tokens, thinking included', answer: 'Answer as', asText: 'Text', asJson: 'JSON by schema', schema: 'JSON schema', badSchema: 'This is no JSON schema yet.', stream: 'Word by word',
-      tools: 'Tools', functions: 'Functions', functionsHelp: 'The model says which function to call, and you give its result.', functionList: 'List of functions', badTools: 'This must be a list of functions, each with a name.', must: 'Must call one', resultOf: (name: string) => `Result of ${name}`, sendResult: 'Fill in the result above, then send it',
+      skillsHelp: 'The text of a skill goes to the model. Its programs do not run through the API.', tools: 'Tools', functions: 'Functions', functionsHelp: 'The model says which function to call, and you give its result.', functionList: 'List of functions', badTools: 'This must be a list of functions, each with a name.', must: 'Must call one', resultOf: (name: string) => `Result of ${name}`, sendResult: 'Fill in the result above, then send it',
       tryModel: 'Try a request', tryAgent: 'Try an agent', follows: 'The code follows everything you choose and write.', starts: { plain: 'Ask a question', json: 'Get JSON back', tool: 'Call a function' },
       samples: { plain: 'My bread dough stood in a warm kitchen all night and came out of the oven flat. What went wrong?', json: 'The dentist moved my appointment to Thursday, quarter past four.', tool: 'Has parcel 7Q-2218 left the depot yet?', read: 'Mind the cat on your way out.', texts: 'The boiler knocks at night\nCold radiator in the hall' },
       showRaw: 'Show as sent', hideRaw: 'Hide', again: 'Ask again', fresh: 'New',
@@ -235,13 +273,13 @@ export const strings = {
     sure: 'Apps with the old key will stop working.', yes: 'Replace key', keep: 'Keep current',
     port: 'Port', portError: 'Use a number from 1024 to 65535.', serve: 'Start without a window', network: 'Other devices', networkYes: 'May connect from this network',
     required: 'required', id: 'Id in the address', body: 'Request', language: 'Language', example: 'Example code',
-    same: 'This is your request as code.', withKey: 'The copy button puts in your real key.', sample: 'A short recording that says "Hello from my own PC." is sent with it.',
+    same: 'This is your request as code.', withKey: 'The copy button puts in your real key.', sampleSkill: 'A small skill called sample-skill is sent with it, and stays on the Skills page until you delete it.', sample: 'A short recording that says "Hello from my own PC." is sent with it.',
     loads: (name: string) => `Loads ${name} first.`,
     send: 'Send', stop: 'Stop', testing: 'Waiting for the answer', answer: 'Answer', raw: 'As the API sent it',
     result: (status: number, ms: number, first: number, events: number) => [String(status), ...(first ? [`first words after ${span(first)}`] : []), `${span(ms)}${events ? ' in total' : ''}`, ...(events ? [`${events} events`] : [])].join(', '),
     trial: 'Test', trials: { text: 'Plain text', json: 'JSON by schema', tool: 'Tool call', picture: 'Picture', recording: 'Recording', words: 'Plain text', subtitles: 'Subtitles', times: 'Time of each word', typed: 'Typed question', spoken: 'Spoken question', yesNo: 'Yes or no', choice: 'One of several', score: 'On a scale' }, switches: { stream: 'Stream', think: 'Thinking' },
     needs: { chats: 'Load a chat model to try this.', embeds: 'Load an embedding model to try this.', decides: 'Load a decision model to try this.', speaks: 'Load a model that speaks to try this, such as LFM3-Omni.', hears: 'Load a model that hears speech to try this.' },
-    groups: { agents: 'Agents', text: 'Chat, for OpenAI apps', anthropic: 'Chat, for Anthropic apps', numbers: 'Meaning of texts', decisions: 'Questions with fixed answers', sound: 'Speech', files: 'Files', list: 'Models' },
+    groups: { agents: 'Agents', text: 'Chat, for OpenAI apps', anthropic: 'Chat, for Anthropic apps', numbers: 'Meaning of texts', decisions: 'Questions with fixed answers', sound: 'Speech', skills: 'Skills', files: 'Files', list: 'Models' },
     calls: {
       agents: { name: 'Show your agents', about: 'Lists your agents. To use one with the packages of OpenAI or Anthropic, send agent/ and its name as the model.', fields: {} },
       makeAgent: { name: 'Create an agent', about: 'Makes an agent. The same fields sent to /agents/ and its name change it. Only possible from this PC.', fields: {
@@ -256,7 +294,7 @@ export const strings = {
         messages: 'The conversation: role and content of each message. Content can hold text, image_url and input_audio.', model: 'Short name of the model. The loaded one is used when it is left out.',
         stream: 'Sends the answer word by word.', max_tokens: 'Longest answer, thinking included.', temperature: '0 gives the most likely words, higher gives more variety.', tools: 'Functions of your app that the model may ask for.',
         tool_choice: 'auto, none, required, one function, or allowed_tools.', parallel_tool_calls: 'false allows one call at a time.',
-        response_format: 'Forces JSON, also with a schema: {"type": "json_schema", "json_schema": {"name", "schema"}}. Works together with tools.', chat_template_kwargs: '{"enable_thinking": false} turns thinking off.' } },
+        skills: 'Names of skills that the model follows. An addition of Lomodo: OpenAI has skills only in Responses.', response_format: 'Forces JSON, also with a schema: {"type": "json_schema", "json_schema": {"name", "schema"}}. Works together with tools.', chat_template_kwargs: '{"enable_thinking": false} turns thinking off.' } },
       responses: { name: 'Ask, and keep the answer', about: 'Answers a question and remembers it. Continue with previous_response_id, without sending the conversation again. Answers are kept on this PC for 30 days.', fields: {
         input: 'A question, or a list of messages. Content can hold input_text, input_image and input_audio. Sound comes as an audio_url with a data URL, or as the file_id of an upload.', model: 'Short name of the model. The loaded one is used when it is left out.', instructions: 'How the model should behave.', previous_response_id: 'The id of the answer to continue.',
         reasoning: '{"effort": "none"} turns thinking off.', stream: 'Sends the answer word by word.', store: 'false does not keep the answer.', max_output_tokens: 'Longest answer, thinking included.', tools: 'Functions of your app that the model may ask for, or custom tools that take plain text.',
@@ -265,7 +303,7 @@ export const strings = {
       removeResponse: { name: 'Delete a kept answer', about: 'Deletes an answer that was kept.', fields: { id: 'The id of the answer. It starts with resp_.' } },
       messages: { name: 'Chat in the Anthropic form', about: 'Answers a conversation. The key can be sent as x-api-key or as Authorization: Bearer.', fields: {
         messages: 'The conversation. Content can hold text, image, tool_use and tool_result.', model: 'Short name of the model. Names such as claude-sonnet are refused, because that model is not on this PC.',
-        max_tokens: 'Longest answer, thinking included.', system: 'How the model should behave.', thinking: '{"type": "enabled", "budget_tokens": 1024} lets the model think first. It is off otherwise.',
+        max_tokens: 'Longest answer, thinking included.', system: 'How the model should behave.', container: '{"skills": [{"type": "custom", "skill_id": "your-skill"}]} gives the model the text of skills. Their programs do not run.', thinking: '{"type": "enabled", "budget_tokens": 1024} lets the model think first. It is off otherwise.',
         stream: 'Sends the answer word by word, with the events of Anthropic.', temperature: '0 gives the most likely words, higher gives more variety.', tools: 'Functions of your app that the model may ask for.',
         tool_choice: 'The type auto, any, none, or tool with a name.', output_config: 'Forces JSON by a schema: {"format": {"type": "json_schema", "schema"}}. Works together with tools.' } },
       countTokens: { name: 'Measure a conversation', about: 'Tells how long a conversation is for this model, without an answer.', fields: {
@@ -281,6 +319,10 @@ export const strings = {
         file: 'WAV, MP3, FLAC, M4A, WebM or OGG, sent as a form.', model: 'Short name of the model.', response_format: 'json or text. Whisper models also give srt, vtt and verbose_json.',
         'timestamp_granularities[]': 'word or segment, for verbose_json.', language: 'Two letters, such as en. Whisper finds out by itself when it is left out.', prompt: 'Names and unusual words in the recording, for Whisper models.', stream: 'Sends the text piece by piece.', temperature: '0 when left out, so the same recording gives the same text.' } },
       realtime: { name: 'Talk with a model live', about: 'A WebSocket for talking with the model, with the messages of the OpenAI Realtime API. The test sends the events below and shows what comes back.', fields: {} },
+      skills: { name: 'Show your skills', about: 'Lists the skills that are switched on. The id of a skill is its name.', fields: {} },
+      makeSkill: { name: 'Add a skill', about: 'Adds a skill from a ZIP file, or from the files of its folder, one of them SKILL.md. A new version of it goes to /skills/, its name and /versions.', fields: { 'files[]': 'Up to 30 MB, sent as a form.' } },
+      skill: { name: 'Show one skill', about: 'Tells more about one skill. Its files are at /content behind this address.', fields: { id: 'The name of the skill.' } },
+      removeSkill: { name: 'Delete a skill', about: 'Deletes a skill that this app keeps.', fields: { id: 'The name of the skill.' } },
       upload: { name: 'Upload a file', about: 'Keeps a recording for several requests, until you delete it. It stays on this PC.', fields: { file: 'Up to 100 MB, sent as a form.', purpose: 'user_data.' } },
       files: { name: 'Show your files', about: 'Lists the files that were uploaded.', fields: {} },
       file: { name: 'Show one file', about: 'Tells more about one file. Its content is at /content behind this address.', fields: { id: 'The id of the file. It starts with file-.' } },
@@ -293,8 +335,8 @@ export const strings = {
     errors: [
       [400, 'model_not_loaded', 'The model is on this PC, but another one is loaded, and Settings do not let apps change it.'], [400, 'context_length_exceeded', 'The text is longer than the model can read. Shorten it or raise the context length in Settings.'],
       [400, 'chat_not_supported', 'The loaded model cannot chat.'], [400, 'speech_not_supported', 'The loaded model cannot speak.'], [400, 'audio_not_supported', 'The loaded model cannot hear.'], [400, 'decisions_not_supported', 'The loaded model cannot answer typed questions.'], [400, 'invalid_audio', 'The file or its data could not be read as sound.'], [400, 'audio_too_large', 'All sound of a request can have 64 MB after unpacking.'], [400, 'invalid_json', 'The request is not valid JSON.'],
-      [401, 'invalid_api_key', 'The API key is missing or wrong.'], [403, 'only_on_this_pc', 'Agents can only be changed, and tools allowed, from the PC that Lomodo runs on.'], [404, 'agent_not_found', 'No agent has this name.'], [500, 'agent_failed', 'The agent ended without an answer. The message tells why.'], [403, 'origin_not_allowed', 'A website tried to use the API. Only programs and pages on this PC may.'],
-      [404, 'model_not_found', 'No model with this name is on this PC.'], [404, 'file_not_found', 'The uploaded file was deleted, or its time was over.'], [404, 'not_found', 'The address or the id does not exist.'], [413, 'too_large', 'The request is larger than 128 MB, or a file larger than 100 MB.'],
+      [401, 'invalid_api_key', 'The API key is missing or wrong.'], [403, 'only_on_this_pc', 'Agents and skills can only be changed, and tools allowed, from the PC that Lomodo runs on.'], [404, 'agent_not_found', 'No agent has this name.'], [500, 'agent_failed', 'The agent ended without an answer. The message tells why.'], [403, 'origin_not_allowed', 'A website tried to use the API. Only programs and pages on this PC may.'],
+      [404, 'model_not_found', 'No model with this name is on this PC.'], [404, 'skill_not_found', 'No skill with this name is on this PC.'], [400, 'skill_off', 'The skill is switched off on the Skills page.'], [400, 'skill_not_supported', 'Skills of the type anthropic run at Anthropic. Only your own are here.'], [400, 'shell_not_supported', 'There is no shell. Only the skills of a shell tool are read.'], [404, 'file_not_found', 'The uploaded file was deleted, or its time was over.'], [404, 'not_found', 'The address or the id does not exist.'], [413, 'too_large', 'The request is larger than 128 MB, or a file larger than 100 MB.'],
       [503, 'model_loading', 'The model is still loading. Try again in a moment.'], [503, 'model_busy', 'Someone is using live voice with another model.'], [503, 'out_of_memory', 'This PC has too little free memory.'],
     ] as [number, string, string][],
   },

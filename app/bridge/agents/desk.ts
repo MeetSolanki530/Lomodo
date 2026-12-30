@@ -12,7 +12,7 @@ export class AgentDesk {
   readonly runner: Runner;
 
   /** 'modelId' finds a model by any of its names. */
-  constructor(file: string, deps: Pick<Deps, 'ask' | 'hear' | 'modelName' | 'senses' | 'context'>, readonly modelId: (name: string) => string | null) {
+  constructor(file: string, deps: Pick<Deps, 'ask' | 'hear' | 'modelName' | 'senses' | 'context' | 'skills'>, readonly modelId: (name: string) => string | null) {
     this.book = new AgentBook(file);
     this.book.closeOpenRuns('Lomodo was closed before this was done.');
     this.servers = new Servers(() => this.book.servers());
@@ -28,6 +28,7 @@ export class AgentDesk {
   /** Whether a tool usually asks first. Null when there is none of this name. A server that is not connected yet cannot be asked. */
   isRisky({ from, name }: Pick<ToolUse, 'from' | 'name'>): boolean | null {
     if (from === 'own') return ownTools.find((t) => t.name === name)?.risky ?? null;
+    if (from === 'skill') return this.runner.deps.skills?.all().some((s) => s.name === name && !s.problem) ? false : null;
     if (from === 'http') { const tool = this.book.httpTools().find((t) => t.name === name); return tool ? tool.method !== 'GET' : null; }
     return true;
   }
@@ -53,7 +54,7 @@ export class AgentDesk {
     agents: () => this.book.agents(),
     saveAgent: (agent) => this.save(agent),
     removeAgent: (id) => { this.remove(id); },
-    toolbox: (): Toolbox => ({ own: ownTools, http: this.book.httpTools(), servers: this.book.servers().map((s) => ({ ...s, live: this.servers.state(s.id) })) }),
+    toolbox: (): Toolbox => ({ own: ownTools, http: this.book.httpTools(), servers: this.book.servers().map((s) => ({ ...s, live: this.servers.state(s.id) })), skills: this.runner.deps.skills?.all().filter((s) => s.on).map(({ name, description, text }) => ({ name, description, text })) ?? [] }),
     saveServer: async (server: McpServer) => { checkServer(server); this.book.saveServer(server); await this.servers.drop(server.id); },
     removeServer: async (id) => { this.#free((u) => u.from === `mcp:${id}`); await this.servers.drop(id); this.book.removeServer(id); },
     connectServer: (id) => this.servers.connect(id),

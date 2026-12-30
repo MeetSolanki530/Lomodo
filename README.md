@@ -33,9 +33,27 @@ Paste a picture, attach a recording or talk into the microphone, if the model ca
 
 You can change a question and ask it again, or go on from any earlier answer in a new chat.
 
+Add text, Markdown, code, PDF and Word files with **+**. They may fill half of the context, and the app says so when a file is too long. Scanned pages have no text, so they can't be read yet.
+
+Ask for a file, such as "make a CSV of these prices", and the model writes one that you can look at and save.
+
+Rate an answer with a thumb up or down. You can say what should be different, for all answers or only for questions like this one. Your wishes go into later questions on your PC. The model file itself doesn't change. You can see and delete them in **Settings**, or save them for training a model with other tools.
+
 Thinking is set in the menu of the model: on or off, or low, medium and high for models with levels.
 
 ![Reading a receipt from a photo with a local vision model](docs/picture.png)
+
+### Skills
+
+A skill is a page of instructions for one kind of work, such as "turn a receipt into a table". It is a folder with a `SKILL.md`, the [open format](https://agentskills.io) that other tools use too. Write your own on the **Skills** page, or add one from a file or folder. You see everything in it before it is switched on.
+
+Type `/` in a chat to pick one. An agent can have skills beside its tools. Skills in `.agents\skills` in your user folder are found too, and stay off until you switch them on.
+
+A program that comes with a skill never runs in a chat or through the API. Only an agent with PowerShell can run it, and it asks you first.
+
+### Projects
+
+A project keeps chats together with instructions, files and skills that count for all of them. The model reads the whole text of the files with each question, so only a few pages fit with the usual context.
 
 ### Talk to a model
 

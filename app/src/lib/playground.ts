@@ -20,12 +20,14 @@ export interface Setup {
   /** Functions as JSON: a list with name, description and parameters. */
   tools: string | null;
   mustUse: boolean;
+  /** Names of skills that the model follows. */
+  skills: string[];
 }
 export interface Call { name: string; input: string; /** What the function gave. Null while the reader has not said it. */ result: string | null }
 /** One message of the conversation, in a form that fits all three. Pictures and sounds are data addresses. */
 export interface Turn { role: 'user' | 'assistant'; text: string; images: string[]; sounds: string[]; calls: Call[] }
 
-export const setup = (): Setup => ({ model: '', form: 'responses', instructions: '', effort: '', schema: null, temperature: null, longest: null, stream: true, tools: null, mustUse: false });
+export const setup = (): Setup => ({ model: '', form: 'responses', instructions: '', effort: '', schema: null, temperature: null, longest: null, stream: true, tools: null, mustUse: false, skills: [] });
 export const said = (text: string, more: Partial<Turn> = {}): Turn => ({ role: 'user', text, images: [], sounds: [], calls: [], ...more });
 
 export const sampleSchema = JSON.stringify({ type: 'object', properties: { title: { type: 'string' }, day: { type: 'string' }, time: { type: 'string' } }, required: ['title', 'day', 'time'], additionalProperties: false }, null, 2);
@@ -74,20 +76,20 @@ export function bodyFor(s: Setup, turns: Turn[]): { id: EndpointId; body: Body }
   if (s.form === 'chat') return { id: 'chat', body: {
     model: s.model, messages: [...(s.instructions.trim() ? [{ role: 'system', content: s.instructions }] : []), ...talk],
     ...(s.effort ? (fixed ? { chat_template_kwargs: { enable_thinking: s.effort === 'on' } } : { reasoning_effort: s.effort }) : {}), ...(s.longest === null ? {} : { max_tokens: s.longest }),
-    ...(schema ? { response_format: { type: 'json_schema', json_schema: { name: 'answer', schema } } } : {}), ...(tools.length ? { tools: tools.map((t) => ({ type: 'function', function: { ...t, parameters: parameters(t) } })) } : {}), ...(must ? { tool_choice: 'required' } : {}), ...shared,
+    ...(schema ? { response_format: { type: 'json_schema', json_schema: { name: 'answer', schema } } } : {}), ...(tools.length ? { tools: tools.map((t) => ({ type: 'function', function: { ...t, parameters: parameters(t) } })) } : {}), ...(must ? { tool_choice: 'required' } : {}), ...(s.skills.length ? { skills: s.skills } : {}), ...shared,
   } };
   if (s.form === 'responses') {
     const only = turns.length === 1 ? (talk[0] as { content: unknown }).content : null;
     return { id: 'responses', body: {
       model: s.model, ...(s.instructions.trim() ? { instructions: s.instructions } : {}), input: typeof only === 'string' ? only : talk,
       ...(s.effort ? { reasoning: { effort: s.effort === 'off' ? 'none' : s.effort === 'on' ? 'medium' : s.effort } } : {}), ...(s.longest === null ? {} : { max_output_tokens: s.longest }),
-      ...(schema ? { text: { format: { type: 'json_schema', name: 'answer', schema } } } : {}), ...(tools.length ? { tools: tools.map((t) => ({ type: 'function', ...t, parameters: parameters(t) })) } : {}), ...(must ? { tool_choice: 'required' } : {}), ...shared,
+      ...(schema ? { text: { format: { type: 'json_schema', name: 'answer', schema } } } : {}), ...(tools.length || s.skills.length ? { tools: [...tools.map((t) => ({ type: 'function', ...t, parameters: parameters(t) })), ...(s.skills.length ? [{ type: 'shell', environment: { type: 'container_auto', skills: s.skills.map((skill_id) => ({ type: 'skill_reference', skill_id })) } }] : [])] } : {}), ...(must ? { tool_choice: 'required' } : {}), ...shared,
     } };
   }
   return { id: 'messages', body: {
     model: s.model, max_tokens: s.longest ?? 2000, ...(s.instructions.trim() ? { system: s.instructions } : {}), messages: talk,
     ...(s.effort && s.effort !== 'off' ? { thinking: { type: 'enabled', budget_tokens: 1024 } } : {}),
-    ...(schema ? { output_config: { format: { type: 'json_schema', schema } } } : {}), ...(tools.length ? { tools: tools.map(({ parameters: _, ...t }, i) => ({ ...t, input_schema: parameters(tools[i]!) })) } : {}), ...(must ? { tool_choice: { type: 'any' } } : {}), ...shared,
+    ...(schema ? { output_config: { format: { type: 'json_schema', schema } } } : {}), ...(s.skills.length ? { container: { skills: s.skills.map((skill_id) => ({ type: 'custom', skill_id, version: 'latest' })) } } : {}), ...(tools.length || s.skills.length ? { tools: [...tools.map(({ parameters: _, ...t }, i) => ({ ...t, input_schema: parameters(tools[i]!) })), ...(s.skills.length ? [{ type: 'code_execution_20260521', name: 'code_execution' }] : [])] } : {}), ...(must ? { tool_choice: { type: 'any' } } : {}), ...shared,
   } };
 }
 

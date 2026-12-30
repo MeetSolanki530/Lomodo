@@ -24,7 +24,9 @@
   const own = $derived((names: string[]) => (box?.own ?? []).filter((t) => names.includes(t.name) && !has('own', t.name)).map(itemOf));
   const how = $derived(agent.kind === 'model' ? 'handoff' : 'step');
   const others = $derived(studio.agents.filter((a) => a.id !== agent.id && (agent.kind !== 'model' || !agent.agents.some((o) => o.id === a.id))).map((a): Item => ({ key: a.id, name: a.name, about: a.description, icon: iconOfAgent(a), add: () => { studio.link(agent, a.id, how, at); studio.node = `agent:${a.id}`; studio.adding = null; } })));
+  const skills = $derived((box?.skills ?? []).filter((s) => !has('skill', s.name)).map((s) => itemOf({ from: 'skill', name: s.name, description: s.description, risky: false })));
   const groups = $derived<Group[]>([
+    { id: 'skills', name: adding.groups.skills[0], about: adding.groups.skills[1], icon: 'skills', items: skills },
     ...(['files', 'web', 'console', 'sums'] as const).map((id) => ({ id, name: adding.groups[id][0], about: adding.groups[id][1], icon: ({ files: 'folder', web: 'globe', console: 'console', sums: 'sum' } as const)[id], items: own({ files: ['list_folder', 'search_files', 'read_file', 'open_media', 'write_file'], web: ['read_web_page'], console: ['run_command'], sums: ['calculate', 'current_time'] }[id]) })),
     ...(box?.servers ?? []).map((s) => ({ id: `mcp:${s.id}`, name: s.name, about: s.live.state === 'ready' ? text.toolCount(s.live.tools.length) : s.live.state === 'starting' ? adding.starting : text.server, icon: 'plug' as const, server: s.id, items: s.live.tools.filter((t) => !has(t.from, t.name)).map(itemOf) })),
     ...(box?.http.length ? [{ id: 'http', name: adding.web, about: text.toolCount(box.http.length), icon: 'api' as const, items: box.http.filter((t) => !has('http', t.name)).map((t) => itemOf({ from: 'http', name: t.name, description: t.description, risky: t.method !== 'GET' })) }] : []),
@@ -67,7 +69,7 @@
         {#if server && server.live.state !== 'ready'}
           {#if server.live.error}<p class="error" data-content>{server.live.error}</p>{/if}
           <p><button disabled={server.live.state === 'starting'} onclick={() => connect(server.id)}>{server.live.state === 'starting' ? adding.starting : adding.connect}</button></p>
-        {:else}<p class="muted">{adding.hasAll(agent.name)}</p>{/if}
+        {:else}<p class="muted">{open.id === 'skills' && !box?.skills?.length ? adding.noSkills : adding.hasAll(agent.name)}</p>{/if}
       {/each}
     {:else}
       {#each groups as one (one.id)}{@render line(one.icon, one.name, one.about, () => enter(one), true)}{/each}

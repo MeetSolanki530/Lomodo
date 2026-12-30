@@ -82,7 +82,7 @@ const looks: Record<string, IconName> = {
   list_folder: 'folder', read_file: 'file', open_media: 'image', search_files: 'find', write_file: 'write', calculate: 'sum', current_time: 'clock', read_web_page: 'globe', run_command: 'console', listen: 'microphone',
 };
 /** The picture of a tool. */
-export const iconOf = ({ from, name }: { from?: string; name: string }): IconName => (from === 'agent' ? 'bot' : from === 'http' ? 'api' : from === 'own' ? looks[name] ?? 'tool' : 'plug');
+export const iconOf = ({ from, name }: { from?: string; name: string }): IconName => (from === 'skill' ? 'skills' : from === 'agent' ? 'bot' : from === 'http' ? 'api' : from === 'own' ? looks[name] ?? 'tool' : 'plug');
 export const iconOfAgent = ({ kind }: Pick<Agent, 'kind'>): IconName => (kind === 'loop' ? 'loop' : kind === 'sequence' ? 'list' : 'bot');
 export const iconOfStep = (step: Step): IconName => (step.kind === 'tool' ? iconOf(step) : step.kind === 'model' ? 'models' : step.kind === 'handoff' ? 'right' : 'bot');
 

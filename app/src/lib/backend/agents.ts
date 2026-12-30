@@ -81,7 +81,7 @@ export interface ToolInfo {
 }
 export interface ServerState { id: string; state: 'off' | 'starting' | 'ready' | 'failed'; error?: string; tools: ToolInfo[] }
 /** Everything an agent can be given. */
-export interface Toolbox { own: ToolInfo[]; http: HttpTool[]; servers: (McpServer & { live: ServerState })[] }
+export interface Toolbox { own: ToolInfo[]; http: HttpTool[]; servers: (McpServer & { live: ServerState })[]; /** Instructions for kinds of work, only those that are switched on. */ skills?: { name: string; description: string; text: string }[] }
 
 export interface ToolResult { text: string; /** Pictures and sounds as data addresses. */ media?: string[] }
 

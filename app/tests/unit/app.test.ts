@@ -20,7 +20,7 @@ beforeEach(async () => {
   [name, asked] = ['', []];
   saved = new Map();
   let emit: (event: AppEvent) => void = () => {};
-  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 0, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, callPace: 1, windowsVoice: '', voice: '', readAloud: false, theme: 'system', accent: 'green', iconAccent: '', cliAccent: '', tint: 'normal', sidebar: true, dictation: false, dictationKeys: 'ctrl+win', dictationModel: '', dictationLanguage: '', startup: false, autoLoad: true, tray: false, updates: true };
+  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 0, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, callPace: 1, windowsVoice: '', voice: '', readAloud: false, theme: 'system', accent: 'green', iconAccent: '', cliAccent: '', tint: 'normal', sidebar: true, dictation: false, dictationKeys: 'ctrl+win', dictationModel: '', dictationLanguage: '', startup: false, autoLoad: true, tray: false, learn: true, updates: true };
   backend = {
     onEvent(listener) { emit = tell = listener; return () => {}; },
     chats: async () => [...saved.values()].map(({ messages: _, ...rest }) => rest),
@@ -181,6 +181,40 @@ describe('App', () => {
     go();
     await Promise.all(all);
     expect(sent.at(-1)).toEqual({ accent: 'pink' });
+  });
+  it('gives skills, the project and files with a question, and keeps them', async () => {
+    const asked: ChatRequest[] = [];
+    const answer = backend.streamChat;
+    backend.streamChat = async function* (request, signal) { asked.push(request); if (asked.length === 1) yield { type: 'skill', name: 'auto' }; yield* answer(request, signal); };
+    const skill = { description: '', licence: '', needs: '', text: '', tokens: 1, files: [], from: 'own' as const, on: true, auto: false, version: 1, changed: 0 };
+    tell({ type: 'skills', skills: [{ ...skill, name: 'mail' }, { ...skill, name: 'auto', auto: true }, { ...skill, name: 'off', on: false }] });
+    tell({ type: 'projects', projects: [{ id: 'p', name: 'Boat', colour: '#000000', instructions: '', skills: ['off'], files: [{ id: 'f', name: 'a', bytes: 1, tokens: 1, used: true }] }] });
+    await app.openProject('p');
+    await app.pick('mail');
+    await app.pick('off');
+    await app.send('Hi', { files: [{ name: 'a.txt', text: 'x' }] });
+    expect(asked[0]).toMatchObject({ skills: ['mail'], project: 'p', choose: true, learn: true, makes: false });
+    expect(app.screen).toBe('chat');
+    expect(app.chat).toMatchObject({ project: 'p', skills: ['mail', 'auto'], messages: [{ files: [{ name: 'a.txt' }] }, { skills: ['mail', 'auto'], read: 1 }] });
+    await app.send('Make a file of it');
+    // The name of the chat is asked for without all this.
+    expect(asked.findLast((a) => a.learn)).toMatchObject({ skills: ['mail', 'auto'], choose: false, makes: true });
+    expect(app.chat!.messages.at(-1)!.read).toBeUndefined();
+    await app.openChat(null);
+    expect(app.chosen).toEqual([]);
+  });
+  it('keeps a rating with the answer, and takes it back', async () => {
+    const rated: unknown[] = [];
+    backend.rate = async (r) => void rated.push(r);
+    backend.removeRating = async (id) => void rated.push(id);
+    await app.send('What?');
+    const answer = app.chat!.messages[1]!;
+    await app.rate(answer, false, { reasons: ['wrong', 'long'], note: ' Metres ', all: true });
+    expect(rated[0]).toMatchObject({ id: answer.id, question: 'What?', answer: 'answer', good: false, reasons: ['long', 'wrong'], note: 'Metres', all: true });
+    expect(saved.get(app.chat!.id)!.messages[1]!.rated).toBe('bad');
+    await app.rate(app.chat!.messages[1]!, null);
+    expect(app.chat!.messages[1]!.rated).toBeUndefined();
+    expect(rated[1]).toBe(answer.id);
   });
   it('takes back only the setting that was refused', async () => {
     await Promise.all([app.change({ accent: 'blue' }), app.change({ port: 80 })]);

@@ -7,6 +7,7 @@ import { readWav, wavBytes } from '../../src/lib/wav.ts';
 import { EventOrder, fromEngine, toEngine } from './anthropic.ts';
 import { ResponseEvents, Unsupported, callsTool, chatRequest, customCalls, customNames, inTwoSteps, responsesRequest } from './openai.ts';
 import type { AgentApi } from '../agents/api.ts';
+import type { SkillApi } from './skills.ts';
 import { ANTHROPIC_ERRORS, ApiError, refusal, refused } from './errors.ts';
 import { join, refuse, sayBusy } from './live.ts';
 import { json, parse, readAll, readJson } from './http.ts';
@@ -66,6 +67,8 @@ export class Gateway {
   wake: () => Promise<void> = async () => {};
   /** The agents, which are asked like a model or at their own address. */
   agents: AgentApi | null = null;
+  /** Skills, which requests can name. */
+  skills: SkillApi | null = null;
 
   /** 'loader' gives nothing while requests may not change the model. */
   constructor(readonly log: ResponseLog, readonly key: () => string, readonly installed: () => Named[] = () => [], readonly loader: () => Loader | null = () => null, readonly files: Files | null = null) {}
@@ -142,6 +145,7 @@ export class Gateway {
       if (id) return this.#saved(request.method, id, response);
       if (pathname.startsWith('/v1/models') && request.method === 'GET') return await this.#models(pathname, response);
       if (/^\/v1\/files(\/|$)/.test(pathname) && this.files) return await this.files.handle(request, response, url);
+      if (/^\/v1\/skills(\/|$)/.test(pathname) && this.skills) return await this.skills.handle(request, response, url, forAnthropic(request));
       if (/^\/v1\/(agents|runs)(\/|$)/.test(pathname) && this.agents) return await this.agents.handle(request, response, pathname);
       const wanted = await wantedModel(request);
       // An agent brings its own model, so nothing is loaded for this request itself.
@@ -508,7 +512,7 @@ export class Gateway {
     this.#check(body.model);
     const control = new AbortController();
     response.once('close', () => control.abort());
-    const answer = await this.#ask(pathname, toEngine(body), control.signal);
+    const answer = await this.#ask(pathname, toEngine(await this.#skilled(pathname, body)), control.signal);
     if (!answer.ok) throw await refusal(answer, pathname);
     if (!answer.body || !answer.headers.get('content-type')?.includes('event-stream')) {
       const result = (await answer.json()) as Item;
@@ -564,8 +568,11 @@ export class Gateway {
     return send(steps.withSchema);
   }
 
+  /** The request with the text of the skills it names. */
+  #skilled = async (path: string, body: Item) => (this.skills ? this.skills.apply(path, body) : body);
+
   async #chat(request: IncomingMessage, response: ServerResponse) {
-    const body = await readJson(request);
+    const body = await this.#skilled('/v1/chat/completions', await readJson(request));
     this.#check(body.model);
     const control = new AbortController();
     response.once('close', () => control.abort());
@@ -609,7 +616,7 @@ export class Gateway {
   }
 
   async #respond(request: IncomingMessage, response: ServerResponse) {
-    const body = await readJson(request);
+    const body = await this.#skilled('/v1/responses', await readJson(request));
     this.#check(body.model);
     const previous = body.previous_response_id as string | null | undefined;
     const input: Item[] = typeof body.input === 'string' ? [{ role: 'user', content: body.input }] : (body.input as Item[]);

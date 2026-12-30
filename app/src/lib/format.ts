@@ -15,6 +15,8 @@ export function timeLeft(bytes: number, speed: number): { hours: number; minutes
 /** Minutes and seconds, such as 0:07. */
 export const clock = (s: number) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
 export const thousands = (n: number) => (n >= 1024 ? `${Math.round(n / 1024)}K` : String(n));
+/** About how many tokens a text has. Counted in bytes, because letters of other scripts take more tokens. */
+export const tokensIn = (text: string) => Math.ceil(new TextEncoder().encode(text).length / 3.6);
 export const count = (n: number) => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 
 /** Room for the conversation and the engine's own buffers. A rough allowance. */
@@ -28,6 +30,8 @@ export function fitOf(bytes: number, gpu: number, ram: number, room = WORKING_RO
 /** The usual 4-bit file of a model, from the number of its parameters. Measured on ten pages: 0.61 to 0.74 bytes for each. */
 export const roughBytes = (parameters: number) => parameters * 0.65;
 export const date = (time: number) => new Date(time).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+export const clockTime = (time: number) => new Date(time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 export type Age = 'today' | 'yesterday' | 'older';
 export function age(time: number, now = Date.now()): Age {

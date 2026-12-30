@@ -2,6 +2,8 @@
   import type { Talk } from '../../lib/playground.svelte.ts';
   import { type Form, forms, sampleSchema, sampleTools } from '../../lib/playground.ts';
   import { strings } from '../../lib/strings.ts';
+  import SkillChips from '../SkillChips.svelte';
+  import SkillMenu from '../SkillMenu.svelte';
   import Fold from './Fold.svelte';
 
   /** Everything that goes into the request beside the conversation. */
@@ -26,6 +28,11 @@
   <label class="line">{text.stream}<input type="checkbox" role="switch" bind:checked={s.stream} /></label>
 </Fold>
 {#if !talk.agents}
+  <Fold title={strings.skills.inUse} open={s.skills.length > 0}>
+    {#if s.skills.length}<SkillChips app={talk.app} names={s.skills} onremove={(name) => (s.skills = s.skills.filter((k) => k !== name))} />{/if}
+    <div class="add"><SkillMenu app={talk.app} label={strings.projects.addSkill} without={s.skills} onpick={(name) => (s.skills = [...s.skills, name])} /></div>
+    <p class="muted small">{text.skillsHelp}</p>
+  </Fold>
   <Fold title={text.tools} open={s.tools !== null}>
     <label class="line">{text.functions}<input type="checkbox" role="switch" checked={s.tools !== null} onchange={(e) => (s.tools = e.currentTarget.checked ? sampleTools : null)} /></label>
     <p class="muted small">{text.functionsHelp}</p>

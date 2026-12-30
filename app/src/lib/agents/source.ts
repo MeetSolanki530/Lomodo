@@ -91,6 +91,7 @@ export function sourceOf(maker: Maker, team: Agent[], { toolbox, model, address,
         if (files.includes(use.name) && agent.folder !== folder) notes.push(`${agent.name} works in another folder: ${agent.folder}`);
         write(use.name, use.name, mine, use.ask);
         all.push(use.name);
+      } else if (use.from === 'skill') { continue;
       } else if (use.from === 'http') {
         const tool = toolbox?.http.find((t) => t.name === use.name);
         if (!tool) continue;
@@ -114,7 +115,8 @@ export function sourceOf(maker: Maker, team: Agent[], { toolbox, model, address,
     const next = links(agent, 'handoff').filter((a) => a.kind === 'model');
     for (const other of [...links(agent, 'tool'), ...links(agent, 'handoff')]) if (other.kind !== 'model') notes.push(`${agent.name} also uses ${other.name}, which runs other agents in order. Call it yourself.`);
     const inLoop = used.some((a) => a.kind === 'loop' && links(a, 'step').includes(agent));
-    const instructions = [agent.instructions, agent.schema ? `Answer only with JSON that follows this schema: ${JSON.stringify(agent.schema)}` : ''].filter(Boolean).join('\n');
+    const skills = tools(agent).filter((t) => t.from === 'skill').flatMap((t) => toolbox?.skills?.find((s) => s.name === t.name) ?? []);
+    const instructions = [agent.instructions, ...skills.map((s) => `\nSkill ${s.name}. ${s.description}\n${s.text}`), agent.schema ? `Answer only with JSON that follows this schema: ${JSON.stringify(agent.schema)}` : ''].filter(Boolean).join('\n');
     const filled = steps && /\{\w+\??\}/.test(instructions);
     const theirs = [...servers.values()].filter((s) => s.agent === agent);
     if (sdk) {

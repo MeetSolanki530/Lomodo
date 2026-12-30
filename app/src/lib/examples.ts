@@ -103,6 +103,10 @@ function call(id: Shown, name: string, body: Body): Code {
     case 'files': return { python: 'for file in client.files.list():\n    print(file.id, file.filename)', javascript: 'for await (const file of client.files.list()) {\n  console.log(file.id, file.filename);\n}' };
     case 'file': return { python: `print(client.files.retrieve("${name}"))`, javascript: `console.log(await client.files.retrieve("${name}"));` };
     case 'removeFile': return { python: `client.files.delete("${name}")`, javascript: `await client.files.delete("${name}");` };
+    case 'skills': return { python: 'for skill in client.skills.list():\n    print(skill.id, skill.description)', javascript: 'for await (const skill of client.skills.list()) {\n  console.log(skill.id, skill.description);\n}' };
+    case 'makeSkill': return { python: 'with open("my-skill.zip", "rb") as file:\n    skill = client.skills.create(files=[file])\nprint(skill.id)', javascript: 'const skill = await client.skills.create({ files: [createReadStream("my-skill.zip")] });\nconsole.log(skill.id);' };
+    case 'skill': return { python: `print(client.skills.retrieve("${name}"))`, javascript: `console.log(await client.skills.retrieve("${name}"));` };
+    case 'removeSkill': return { python: `client.skills.delete("${name}")`, javascript: `await client.skills.delete("${name}");` };
     case 'models': return { python: 'for model in client.models.list():\n    print(model.id)', javascript: 'for await (const model of client.models.list()) {\n  console.log(model.id);\n}' };
     case 'model': return { python: `print(client.models.retrieve("${name}"))`, javascript: `console.log(await client.models.retrieve("${name}"));` };
   }
@@ -132,6 +136,7 @@ function curl(id: Shown, address: string, key: string, name: string, body: Body)
   const url = `${address}/v1${path.replace(':id', name)}`;
   const sign = isAnthropic(id) ? `x-api-key: ${key}` : `Authorization: Bearer ${key}`;
   if (!sends) return `curl.exe ${method === 'GET' ? '' : `-X ${method} `}${url} \`\n  -H "${sign}"`;
+  if (id === 'makeSkill') return `curl.exe ${url} \`\n  -H "${sign}" \`\n  -F "files[]=@my-skill.zip"`;
   if (id === 'transcription' || id === 'upload') {
     const fields = Object.entries(body).flatMap(([field, value]) => [value].flat().map((one) => `  -F '${field}=${String(one).replaceAll("'", "''")}' \`\n`));
     return `curl.exe ${url} \`\n  -H "${sign}" \`\n${fields.join('')}  -F "file=@speech.wav"`;
@@ -168,7 +173,7 @@ client = ${maker}(
     api_key="${key}",
 )
 ${all.map((w) => `with open("${files[w].file}", "rb") as file:\n    ${files[w].name} = base64.b64encode(file.read()).decode()\n`).join('')}${code.python}`;
-  const uses = [...(all.length ? ['import { readFile } from "node:fs/promises";\n'] : []), ...(id === 'speech' ? ['import { writeFile } from "node:fs/promises";\n'] : []), ...(id === 'transcription' || id === 'upload' ? ['import { createReadStream } from "node:fs";\n'] : [])];
+  const uses = [...(all.length ? ['import { readFile } from "node:fs/promises";\n'] : []), ...(id === 'speech' ? ['import { writeFile } from "node:fs/promises";\n'] : []), ...(id === 'transcription' || id === 'upload' || id === 'makeSkill' ? ['import { createReadStream } from "node:fs";\n'] : [])];
   return `${uses.join('')}import ${id === 'decide' ? `{ ${maker} }` : maker} from "${javascript}";
 
 const client = new ${maker}({
