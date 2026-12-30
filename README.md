@@ -33,7 +33,7 @@ New versions: Lomodo looks for them on GitHub when it opens and once a day. It d
 
 Paste a picture, attach a recording or talk into the microphone, if the model can use them. You see the model's thinking, its speed, and how much of your GPU and memory is in use. Formulas, tables and code are formatted.
 
-You can change a question and ask it again, or go on from any earlier answer in a new chat.
+You can change a question and ask it again, or go on from any earlier answer in a new chat, which shows where it was branched from.
 
 Add text, Markdown, code, PDF and Word files with **+**. They may fill half of the context, and the app says so when a file is too long. Scanned pages have no text, so they can't be read yet.
 
@@ -47,23 +47,25 @@ Thinking is set in the menu of the model: on or off, or low, medium and high for
 
 ### Make it look the way you like
 
-Under **Settings > Appearance** you choose the theme, the colour, the text size and width of chats, one of six fonts, and higher contrast. Messages can stand in bubbles, like in a messenger, or like a page with the questions as headings. If you want, each one shows its time and how long the answer took.
+Under **Settings > Appearance** you choose the theme, the colour, the text size and width of chats, one of six fonts, and higher contrast. Drag the border between two areas to make one wider. Messages can stand in bubbles, like in a messenger, or like a page with the questions as headings. If you want, each one shows its time and how long the answer took.
 
 ### Skills
 
-A skill is a page of instructions for one kind of work, such as "turn a receipt into a table". It is a folder with a `SKILL.md`, the [open format](https://agentskills.io) that other tools use too. Write your own on the **Skills** page, or add one from a file or folder. You see everything in it before it is switched on.
+A skill is a page of instructions for one kind of work, such as "turn a receipt into a table". It is a folder with a `SKILL.md`, the [open format](https://agentskills.io) that other tools use too. Write your own under **Skills**, or add one from a file or folder. You see everything in it before it is switched on.
 
-Type `/` in a chat to pick one. An agent can have skills beside its tools. Skills in `.agents\skills` in your user folder are found too, and stay off until you switch them on.
+Type `/` in a chat to pick one. The model can also pick one by itself, only from those you switched on, and the answer says which. An agent can have skills beside its tools. Skills in `.agents\skills` in your user folder are found too, and stay off until you switch them on.
 
 A program that comes with a skill never runs in a chat or through the API. Only an agent with PowerShell can run it, and it asks you first.
 
 ### Characters
 
-A character is somebody to chat with: a teacher who only speaks German, a ship's captain, a job interviewer. On the **Characters** page you say who it is, how it speaks and what it never does, and try it beside the form while you write. A few examples of its answers help most.
+A character is somebody to chat with: a teacher who only speaks German, a ship's captain, a job interviewer. In the **Playground**, under **Characters**, you say who it is, how it speaks and what it never does, and try it beside the form while you write. A few examples of its answers help most.
 
 Give it an emoji, a picture or letters as its face. Character cards from apps such as SillyTavern can be opened (PNG or JSON, versions 1 to 3), and yours can be saved as one. Lorebooks are not supported.
 
 Other apps can chat with it too: send `character/` and its name as the model, in the form of OpenAI or Anthropic.
+
+![Chatting with a character, a ship's captain, on a local model](docs/characters.png)
 
 ### Projects
 
@@ -73,7 +75,7 @@ A project keeps chats together with instructions, files and skills that count fo
 
 Call a model on the **Call** page and speak with it. It answers about a second after your last word, and you can interrupt it by speaking. The call fills the window, with captions, a box to type names or numbers, and the response time. In the settings of the call you choose the voice and how fast it speaks, also while you talk. On another page, or over other programs, the call goes on in a small window. Every call is kept with its sound, and you can go on in writing.
 
-LFM3 Omni answers with its own voice, in 18 languages such as English, Spanish and Arabic. For models that only hear, such as Gemma 4, Windows reads the answers aloud. These can also think before they answer.
+LFM3 Omni answers with its own voice, female or male, in 18 languages such as English, Spanish and Arabic. For models that only hear, such as Gemma 4, Windows reads the answers aloud. These can also think before they answer.
 
 ![Voice call with LFM3 Omni running on a local GPU](docs/talk.png)
 
@@ -137,7 +139,7 @@ On **Sort texts**, ask a yes or no question, let the model pick one of several a
 
 The **API** tab lists every call of the API with its fields. Change a request, send it, and see the answer beside the same request in Python, JavaScript or curl.
 
-![Trying the OpenAI Responses API on a local model](docs/api.png)
+![The list of API calls, with a request and the same as Python code](docs/api.png)
 
 ## API
 
