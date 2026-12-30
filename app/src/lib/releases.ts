@@ -3,6 +3,14 @@ export interface Release { version: string; date: string; changes: string[] }
 /** Newest first. The first entry is the version of the app; a test compares it with package.json. */
 export const releases: Release[] = [
   {
+    version: '1.7.1', date: '2026-12-30',
+    changes: [
+      'Dictation is quicker and never gets stuck: it writes in short pieces, after each pause or at most 6 seconds.',
+      'The shortcuts of the app follow the colour you chose. An icon pinned to the taskbar changes when you sign in to Windows again.',
+      'Settings that you change quickly one after the other are all kept.',
+    ],
+  },
+  {
     version: '1.7.0', date: '2026-12-29',
     changes: [
       'Dictation: hold Ctrl and Win in any program, speak, and let go to write it there. Press them once, and it is written while you speak.',

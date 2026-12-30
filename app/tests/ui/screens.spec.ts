@@ -1326,7 +1326,7 @@ test('settings stay after a restart of the page', async ({ page }) => {
   await page.getByRole('radio', { name: 'Dark' }).click();
   await page.getByLabel('Context length').selectOption('16384');
   await expect(page.getByText('llama.cpp 9.9.9 (b999)')).toBeVisible();
-  await expect(page.getByText(/^Dictation: hold Ctrl and Win/)).toBeVisible();
+  await expect(page.getByText(/^Dictation is quicker and never gets stuck/)).toBeVisible();
   await page.getByText(/^1\.0\.0,/).click();
   await expect(page.getByText('Record your voice, and hear answers read aloud, for models that can.')).toBeVisible();
   await expect(button(page, 'Reload model')).toHaveCount(0);
