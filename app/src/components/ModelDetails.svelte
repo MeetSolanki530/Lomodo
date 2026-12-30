@@ -45,6 +45,7 @@
     {#if model.contextMax}<dt>{text.context}</dt><dd>{thousands(model.contextMax)} tokens</dd>{/if}
     {#if model.licence}<dt>{text.licence}</dt><dd>{model.licence}</dd>{/if}
   </dl>
+  {#if model.chats}<div class="start"><label>{text.atStart}<input type="checkbox" role="switch" aria-describedby="start-help" checked={app.settings?.startModel === model.id} onchange={(e) => app.change({ startModel: e.currentTarget.checked ? model.id : '' })} /></label><p id="start-help" class="muted">{text.atStartHelp}</p></div>{/if}
   <div class="remove">
     {#if asking}
       <p>{text.sure}</p>
@@ -66,6 +67,9 @@
   .short:has(input) { margin-top: 3px; }
   .short input { width: 100%; font-family: var(--mono); font-size: 13px; }
   .short span { margin-top: 4px; font-size: 13px; }
+  .start { margin-bottom: 22px; padding: 12px 0; border-block: 1px solid var(--line); }
+  .start label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .start p { margin-top: 4px; font-size: 13px; }
   .remove { display: flex; flex-wrap: wrap; gap: 8px; }
   .remove p { width: 100%; }
 </style>

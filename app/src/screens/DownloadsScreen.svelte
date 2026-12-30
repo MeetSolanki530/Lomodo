@@ -85,7 +85,7 @@
               {const used = $derived(loaded === model.id)}
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (the button with the name does the same) -->
               <tr class={{ selected: selected?.id === model.id }} onclick={() => choose(model.id)}>
-                <td class="name"><button class="plain" aria-expanded={selected?.id === model.id} onclick={(e) => { e.stopPropagation(); choose(model.id); }}>{model.name}</button>{#if used}<span class="used">{app.status?.state === 'loading' ? text.loading : text.inUse}</span>{/if}</td>
+                <td class="name"><button class="plain" aria-expanded={selected?.id === model.id} onclick={(e) => { e.stopPropagation(); choose(model.id); }}>{model.name}</button>{#if used}<span class="used">{app.status?.state === 'loading' ? text.loading : text.inUse}</span>{/if}{#if app.settings?.startModel === model.id}<span class="muted starts">{text.starts}</span>{/if}</td>
                 <td class="use">{useOf(model)}</td>
                 <td class="quant">{model.quant}</td>
                 <td class="bytes">{size(model.bytes)}</td>
@@ -127,6 +127,7 @@
   tbody tr.selected { background: var(--selected); }
   td.name button { max-width: 100%; padding: 0 10px; border: 0; font-weight: 600; text-align: left; white-space: normal; overflow-wrap: anywhere; }
   td.name button:hover:not(:disabled) { background: none; }
+  .starts { margin-left: 8px; font-size: 13px; white-space: nowrap; }
   .used { color: var(--action); font-size: 13px; white-space: nowrap; }
   .use, .quant, .bytes { white-space: nowrap; }
   td:is(.use, .quant) { color: var(--muted); }

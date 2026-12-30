@@ -147,6 +147,13 @@ export class Engine {
     await this.load(model);
   }
 
+  /** Makes a model the chosen one before it is loaded. */
+  rest(id: string) {
+    if (this.gateway.target || this.#coming) return;
+    this.gateway.resting = id;
+    this.#set({ resting: id });
+  }
+
   async load(model: LocalModel) {
     const held = this.gateway.target?.id !== model.id && this.held(model.id);
     if (held) throw new Error(held);

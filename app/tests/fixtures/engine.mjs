@@ -183,7 +183,7 @@ createServer(async (request, response) => {
   response.writeHead(200, { 'Content-Type': 'text/event-stream' });
   const say = (delta, more = {}) => response.write(`data: ${JSON.stringify({ choices: [{ delta }], ...more })}\n\n`);
   // The name of a chat. Most tests look for the first words, so only this one gets a better name.
-  if (asked.includes('Name the topic of this conversation')) { if (JSON.stringify(messages).includes('sailing')) say({ content: '**Title:** "Sailing to Skye"' }); return response.end('data: [DONE]\n\n'); }
+  if (asked.includes('give this chat a short title')) { if (JSON.stringify(messages).includes('sailing')) say({ content: '**Title:** "Sailing to Skye"' }); return response.end('data: [DONE]\n\n'); }
   // Thoughts that take their time, for the panel in which they pass by.
   if (how.enable_thinking && asked.includes('slow thoughts')) for (const part of Array(3).fill('The train leaves at ten past nine, and the walk to the station takes a quarter of an hour.\n\nSo the person has to leave before five to nine. **But** the question also says that the ticket is not bought yet, which takes a few minutes more.\n\n- With a queue it may be ten minutes.\n- Without one it is two.\n\nTo be safe, a quarter to nine is the better answer. ').join('').match(/\S+\s+/g)) { say({ reasoning_content: part }); await wait(35); }
   if (how.enable_thinking) say({ reasoning_content: `Checking the **question**.${asked.includes('much thinking') ? Array.from({ length: 40 }, (_, i) => `\n\nstep ${i + 1}`).join('') : ''}` });

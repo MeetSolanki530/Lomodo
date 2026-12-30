@@ -66,6 +66,23 @@ describe('a request that names a model', () => {
     await vi.waitFor(() => rmSync(home, { recursive: true, force: true }), { timeout: 5000, interval: 100 });
   });
 
+  it('loads the chosen model when the app starts, but not for a command, and forgets it when it is deleted', async () => {
+    await start({ startModel: 'alpha/alpha.gguf' });
+    expect([service.status().resting, loaded()]).toEqual([null, null]);
+    service.close();
+    service = createService({ window: true, keys: () => [process.execPath, '-e', 'setInterval(() => {}, 1000)'] });
+    // Chosen from the first moment, so the chat need not ask.
+    expect(service.status().resting).toBe('alpha/alpha.gguf');
+    await service.ready;
+    await vi.waitFor(() => expect(service.status()).toMatchObject({ state: 'running', modelId: 'alpha/alpha.gguf', resting: null }), { timeout: 10_000 });
+    rmSync(join(home, 'models/alpha'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    service.close();
+    service = createService({ window: true, keys: () => [process.execPath, '-e', 'setInterval(() => {}, 1000)'] });
+    await service.ready;
+    await pause(200);
+    expect(service.status()).toMatchObject({ state: 'stopped', modelId: null, resting: null });
+  });
+
   it('wakes a model that nobody used for a while', async () => {
     // Also when requests may not change the model.
     await start({ idleMinutes: 0.01, autoLoad: false });

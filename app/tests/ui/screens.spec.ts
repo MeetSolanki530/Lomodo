@@ -498,6 +498,22 @@ test.describe('Downloads', () => {
     await page.screenshot({ path: 'shots/downloads-table.png' });
     await button(page, 'Ears Small').click();
     await expect(details).toHaveCount(0);
+    // Only models for the chat can load when the app starts, and only one.
+    await button(page, 'Ears Small').click();
+    await expect(page.getByLabel('Load when Lomodo starts')).toHaveCount(0);
+    await button(page, 'Alpha 1B').click();
+    await page.getByLabel('Load when Lomodo starts').check();
+    await expect(page.getByRole('row', { name: /Alpha 1B/ })).toContainText('Loads at start');
+    await page.screenshot({ path: 'shots/downloads-start.png' });
+    await button(page, 'Omni 2B').click();
+    await page.getByLabel('Load when Lomodo starts').check();
+    await expect(page.getByText('Loads at start')).toHaveCount(1);
+    await page.reload();
+    await expect(page.getByRole('row', { name: /Omni 2B/ })).toContainText('Loads at start');
+    await button(page, 'Omni 2B').click();
+    await page.getByLabel('Load when Lomodo starts').uncheck();
+    await expect(page.getByText('Loads at start')).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await button(page, 'Omni 2B').click();
     await button(page, 'Change name').click();
     await page.keyboard.press('Escape');
@@ -507,6 +523,33 @@ test.describe('Downloads', () => {
     await button(page, 'Omni 2B').click();
     await button(page, 'Close').click();
     await expect(details).toHaveCount(0);
+  });
+});
+
+test.describe('a model that does not start', () => {
+  test.use({ models: ['Alpha 1B', 'broken 1B'], refusals: true });
+  test('says why, offers to load it again, and goes away by itself', async ({ page }) => {
+    const alert = page.getByRole('alert');
+    await button(page, 'Load broken 1B').click();
+    await expect(alert.getByRole('button', { name: 'Load again' })).toBeVisible({ timeout: 15_000 });
+    await page.screenshot({ path: 'shots/load-again.png' });
+    await alert.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(alert).toHaveCount(0);
+    await button(page, 'Load broken 1B').click();
+    // The same reason is said again.
+    await alert.getByRole('button', { name: 'Load again' }).click({ timeout: 15_000 });
+    await expect(alert.getByRole('button', { name: 'Load again' })).toBeVisible({ timeout: 15_000 });
+    await page.mouse.move(600, 600);
+    await expect(alert).toHaveCount(0, { timeout: 17_000 });
+  });
+  test('a question that is sent while a model loads waits for it', async ({ page }) => {
+    await page.getByLabel('Message').fill('Hello');
+    await button(page, 'Load Alpha 1B').click();
+    await page.getByLabel('Message').press('Enter');
+    await expect(page.getByText('It is sent as soon as the model is loaded.')).toBeVisible();
+    await expect(page.getByText('Test reply')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('It is sent as soon')).toHaveCount(0);
+    await expect(page.getByLabel('Message')).toHaveValue('');
   });
 });
 

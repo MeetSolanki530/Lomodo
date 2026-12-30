@@ -1,7 +1,7 @@
 import type { Message, StreamChat } from './backend/types.ts';
 
 /** Asked at the end of the same conversation, so the model has read nearly all of it already and the next question stays as quick. */
-export const REQUEST = 'Name the topic of this conversation in 2 to 5 words, in the language I wrote in. Write only the name, without quotes.';
+export const REQUEST = 'Stop here and give this chat a short title of 2 to 5 words that says what I want or ask about, in the language I wrote in. Do not answer me. Write only the title. If I only said hello so far, write: Greeting';
 const LONGEST = 48;
 const PATIENCE = 20_000;
 /** What models write when there is no topic yet, such as after "hello". The first words of the person say more. */
@@ -10,7 +10,7 @@ const EMPTY = /^(?:(?:a|the|new|short|general|casual|simple|friendly|initial)\s+
 /** The name in what a model wrote, or nothing when that is no name. */
 export function cleanName(text: string): string {
   const line = text.split('\n').map((l) => l.replace(/[*#`_"“”„«»]/g, '').trim()).find(Boolean) ?? '';
-  const name = line.replace(/^(?:conversation |chat )?(?:title|name|topic)\s*[:：-]\s*/i, '').replace(/^['‘’]+|['‘’.。!,;:]+$/g, '').replace(/\s+/g, ' ').trim();
+  const name = line.replace(/^(?:conversation |chat )?(?:title|name|topic)\s*[:：-]\s*/i, '').replace(/^(?:the |this )?(?:conversation|chat|topic|title)(?: of (?:the|this) (?:conversation|chat))? (?:is about|is|was)[:：]?\s+/i, '').replace(/^\p{Ll}/u, (l) => l.toUpperCase()).replace(/^['‘’]+|['‘’.。!,;:]+$/g, '').replace(/\s+/g, ' ').trim();
   return name.length > LONGEST || EMPTY.test(name) ? '' : name;
 }
 

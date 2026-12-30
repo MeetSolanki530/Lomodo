@@ -2,10 +2,11 @@
   import type { App } from '../lib/app.svelte.ts';
   import type { ChatSummary } from '../lib/backend/types.ts';
   import { strings } from '../lib/strings.ts';
+  import Face from './Face.svelte';
   import Icon from './Icon.svelte';
 
   /** A chat in the side panel. Its buttons lie over the end of the name, so nothing moves. */
-  let { app, chat, inner = false, plain = false, onopen }: { app: App; chat: ChatSummary; /** On the page of its character: no face, and no project to move to. */ plain?: boolean; /** Below its project. */ inner?: boolean; onopen: () => void } = $props();
+  let { app, chat, inner = false, onopen }: { app: App; chat: ChatSummary; /** Below its project. */ inner?: boolean; onopen: () => void } = $props();
   const text = strings.chats;
   const move = strings.projects;
   let asking = $state(false);
@@ -40,17 +41,17 @@
   {:else if naming}
     <input class="name" aria-label={text.name} maxlength="100" value={chat.title} {@attach select} onkeydown={key} onblur={(e) => save(e.currentTarget.value)} />
   {:else}
-    <button class="plain title" data-content aria-current={here ? 'true' : undefined} onclick={() => { void app.openChat(chat.id); onopen(); }} title={chat.title}>{#if who?.face && !plain}<span class="face">{who.face}</span>{/if}{chat.title || text.untitled}</button>
+    <button class="plain title" data-content aria-current={here ? 'true' : undefined} onclick={() => { void app.openChat(chat.id); onopen(); }} title={who ? `${chat.title}, ${who.name}` : chat.title}><span class="words">{chat.title || text.untitled}</span>{#if who}<span class="tag"><Face character={who} size={18} /><span class="hidden-label">{who.name}</span></span>{/if}</button>
     <span class="tools">
-      {#if app.projects.length && !plain}<button class="plain icon" aria-label={move.moveOf(chat.title)} title={move.move} popovertarget="move-{chat.id}"><Icon name="project" /></button>{/if}
+      {#if app.projects.length && !who}<button class="plain icon" aria-label={move.moveOf(chat.title)} title={move.move} popovertarget="move-{chat.id}"><Icon name="project" /></button>{/if}
       <button class="plain icon" aria-label={`${text.rename}: ${chat.title}`} title={text.rename} onclick={() => (naming = true)}><Icon name="edit" /></button>
       <button class="plain icon" aria-label={`${text.remove}: ${chat.title}`} title={text.remove} onclick={() => (asking = true)}><Icon name="remove" /></button>
     </span>
-    {#if !plain}<div id="move-{chat.id}" class="menu" popover aria-label={move.moveOf(chat.title)} bind:this={menu}>
+    <div id="move-{chat.id}" class="menu" popover aria-label={move.moveOf(chat.title)} bind:this={menu}>
       <p class="muted">{move.move}</p>
       {#each others as project (project.id)}<button class="plain row" onclick={() => to(project.id)}><span class="sign" style:--of={project.colour}><Icon name="project" /></span><span data-content>{project.name}</span></button>{/each}
       {#if chat.project}<button class="plain row" onclick={() => to(null)}><Icon name="chat" />{move.out}</button>{/if}
-    </div>{/if}
+    </div>
   {/if}
 </li>
 
@@ -58,8 +59,12 @@
   li { position: relative; display: flex; border-radius: 4px; }
   li:hover { background: var(--hover); }
   li.open { background: var(--selected); }
-  .title { flex: 1; min-width: 0; padding: 4px 11px; border: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; }
-  .face { margin-right: 7px; font-family: 'Segoe UI Emoji', sans-serif; }
+  .title { flex: 1; min-width: 0; display: flex; align-items: center; padding: 4px 11px; border: 0; text-align: left; }
+  .words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* Whose chat it is. It makes room for the buttons. */
+  .tag { flex: none; display: grid; place-items: center; height: 24px; margin-left: auto; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 12px; }
+  .words:has(+ .tag) { margin-right: 8px; }
+  li:is(:hover, :focus-within) .tag { display: none; }
   .inner .title { padding-left: 41px; }
   li .title.plain:hover:not(:disabled) { background: none; }
   .tools { position: absolute; inset: 0 0 0 auto; display: flex; color: var(--muted); background: var(--hover); border-radius: 0 4px 4px 0; opacity: 0; }

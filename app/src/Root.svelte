@@ -121,7 +121,17 @@
     await tick();
     document.getElementById('updates')?.scrollIntoView();
   }
-  const problem = $derived(app.problem || (app.status?.state === 'failed' ? app.status.error : ''));
+  const failed = $derived(app.status?.state === 'failed');
+  /** Why a model failed was read, or stood there long enough. */
+  let done = $state(false);
+  $effect(() => { if (!failed) done = false; });
+  const problem = $derived(app.problem || (failed && !done ? app.status!.error : ''));
+  const last = $derived(failed ? app.models.find((m) => m.id === app.lastModel) : undefined);
+  function dismiss() { if (app.problem) app.problem = ''; else done = true; }
+  /** It goes away by itself, but not while somebody points at it. */
+  let held = $state(false);
+  $effect(() => { if (!problem) held = false; });
+  $effect(() => { if (!problem || held) return; const timer = setTimeout(dismiss, 15_000); return () => clearTimeout(timer); });
 </script>
 
 <svelte:head><title>{identity.name}</title></svelte:head>
@@ -132,9 +142,10 @@
   {#if !calling}<Sidebar {app} />{/if}
   <div class="page">
   {#if problem}
-    <div class="notice error" role="alert">
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions (pointing at it only keeps it there) -->
+    <div class="notice error" role="alert" onpointerenter={() => (held = true)} onpointerleave={() => (held = false)}>
       <p>{problem}</p>
-      {#if app.problem}<button class="plain icon" aria-label={strings.dismiss} onclick={() => (app.problem = '')}><Icon name="close" /></button>{/if}
+      <span>{#if last && !app.loading}<button onclick={() => { app.problem = ''; done = true; void app.load(last.id); }}>{strings.memory.again}</button>{/if}<button class="plain icon" aria-label={strings.dismiss} title={strings.dismiss} onclick={dismiss}><Icon name="close" /></button></span>
     </div>
   {:else if app.status?.setup}
     {const { state, done, total, error } = $derived(app.status.setup)}

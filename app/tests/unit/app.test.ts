@@ -20,7 +20,7 @@ beforeEach(async () => {
   [name, asked] = ['', []];
   saved = new Map();
   let emit: (event: AppEvent) => void = () => {};
-  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 0, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, callPace: 1, windowsVoice: '', voice: '', readAloud: false, theme: 'system', accent: 'green', iconAccent: '', cliAccent: '', tint: 'normal', textSize: 'medium' as const, chatWidth: 'narrow' as const, font: 'atkinson' as const, contrast: false, messageStyle: 'standard' as const, times: false, pinned: [], unpinned: [], sidebar: true, dictation: false, dictationKeys: 'ctrl+win', dictationModel: '', dictationLanguage: '', startup: false, autoLoad: true, tray: false, learn: true, updates: true };
+  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 0, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, callPace: 1, windowsVoice: '', voice: '', readAloud: false, theme: 'system', accent: 'green', iconAccent: '', cliAccent: '', tint: 'normal', textSize: 'medium' as const, chatWidth: 'narrow' as const, font: 'atkinson' as const, contrast: false, messageStyle: 'standard' as const, times: false, startModel: '', pinned: [], unpinned: [], sidebar: true, dictation: false, dictationKeys: 'ctrl+win', dictationModel: '', dictationLanguage: '', startup: false, autoLoad: true, tray: false, learn: true, updates: true };
   backend = {
     onEvent(listener) { emit = tell = listener; return () => {}; },
     chats: async () => [...saved.values()].map(({ messages: _, ...rest }) => rest),
@@ -105,9 +105,28 @@ describe('App', () => {
     await settled();
     expect(app.chats[0]!.title).toBe('Mine');
   });
+  it('keeps asking for a name while there is only small talk, at most five times', async () => {
+    const settled = () => new Promise((done) => setTimeout(done, 5));
+    name = 'Greeting';
+    for (const words of ['Hi', 'How are you today, my dear friend?', 'Fine, thanks']) { await app.send(words); await settled(); }
+    expect([asked.length, app.chats[0]!.title]).toEqual([3, 'Hi']);
+    name = 'the topic is monsoon ragas';
+    await app.send('Which raga suits the monsoon?');
+    await settled();
+    expect([asked.length, app.chats[0]!.title]).toEqual([4, 'Monsoon ragas']);
+    name = 'Other';
+    await app.send('And in winter?');
+    await settled();
+    expect([asked.length, app.chats[0]!.title]).toEqual([4, 'Monsoon ragas']);
+    await app.openChat(null);
+    name = 'Hello';
+    for (let i = 0; i < 7; i++) { await app.send('Hi'); await settled(); }
+    expect(asked).toHaveLength(9);
+  });
   it('takes only a name for a name', () => {
     expect(['"Tide times."', 'Topic: Flat tyre', '\n\n# **Brot backen**\nThis is why', '潮汐时间。', '  ', `This conversation is about ${'many things '.repeat(5)}`].map(cleanName)).toEqual(['Tide times', 'Flat tyre', 'Brot backen', '潮汐时间', '', '']);
     expect(['Conversation topic', 'Greeting', 'Casual greeting exchange', 'General chat'].map(cleanName)).toEqual(['', '', '', '']);
+    expect(['The topic is the sea', 'This conversation is about flat tyres', 'The topic of this conversation is: Tides'].map(cleanName)).toEqual(['The sea', 'Flat tyres', 'Tides']);
     expect(cleanName('Greeting cards for a wedding')).toBe('Greeting cards for a wedding');
   });
   it('shows a load from the click on, and remembers how long it took', async () => {

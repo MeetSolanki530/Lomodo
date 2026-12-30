@@ -351,6 +351,8 @@ export interface Settings {
   messageStyle: 'standard' | 'bubbles' | 'plain';
   /** Shows when a message was sent, and how long an answer took. */
   times: boolean;
+  /** The model that is loaded when the app starts, so that the chat need not ask. Empty is none. */
+  startModel: string;
   /** Pages that stand in the menu beside the usual ones. The others are under More. */
   pinned: string[];
   /** Usual pages that a person took out of the menu. */

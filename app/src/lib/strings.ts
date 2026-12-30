@@ -7,6 +7,7 @@ export const strings = {
   nav: { label: 'Main', chat: 'Chat', talk: 'Talk', transcribe: 'Transcribe', embeddings: 'Embeddings', decisions: 'Decisions', agents: 'Agents', models: 'Models', downloads: 'Downloads', skills: 'Skills', characters: 'Characters', project: 'Project', more: 'More', morePages: 'More pages', pin: (name: string) => `Keep ${name} in the menu`, unpin: (name: string) => `Move ${name} under More`, api: 'API', settings: 'Settings' },
   running: (n: number) => `Downloads (${n})`,
   memory: {
+    again: 'Load again',
     choose: 'Choose a model', loading: (name: string) => `Loading ${name}`, menu: 'Your models',
     load: 'Load', unload: 'Unload', resting: 'Loads when used', find: 'Find more models',
     empty: 'No model files yet.', failed: 'Not loaded',
@@ -57,7 +58,7 @@ export const strings = {
     move: 'Move to a project', out: 'Take out of the project', moveOf: (title: string) => `Move: ${title}`, details: 'Instructions and files', read: (n: number) => (n === 1 ? 'Read the file of the project' : `Read the ${n} files of the project`),
   },
   characters: {
-    create: 'New character', openCard: 'Open a character card', editOne: (name: string) => `Edit ${name}`, earlier: 'Earlier chats', back: 'Back to the chat', chatWith: (name: string) => `Chat with ${name}`, start: 'Start a chat', firstOne: 'Make your first character', what: 'A character is somebody to chat with: a teacher, a captain, a job interviewer. You say who it is and how it speaks. Other apps can chat with it too.', all: 'All characters',
+    create: 'New character', openCard: 'Open a character card', editOne: (name: string) => `Edit ${name}`, back: 'Back to the chat', chatWith: (name: string) => `Chat with ${name}`, start: 'Start a chat', firstOne: 'Make your first character', what: 'A character is somebody to chat with: a teacher, a captain, a job interviewer. You say who it is and how it speaks. Other apps can chat with it too.', all: 'All characters',
     // The form
     name: 'Character name', nameHint: 'Captain Ada', colour: 'Colour', face: 'Change the face', findFace: 'Search, for example: fox', noFace: 'Nothing found. You can also paste any emoji.', usePicture: 'Use a picture', letters: 'Letters',
     who: 'Who they are', whoHint: 'Ada Thorne, 52, captain of a steamer in 1880. Knows nothing that came after her time.', manner: 'How they speak', mannerHint: 'Short, dry sentences. Explains sea words. Starts with a small story.', rules: 'What they do, and never do', rulesHint: 'Teaches seamanship. Never gives medical advice.', first: 'First message', firstHint: 'The barometer has dropped since noon. What do you want to know?',
@@ -94,7 +95,7 @@ export const strings = {
       embeds: (name: string) => `${name} makes embeddings and cannot chat`, transcribes: (name: string) => `${name} writes down speech and cannot chat`,
       decides: (name: string) => `${name} answers typed questions and cannot chat`,
     },
-    needsChat: 'Load a chat model to go on',
+    needsChat: 'Load a chat model to go on', waits: 'It is sent as soon as the model is loaded.',
   },
   talk: {
     going: (time: string) => `Talk ${time}`, start: 'Start call', callAgain: 'Call again', mute: 'Mute', unmute: 'Unmute', interrupt: 'Interrupt', hangUp: 'Hang up',
@@ -260,7 +261,7 @@ export const strings = {
     speed: (mb: string) => `${mb} MB/s`, checking: 'Checking the file', failed: 'Stopped by an error',
     soon: 'Less than a minute left', minutes: (n: number) => `About ${n} min left`, hours: (h: number, min: number) => `About ${h} h ${min} min left`,
     cancel: 'Cancel', again: 'Download again', clear: 'Remove from list',
-    load: 'Load', unload: 'Unload', loading: 'Loading', inUse: 'In use',
+    load: 'Load', unload: 'Unload', loading: 'Loading', inUse: 'In use', atStart: 'Load when Lomodo starts', atStartHelp: 'The chat is ready at once and does not ask for a model.', starts: 'Loads at start',
     short: 'Name for other apps', change: 'Change name', shortHelp: 'Leave it empty for the automatic name.',
     context: 'Longest context', reads: 'Reads', licence: 'Licence', text: 'Text', images: 'images', sound: 'sound',
     answers: 'Answers with', speech: 'Text and speech', embeddings: 'Embeddings (numbers)', written: 'Text', decisions: (chats: boolean) => (chats ? 'Text, and probabilities for typed questions' : 'Probabilities for typed questions'),

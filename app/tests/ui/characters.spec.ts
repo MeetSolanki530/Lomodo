@@ -42,24 +42,33 @@ for (const theme of ['light', 'dark'] as const) test(`characters: make one, try 
   await page.getByLabel('Message', { exact: true }).fill('What does a falling barometer mean?');
   await page.keyboard.press('Enter');
   await expect(page.getByText('Test reply')).toBeVisible();
-  await expect(page.locator('.answer .face')).toHaveCount(2);
+  // The welcome was read before, so it does not come again above the question.
+  await expect(page.locator('.answer .face')).toHaveCount(1);
+  await expect(page.getByText('Sit down before the deck does it for you.')).toHaveCount(0);
   await page.screenshot({ path: `shots/character-chat-${theme}.png` });
-  // It has its own page, and its chats are not among the others.
+  // It has its own page, and its chat stands in the menu with the name of the character.
   const nav = page.getByRole('navigation');
   expect(new URL(page.url()).pathname).toBe('/characters');
   await expect(nav.getByRole('button', { name: 'Characters', exact: true })).toHaveAttribute('aria-current', 'page');
-  await expect(nav.getByRole('button', { name: /What does a falling/ })).toHaveCount(0);
+  const row = nav.getByRole('button', { name: /What does a falling/ }).first();
+  await expect(row.locator('.tag')).toContainText('⚓');
+  await expect(row).toHaveAttribute('title', /, Captain Ada$/);
+  // Once is enough: not beside the chat too.
+  await expect(page.getByText('Earlier chats')).toHaveCount(0);
   // The Chat page is for chats without a character.
   await openPage(page, 'Chat');
   await expect(page.getByRole('heading', { name: 'What do you want to ask?' })).toBeVisible();
   await expect(page.locator('.answer')).toHaveCount(0);
+  await page.mouse.move(600, 300);
+  await page.screenshot({ path: `shots/character-menu-${theme}.png` });
+  // From the menu it opens on the page of its character.
+  await row.click();
+  await expect(page.locator('main header')).toContainText('Captain Ada');
+  expect(new URL(page.url()).pathname).toBe('/characters');
   // Everything is there again after a restart of the page, and a branch has the same character.
   await page.reload();
-  await openPage(page, 'Characters');
-  await button(page, 'Chat with Captain Ada').click();
-  const earlier = page.getByRole('complementary', { name: 'Earlier chats' });
-  await earlier.getByRole('button', { name: /What does a falling/ }).first().click();
-  await expect(page.locator('.answer .face')).toHaveCount(2);
+  await nav.getByRole('button', { name: /What does a falling/ }).first().click();
+  await expect(page.locator('.answer .face')).toHaveCount(1);
   await button(page, 'Go on from here in a new chat').last().click();
   await expect(page.locator('main header')).toContainText('Captain Ada');
   await openPage(page, 'Characters');

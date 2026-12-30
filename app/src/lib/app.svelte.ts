@@ -270,12 +270,13 @@ export class App {
     this.#named.set(id, name);
     await this.renameChat(id, name);
   }
-  /** After the first answer, and again after the second when the chat began with no more than a greeting. */
+  /** After the first answer. After a greeting there is no topic yet, so it is tried again until there is one, at most five times. A name from the first words of a chat becomes better after the second answer. */
   #nameChat(chat: Chat) {
     const asked = chat.messages.filter((m) => m.role === 'user');
     const first = asked[0]?.text ?? '';
     const given = [titleFrom(first), titleFrom(chat.messages.find((m) => m.role === 'assistant')?.text.replace(/[*#`_]/g, '') ?? ''), this.#named.get(chat.id)];
-    if (asked.length > 2 || (asked.length === 2 && first.length > 24) || !given.includes(chat.title)) return;
+    if (!given.includes(chat.title)) return;
+    if (this.#named.has(chat.id) ? asked.length !== 2 || first.length > 24 : asked.length > 5) return;
     return this.#name(chat.id, chat.title, $state.snapshot(chat.messages) as Message[]);
   }
 
@@ -663,8 +664,11 @@ export class App {
   loading = $state<{ id: string; name: string; began: number; usual: number; seen: boolean } | null>(null);
   /** Chosen here. The service says so a moment later, because it frees the memory and looks for room first. */
   #wanted: string | null = null;
+  /** The last one that was loaded or tried, to try it again. */
+  lastModel = $state<string | null>(null);
   #follow() {
     const { state, modelId } = this.status ?? {};
+    if (modelId) this.lastModel = modelId;
     const now = this.loading;
     if (now && state === 'running' && modelId === now.id && now.seen) {
       try { localStorage.setItem(`load-time:${now.id}`, String(Date.now() - now.began)); } catch { /* It is only a help for the next time. */ }
@@ -679,6 +683,7 @@ export class App {
 
   async load(id: string) {
     this.#wanted = id;
+    this.lastModel = id;
     this.loading = null;
     if (this.status?.state !== 'failed') this.#follow();
     else this.loading = { id, name: this.models.find((m) => m.id === id)?.name ?? '', began: Date.now(), usual: 0, seen: false };

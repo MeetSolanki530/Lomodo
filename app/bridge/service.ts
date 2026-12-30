@@ -181,6 +181,8 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     async removeModel(id) {
       if (engine.status.modelId === id) await engine.stop();
       library.remove(id);
+      const settings = store.settings();
+      if (settings.startModel === id) { store.saveSettings({ ...settings, startModel: '' }); send('settings'); }
     },
     nameModel: (id, name) => library.rename(id, name),
     load: (id) => load(id),
@@ -319,7 +321,13 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
   const prepared = setup.start().then(() => engine.clearLeftover());
   const ready = prepared.then(() => engine.start());
   // The model of the dictation comes at once, when the engine is there.
-  if (window) void ready.then(() => dictate.follow(), () => {});
+  if (window) {
+    const { startModel } = store.settings();
+    const first = library.models().some((m) => m.id === startModel) ? startModel : '';
+    // The chat can be written in at once. A model that has no room now says so in its place.
+    if (first) engine.rest(first);
+    void ready.then(async () => { dictate.follow(); if (first && gateway.resting === first) await load(first, 'bring'); }).catch(() => {});
+  }
   /** Until then the right engine for this PC is not known, and a load would lose its engine to the clean-up. */
   async function load(id: string, how: 'load' | 'bring' = 'load') {
     if (!engine.status.setup) await prepared;

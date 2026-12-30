@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import type { App } from '../lib/app.svelte.ts';
   import { record, speechWav } from '../lib/audio.ts';
   import { readable } from '../lib/picture.ts';
@@ -31,7 +31,10 @@
   const cannot = $derived(app.model !== null && !app.model.chats);
   const sees = $derived(!cannot && (app.model?.vision ?? false));
   const hears = $derived(!cannot && (app.model?.audioIn ?? false));
-  const canSend = $derived(app.canChat && !recording && !coming && (draft.trim() !== '' || images.length > 0 || sounds.length > 0 || files.length > 0));
+  /** A model for the chat is on its way. What is sent now waits for it. */
+  const soon = $derived(!app.canChat && (app.models.find((m) => m.id === app.loading?.id)?.chats ?? false));
+  let waits = $state(false);
+  const canSend = $derived((app.canChat || soon) && !recording && !coming && (draft.trim() !== '' || images.length > 0 || sounds.length > 0 || files.length > 0));
 
   /** A / at the start opens the skills, and what follows it searches in them. */
   let closed = $state(false);
@@ -107,6 +110,8 @@
   function send() {
     if (menu) return take(found[at]?.name);
     if (!canSend || app.replying) return;
+    if (!app.canChat) { waits = true; return; }
+    waits = false;
     // "/short-mail berth 27" picks the skill and asks at once.
     const [, name, rest] = /^\/([\w-]+)\s+([\s\S]+)$/.exec(draft) ?? [];
     const skill = name && app.skills.some((s) => s.on && s.name === name) ? name : '';
@@ -122,6 +127,11 @@
   $effect(() => {
     if (!draft) tall = false;
     else if (!tall && box.scrollHeight > 40) tall = true;
+  });
+
+  $effect(() => {
+    if (!waits) return;
+    if (app.canChat) untrack(send); else if (!soon) waits = false;
   });
 
   function key(event: KeyboardEvent) {
@@ -192,7 +202,7 @@
     </div>
   </div>
 </form>
-<p class={['note', { error: !coming }]} role="status">{coming ? strings.files.reading(coming) : note}</p>
+<p class={['note', { error: !coming && !waits, muted: waits }]} role="status">{coming ? strings.files.reading(coming) : waits ? text.waits : note}</p>
 
 <style>
   form { position: relative; container-type: inline-size; border: 1px solid var(--line-strong); border-radius: 26px; background: var(--surface); }
