@@ -4,8 +4,8 @@ const span = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000
 
 // All text of the app. A label may appear once per screen (tests check this).
 export const strings = {
-  nav: { label: 'Main', chat: 'Chat', talk: 'Talk', transcribe: 'Transcribe', embeddings: 'Embeddings', decisions: 'Decisions', agents: 'Agents', models: 'Models', downloads: 'Downloads', skills: 'Skills', characters: 'Characters', project: 'Project', more: 'More', morePages: 'More pages', pin: (name: string) => `Keep ${name} in the menu`, unpin: (name: string) => `Move ${name} under More`, api: 'API', settings: 'Settings' },
-  running: (n: number) => `Downloads (${n})`,
+  nav: { label: 'Main', chat: 'Chat', talk: 'Call', play: 'Playground', hideTabs: 'Hide the bar', pinTabs: 'Pin the bar', unpinTabs: 'Unpin the bar', transcribe: 'Transcribe', embeddings: 'Find by meaning', decisions: 'Sort texts', agents: 'Agents', models: 'Find models', downloads: 'My models', skills: 'Skills', characters: 'Characters', project: 'Project', api: 'API', settings: 'Settings' },
+  running: (n: number) => `My models (${n} coming)`,
   memory: {
     again: 'Load again',
     choose: 'Choose a model', loading: (name: string) => `Loading ${name}`, menu: 'Your models',
@@ -58,6 +58,7 @@ export const strings = {
     move: 'Move to a project', out: 'Take out of the project', moveOf: (title: string) => `Move: ${title}`, details: 'Instructions and files', read: (n: number) => (n === 1 ? 'Read the file of the project' : `Read the ${n} files of the project`),
   },
   characters: {
+    list: 'Your characters', hideList: 'Hide the list', showList: 'Show the list', nobody: 'Choose somebody to chat with',
     create: 'New character', openCard: 'Open a character card', editOne: (name: string) => `Edit ${name}`, back: 'Back to the chat', chatWith: (name: string) => `Chat with ${name}`, start: 'Start a chat', firstOne: 'Make your first character', what: 'A character is somebody to chat with: a teacher, a captain, a job interviewer. You say who it is and how it speaks. Other apps can chat with it too.', all: 'All characters',
     // The form
     name: 'Character name', nameHint: 'Captain Ada', colour: 'Colour', face: 'Change the face', findFace: 'Search, for example: fox', noFace: 'Nothing found. You can also paste any emoji.', usePicture: 'Use a picture', letters: 'Letters',
@@ -98,7 +99,7 @@ export const strings = {
     needsChat: 'Load a chat model to go on', waits: 'It is sent as soon as the model is loaded.',
   },
   talk: {
-    going: (time: string) => `Talk ${time}`, start: 'Start call', callAgain: 'Call again', mute: 'Mute', unmute: 'Unmute', interrupt: 'Interrupt', hangUp: 'Hang up',
+    going: (time: string) => `Call ${time}`, start: 'Start call', callAgain: 'Call again', mute: 'Mute', unmute: 'Unmute', interrupt: 'Interrupt', hangUp: 'Hang up',
     // During a call
     pop: 'Call', youName: 'You', back: 'Back to the call', toApp: 'Back to the app', fullScreen: 'Full screen', lessScreen: 'Leave full screen', call: 'Call', answers: 'Answers', usual: 'Usually after', time: (ms: number) => span(ms), memory: 'Memory', memoryHelp: 'The call ends when the memory of the model is full. A longer context length in Settings gives it more.',
     lastSpoke: (seconds: string) => `Last spoke ${seconds} s`, holdState: 'Hold the space bar', microphone: 'Microphone', usualMicrophone: 'The usual one of Windows', keyboard: 'Type something', type: 'Typed question', typeHint: 'Type a question, a name or a link to read', reading: 'Reading the page', captions: 'Captions', showTalk: 'Show what was said', closeTalk: 'Hide what was said', settings: 'Call settings',
@@ -134,15 +135,16 @@ export const strings = {
     },
   },
   transcribe: {
+    start: 'Write it down', result: 'What was said', drop: 'Drop a recording here, or',
     choose: 'Choose a recording', record: 'Record', stopRecording: 'Stop recording', recorded: 'My recording', noMicrophone: 'The microphone is not available. Check the Windows privacy settings.',
-    ready: (name: string) => `${name} is ready`, loading: (name: string) => `${name} is loading`, how: 'Drop a sound or video file anywhere on this page. Long recordings work too.',
+    ready: (name: string) => `${name} is ready`, loading: (name: string) => `${name} is loading`, how: 'Give it a sound or video file on the left. Long recordings work too, and the text appears here.',
     idle: 'No model that hears speech is loaded', pick: 'Choose the one to use now.', none: 'There is no speech model on this PC yet', what: 'These models write down what is said in a recording.',
     find: 'Find one', load: (name: string) => `Load ${name}`,
     writing: 'Written down so far', progress: (now: string, all: string) => `${now} of ${all}`, stop: 'Stop', stopped: 'Stopped before the end.',
     nothing: 'No speech was found in it.', unreadable: 'This file could not be read as sound.', copy: 'Copy text', copied: 'Copied', save: 'Save as file',
   },
   embeddings: {
-    texts: 'Texts to search', each: 'One text per line', question: 'What are you looking for?', compare: 'Compare', result: 'Result',
+    texts: 'Texts to search', each: 'One text per line', question: 'What are you looking for?', compare: 'Compare',
     fill: 'Fill in an example', count: (n: number) => (n === 1 ? '1 text' : `${n} texts`),
     example: { question: 'what keeps me warm on a winter morning', texts: ['Garden chair with a loose screw', 'Thick wool socks, knitted by my aunt', 'Umbrella with one bent rib', 'Thermos that keeps tea hot for six hours', 'Paperback about lighthouses', 'Box of old bicycle bells'] },
     ready: (name: string) => `${name} is ready`, loading: (name: string) => `${name} is loading`,
@@ -154,7 +156,7 @@ export const strings = {
     numbers: (n: number) => `${n} numbers for your search`, copy: 'All numbers',
   },
   decisions: {
-    state: 'Text to decide about', question: 'Your question about it', decide: 'Decide', kind: 'Kind of question', result: 'Result', fill: 'Fill in an example',
+    state: 'Text to decide about', question: 'Your question about it', decide: 'Decide', kind: 'Kind of question', fill: 'Fill in an example',
     example: { state: 'The new kettle came today. It has the same crack as the first one, and now the lid is missing too.', questions: {
       noul: { question: 'Is a part missing?', answers: '' },
       choice: { question: 'Who should take care of it?', answers: 'Returns and repairs\nLate parcels\nInvoices' },
@@ -240,6 +242,7 @@ export const strings = {
     label: 'Add', file: 'Text file', files: 'TXT, Markdown, CSV, code, PDF, Word', image: 'Image', images: 'PNG, JPEG, WebP, GIF, BMP', noImages: 'This model cannot see',
     sound: 'Sound', sounds: 'WAV, MP3, M4A, FLAC, OGG', noSounds: 'This model cannot hear',
   },
+  tool: { model: 'Model', input: 'Input', show: 'What to show', views: { result: 'Result', code: 'Code' }, language: 'Language', withKey: 'Copy puts in your key.' },
   thinking: { label: 'Thinking', of: (name: string) => `Thinking of ${name}`, levels: { off: 'Off', on: 'On', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Maximum' } as Record<string, string> },
   models: {
     search: 'Search Hugging Face', loading: 'Loading', download: 'Download', none: 'Nothing found.', noneFits: 'Nothing found that this PC can run.', larger: 'Show larger ones too',

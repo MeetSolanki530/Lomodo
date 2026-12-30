@@ -353,10 +353,6 @@ export interface Settings {
   times: boolean;
   /** The model that is loaded when the app starts, so that the chat need not ask. Empty is none. */
   startModel: string;
-  /** Pages that stand in the menu beside the usual ones. The others are under More. */
-  pinned: string[];
-  /** Usual pages that a person took out of the menu. */
-  unpinned: string[];
   /** The list of chats is shown beside the chat. */
   sidebar: boolean;
   /** Writes in any program what is said while the keys are held. */

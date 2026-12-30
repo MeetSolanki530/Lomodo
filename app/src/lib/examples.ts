@@ -4,7 +4,7 @@ export type Language = 'Python' | 'JavaScript' | 'curl';
 export const languages: Language[] = ['Python', 'JavaScript', 'curl'];
 export type Body = Record<string, unknown>;
 /** Live voice is a WebSocket, which needs a whole program. */
-type Shown = Exclude<EndpointId, 'realtime'>;
+export type Shown = Exclude<EndpointId, 'realtime'>;
 /** No package knows these calls, so the code sends plain requests. */
 const plain: Shown[] = ['agents', 'makeAgent', 'runAgent', 'runs', 'run', 'approve', 'characters', 'makeCharacter', 'character', 'removeCharacter'];
 const endpoint = (id: Shown) => groups.flatMap((g) => g.endpoints).find((e) => e.id === id)!;

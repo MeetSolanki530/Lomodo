@@ -77,7 +77,7 @@ async function addEngines() {
   writeFileSync(join(app, 'build/engines.nsh'), `!macro UNPACK_ENGINE NAME\n${cases.join('\n')}\n!macroend\n`);
 }
 
-const licencesIn = (folder) => readdirSync(folder).filter((n) => /^(licen[cs]e|copying|notice)/i.test(n) && statSync(join(folder, n)).isFile()).map((n) => readFileSync(join(folder, n), 'utf8').trim());
+const licencesIn = (folder) => readdirSync(folder).filter((n) => /^(licen[cs]e|copying|notice|third.party)/i.test(n) && statSync(join(folder, n)).isFile()).map((n) => readFileSync(join(folder, n), 'utf8').trim());
 
 /** The licence of everything inside the installer, and of the engine it downloads. */
 async function addLicences() {

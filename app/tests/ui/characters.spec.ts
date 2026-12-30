@@ -49,7 +49,7 @@ for (const theme of ['light', 'dark'] as const) test(`characters: make one, try 
   // It has its own page, and its chat stands in the menu with the name of the character.
   const nav = page.getByRole('navigation');
   expect(new URL(page.url()).pathname).toBe('/characters');
-  await expect(nav.getByRole('button', { name: 'Characters', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('button', { name: 'Playground', exact: true })).toHaveAttribute('aria-current', 'page');
   const row = nav.getByRole('button', { name: /What does a falling/ }).first();
   await expect(row.locator('.tag')).toContainText('⚓');
   await expect(row).toHaveAttribute('title', /, Captain Ada$/);
@@ -63,14 +63,14 @@ for (const theme of ['light', 'dark'] as const) test(`characters: make one, try 
   await page.screenshot({ path: `shots/character-menu-${theme}.png` });
   // From the menu it opens on the page of its character.
   await row.click();
-  await expect(page.locator('main header')).toContainText('Captain Ada');
+  await expect(page.locator('main .inside > header')).toContainText('Captain Ada');
   expect(new URL(page.url()).pathname).toBe('/characters');
   // Everything is there again after a restart of the page, and a branch has the same character.
   await page.reload();
   await nav.getByRole('button', { name: /What does a falling/ }).first().click();
   await expect(page.locator('.answer .face')).toHaveCount(1);
   await button(page, 'Go on from here in a new chat').last().click();
-  await expect(page.locator('main header')).toContainText('Captain Ada');
+  await expect(page.locator('main .inside > header')).toContainText('Captain Ada');
   await openPage(page, 'Characters');
   await once(page, 'The list of characters');
   await page.screenshot({ path: `shots/characters-${theme}.png` });
@@ -105,36 +105,40 @@ test('character cards: opened after a look, saved again with the same words, and
   await expect(page.getByRole('alert')).toContainText('There is no character in cat.png');
 });
 
-test('the menu keeps few pages, and any page can be pinned or taken out', async ({ page }) => {
+test('the menu has few pages, and the Playground has the tools on tabs that make room', async ({ page }) => {
   const nav = page.getByRole('navigation');
   const group = nav.locator('.group');
-  await expect(group.getByRole('button')).toHaveText(['Chat', 'Talk', 'Characters', 'Agents', 'Models', 'More']);
-  await openPage(page, 'Decisions');
-  await expect(group.getByRole('button', { name: 'Decisions' })).toHaveAttribute('aria-current', 'page');
-  await openPage(page, 'Chat');
-  await expect(group.getByRole('button', { name: 'Decisions' })).toHaveCount(0);
-  await nav.getByRole('button', { name: 'More', exact: true }).click();
-  await page.screenshot({ path: 'shots/menu-more.png' });
-  // Each page has its sign there too.
-  expect(await page.locator('#more-pages svg path').evaluateAll((all) => all.filter((one) => !one.getAttribute('d')).length)).toBe(0);
-  await button(page, 'Keep API in the menu').click();
-  const place = () => page.locator('#more-pages').boundingBox();
-  const at = await place();
-  await button(page, 'Move Talk under More').click();
-  await button(page, 'Move Models under More').click();
-  // The list does not slip away under the mouse.
-  expect(await place()).toEqual(at);
-  await page.keyboard.press('Escape');
-  await expect(group.getByRole('button')).toHaveText(['Chat', 'Characters', 'Agents', 'API', 'More']);
-  await page.reload();
-  await expect(group.getByRole('button')).toHaveText(['Chat', 'Characters', 'Agents', 'API', 'More']);
+  await expect(group.getByRole('button')).toHaveText(['Chat', 'Call', 'My models', 'Find models', 'Playground']);
+  // The sign of a page moves when it opens, and then rests.
+  const picture = (name: string) => group.getByRole('button', { name, exact: true }).locator('svg').evaluate((one) => one.outerHTML);
+  await page.waitForTimeout(2500);
+  const rest = await picture('Find models');
   await openPage(page, 'Models');
-  await expect(group.getByRole('button', { name: 'Models' })).toHaveAttribute('aria-current', 'page');
-  await openPage(page, 'Chat');
-  await nav.getByRole('button', { name: 'More', exact: true }).click();
-  await button(page, 'Keep Talk in the menu').click();
-  await page.keyboard.press('Escape');
-  await expect(group.getByRole('button')).toHaveText(['Chat', 'Talk', 'Characters', 'Agents', 'API', 'More']);
+  await expect.poll(() => picture('Find models'), { intervals: [20] }).not.toBe(rest);
+  await page.mouse.move(600, 500);
+  await expect.poll(() => picture('Find models')).toBe(rest);
+  await group.getByRole('button', { name: 'Playground', exact: true }).click();
+  const tabs = page.getByRole('tablist', { name: 'Playground' });
+  await expect(tabs.getByRole('tab')).toHaveText(['Characters', 'Agents', 'Skills', 'Transcribe', 'Find by meaning', 'Sort texts', 'API']);
+  await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Characters');
+  await page.screenshot({ path: 'shots/playground.png' });
+  // After a choice the tabs make room, and the upper edge brings them back.
+  await tabs.getByRole('tab', { name: 'Skills' }).click();
+  await page.mouse.move(600, 500);
+  await expect(tabs).toHaveCSS('opacity', '0');
+  await page.mouse.move(600, 3);
+  await expect(tabs).toHaveCSS('opacity', '1');
+  // Kept in sight, they stay after a choice, also the next time.
+  await button(page, 'Pin the bar').click();
+  await tabs.getByRole('tab', { name: 'Transcribe' }).click();
+  await page.mouse.move(600, 500);
+  await page.waitForTimeout(400);
+  await expect(tabs).toHaveCSS('opacity', '1');
+  await page.reload();
+  await group.getByRole('button', { name: 'Playground', exact: true }).click();
+  await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Transcribe');
+  await button(page, 'Hide the bar').click();
+  await expect(tabs).toHaveCSS('opacity', '0');
   await button(page, 'Hide sidebar').click();
   await openPage(page, 'Skills');
   await expect(page.getByRole('heading', { name: 'Write your first skill' })).toBeVisible();
@@ -144,11 +148,12 @@ test('the API page asks a character, and keeps few tabs', async ({ page }) => {
   await load(page);
   await page.evaluate(() => fetch('/app/call/saveCharacter', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify([{ id: 'x', name: 'Ada', short: '', face: '⚓', picture: '', colour: '#7c4a26', about: '', who: 'A captain.', manner: '', rules: '', first: '', firsts: [], examples: [], starters: ['Is a red sky bad?'], model: '', temperature: null, maker: '', updated: 0 }]) }));
   await openPage(page, 'API');
-  await expect(page.getByRole('tab')).toHaveText(['Ask a model', 'Ask a character', 'Ask an agent', 'Speech']);
+  const tabs = page.locator('main').getByRole('tab');
+  await expect(tabs).toHaveText(['Ask a model', 'Ask a character', 'Ask an agent', 'Speech']);
   await openTab(page, 'Decide');
   await expect(page.getByRole('tab', { name: 'Decide' })).toHaveAttribute('aria-selected', 'true');
   await openTab(page, 'Ask a character');
-  await expect(page.getByRole('tab')).toHaveCount(4);
+  await expect(tabs).toHaveCount(4);
   if (!(await page.getByText('character/ada').isVisible())) await button(page, 'Code').click();
   await expect(page.getByText('character/ada')).toBeVisible();
   await page.screenshot({ path: 'shots/api-character.png' });

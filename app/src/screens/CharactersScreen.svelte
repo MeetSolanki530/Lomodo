@@ -6,7 +6,6 @@
   import Icon from '../components/Icon.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import { type Draft, isPng, readCard } from '../lib/cards.ts';
-  import { sentAt } from '../lib/format.ts';
   import { strings } from '../lib/strings.ts';
 
   /** All characters, and the one that is open. */
@@ -15,8 +14,9 @@
   let picker = $state<HTMLInputElement>();
   let draft = $state.raw<{ card: Draft; picture: string } | null>(null);
   const open = $derived(app.persona === null ? undefined : app.characters.find((c) => c.id === app.persona));
-  /** When somebody last chatted with it. */
-  const last = (id: string) => { const time = Math.max(0, ...app.chats.filter((c) => c.character === id && !c.call).map((c) => c.updated)); return time ? sentAt(time) : ''; };
+  /** Chosen on this PC, and it stays so. */
+  let hidden = $state(localStorage.getItem('characters-list') === 'hidden');
+  function hide(now: boolean) { hidden = now; localStorage.setItem('characters-list', now ? 'hidden' : 'shown'); }
 
   async function look(file: File | undefined) {
     if (!file) return;
@@ -42,36 +42,49 @@
 </script>
 
 {#if app.persona === '' || open}{#key app.persona}<CharacterPage {app} character={open} />{/key}
-{:else if app.character}{#key app.character.id}<CharacterChat {app} character={app.character} />{/key}
+{:else if !app.characters.length}
+  <!-- svelte-ignore a11y_no_static_element_interactions (the button does the same) -->
+  <section class="centre" ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); void look(e.dataTransfer?.files[0]); }}><Icon name="characters" /><h1>{text.firstOne}</h1><p class="muted">{text.what}</p><div class="two"><button class="primary opener" onclick={() => (app.persona = '')}><Icon name="plus" />{text.create}</button>{@render card()}</div></section>
 {:else}
   <!-- svelte-ignore a11y_no_static_element_interactions (the button does the same) -->
-  <section ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); void look(e.dataTransfer?.files[0]); }}>
-    <header><span></span><button class="opener" onclick={() => picker!.click()}><Icon name="folder" />{text.openCard}</button>{#if app.characters.length}<button class="primary opener" onclick={() => (app.persona = '')}><Icon name="plus" />{text.create}</button>{/if}</header>
-    <input bind:this={picker} type="file" hidden accept=".png,.json" onchange={() => { void look(picker!.files?.[0]); picker!.value = ''; }} />
-    {#if app.characters.length}
+  <section class={{ hidden, talks: app.character }} ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); void look(e.dataTransfer?.files[0]); }}>
+    <aside aria-label={text.list}>
+      <header><h2>{text.list}</h2><button class="plain icon" aria-label={text.create} title={text.create} onclick={() => (app.persona = '')}><Icon name="plus" /></button><button class="plain icon hide" aria-label={text.hideList} title={text.hideList} onclick={() => hide(true)}><Icon name="side" /></button></header>
       <ul class="scroll" data-content>
         {#each app.characters as one (one.id)}
-          <li><button class="plain who" aria-label={text.chatWith(one.name)} onclick={() => app.openCharacter(one.id)}><Face character={one} size={42} /><span class="name"><b>{one.name}</b><span class="muted">{one.about || one.who}</span></span><span class="muted when">{last(one.id)}</span></button>
+          <li><button class="plain who" aria-label={text.chatWith(one.name)} title={one.about || one.who} aria-current={app.character?.id === one.id ? 'true' : undefined} onclick={() => app.openCharacter(one.id)}><Face character={one} size={24} /><span class="name">{one.name}</span></button>
             <button class="plain icon" aria-label={text.editOne(one.name)} title={text.edit} onclick={() => (app.persona = one.id)}><Icon name="edit" /></button></li>
         {/each}
       </ul>
-    {:else}
-      <div class="centre"><Icon name="characters" /><h1>{text.firstOne}</h1><p class="muted">{text.what}</p><button class="primary opener" onclick={() => (app.persona = '')}><Icon name="plus" />{text.create}</button></div>
-    {/if}
+      {@render card()}
+    </aside>
+    {#if app.character}{#key app.character.id}<CharacterChat {app} character={app.character} {hidden} onlist={() => { hide(false); if (matchMedia('(max-width: 760px)').matches) app.leaveCharacter(); }} />{/key}
+    {:else}<div class="centre"><p class="muted">{text.nobody}</p></div>{/if}
   </section>
 {/if}
+<input bind:this={picker} type="file" hidden accept=".png,.json" onchange={() => { void look(picker!.files?.[0]); picker!.value = ''; }} />
+{#snippet card()}<button class="opener card" onclick={() => picker!.click()}><Icon name="folder" />{text.openCard}</button>{/snippet}
 {#if draft}<AddCard {app} draft={draft.card} picture={draft.picture} onclose={() => (draft = null)} onadd={(id) => (app.persona = id)} />{/if}
 
 <style>
-  section { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  header { flex: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 8px 16px; }
-  header span { flex: 1; }
-  ul { flex: 1; list-style: none; margin: 0; padding: 0 16px 16px 12px; }
-  li { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
-  .who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; min-height: 70px; padding: 0 8px; border: 0; border-radius: 0; text-align: left; }
-  .name { flex: 1; min-width: 0; display: grid; }
-  .name > * { overflow: hidden; text-overflow: ellipsis; }
-  .name .muted, .when { font-size: 13px; }
-  .when { font-variant-numeric: tabular-nums; }
+  section { flex: 1; min-width: 0; min-height: 0; display: flex; }
+  .two { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  /* Narrow, because the chat needs the room. */
+  aside { flex: none; width: 224px; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+  header { flex: none; display: flex; align-items: center; min-height: 56px; padding: 0 6px 0 16px; }
+  h2 { flex: 1; }
+  ul { flex: 1; list-style: none; margin: 0; padding: 0 6px; }
+  li { position: relative; }
+  .who { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px; border: 0; text-align: left; }
+  .who[aria-current], .who[aria-current]:hover:not(:disabled) { background: var(--selected); }
+  .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  li .icon { position: absolute; right: 4px; top: 4px; opacity: 0; color: var(--muted); }
+  li:is(:hover, :focus-within) .icon { opacity: 1; }
+  li:is(:hover, :focus-within) .who { padding-right: 40px; }
+  .card { flex: none; justify-content: center; margin: 8px; }
+  .two .card { margin: 0; }
+  .hidden.talks > aside { display: none; }
   .centre > :global(svg) { width: 32px; height: 32px; color: var(--muted); }
+  /* Room for one of both only. */
+  @media (max-width: 760px) { .talks > aside { display: none; } section:not(.talks, .centre) > aside { flex: 1; border: 0; } section:not(.talks, .centre) > .centre { display: none; } .hide { display: none; } }
 </style>

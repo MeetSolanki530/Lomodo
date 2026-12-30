@@ -6,7 +6,9 @@ export const releases: Release[] = [
     version: '1.7.1', date: '2026-12-30',
     changes: [
       'Characters: chat with somebody you describe, such as a teacher or a captain, on a page of their own. Try them while you write them, open character cards of other apps, and use them from other apps as character/ and their name.',
-      'The menu shows five pages, and the others under More. There you choose which pages stay in the menu.',
+      'The menu has Chat, Call, My models, Find models and Playground. The Playground has the other tools on tabs: Characters, Agents, Skills, Transcribe, Find by meaning, Sort texts and API. The icons are in colour and move when a page opens.',
+      'A model can load by itself when Lomodo starts. When a model stopped with an error, one click loads it again.',
+      'Chats with characters stand in the menu with their face, and a chat gets its name after one or two messages.',
       'Skills: pages of instructions for one kind of work, in the open SKILL.md format. Type / in a chat to use one. Agents, the terminal, and requests in the forms of OpenAI and Anthropic can use them too.',
       'Projects keep chats, instructions, files and skills together. The model reads the files with each question, as long as they fit.',
       'Rate an answer with a thumb up or down and say what should be different. Later answers follow it.',

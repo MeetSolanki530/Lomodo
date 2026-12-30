@@ -7,13 +7,13 @@
   import Icon from './Icon.svelte';
 
   /** The page of one character: the chat with it. Its other chats stand in the menu. */
-  let { app, character }: { app: App; character: Character } = $props();
+  let { app, character, hidden, onlist }: { app: App; character: Character; /** The list of all is not beside it. */ hidden: boolean; onlist: () => void } = $props();
   const text = strings.characters;
 </script>
 
 <div class="inside">
   <header>
-    <button class="plain icon" aria-label={text.all} title={text.all} onclick={() => app.leaveCharacter()}><Icon name="back" /></button>
+    <button class={['plain', 'icon', 'list', { hidden }]} aria-label={text.showList} title={text.showList} onclick={onlist}><Icon name="side" /></button>
     <Face {character} size={30} /><h1 data-content>{character.name}</h1>
     <button class="plain icon" aria-label={text.edit} title={text.edit} onclick={() => (app.persona = character.id)}><Icon name="edit" /></button>
     <button class="opener" onclick={() => app.openCharacter(character.id)}><Icon name="plus" />{text.newChat}</button>
@@ -24,6 +24,8 @@
 <style>
   .inside { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   header { flex: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 16px 0 12px; border-bottom: 1px solid var(--line); }
+  .list:not(.hidden) { display: none; }
+  @media (max-width: 760px) { .list:not(.hidden) { display: inline-grid; } }
   /* Only the chat scrolls. */
   .work { flex: 1; min-height: 0; display: flex; }
   h1 { flex: 1; min-width: 0; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

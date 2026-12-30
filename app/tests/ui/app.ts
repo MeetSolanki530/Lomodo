@@ -8,12 +8,16 @@ import { testDecider, testEars, testEmbedder, testHelper, testModel, testWhisper
 import { startHub } from '../fixtures/hub.ts';
 
 export { expect };
-/** Opens a page from the menu, or from More when it stands there. */
+/** Opens a page from the menu, or from the tabs of the Playground. */
 export async function openPage(page: Page, screen: string) {
   const nav = page.getByRole('navigation');
-  const entry = nav.getByRole('button', { name: screen, exact: true }).first();
-  if (!(await entry.isVisible())) await nav.getByRole('button', { name: 'More', exact: true }).click();
-  await entry.click();
+  const names: Record<string, string> = { Talk: 'Call', Models: 'Find models', Downloads: 'My models', Embeddings: 'Find by meaning', Decisions: 'Sort texts' };
+  const name = names[screen] ?? screen;
+  if (['Characters', 'Agents', 'Skills', 'Transcribe', 'Embeddings', 'Decisions', 'API'].includes(screen)) {
+    await nav.getByRole('button', { name: 'Playground', exact: true }).click();
+    return page.getByRole('tablist', { name: 'Playground' }).getByRole('tab', { name, exact: true }).click();
+  }
+  await nav.getByRole('button', { name, exact: true }).first().click();
 }
 /** Opens a tab of the API page. */
 export async function openTab(page: Page, name: string) {

@@ -125,7 +125,7 @@ test('appearance: the widest font and the largest text fit a small window on eve
     await openPage(page, screen);
     await page.waitForTimeout(150);
     expect.soft(await sideways(page), screen).toEqual([]);
-    if (screen === 'API') expect(await page.getByRole('tab', { selected: true }).evaluate((e) => { const [one, row] = [e, e.parentElement!].map((x) => x!.getBoundingClientRect()); return one!.left >= row!.left - 1 && one!.right <= row!.right + 1; })).toBe(true);
+    if (screen === 'API') expect(await page.locator('main').getByRole('tab', { selected: true }).evaluate((e) => { const [one, row] = [e, e.parentElement!].map((x) => x!.getBoundingClientRect()); return one!.left >= row!.left - 1 && one!.right <= row!.right + 1; })).toBe(true);
     await page.screenshot({ path: `shots/look-small-${screen.toLowerCase()}.png` });
   }
 });

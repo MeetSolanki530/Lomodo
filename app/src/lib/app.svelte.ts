@@ -20,11 +20,23 @@ import { type Comparison, compare, linesOf } from './similarity.ts';
 import { type Transcript, isSilent, joinText, splitSpeech } from './transcript.ts';
 
 export type Screen = 'chat' | 'project' | 'skills' | 'characters' | 'talk' | 'transcribe' | 'embeddings' | 'decisions' | 'agents' | 'models' | 'downloads' | 'api' | 'settings';
+/** The tabs of the Playground. */
+export const PLAY = ['characters', 'agents', 'skills', 'transcribe', 'embeddings', 'decisions', 'api'] as const satisfies Screen[];
+export const inPlay = (screen: Screen) => (PLAY as readonly Screen[]).includes(screen);
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** State shared by the screens. It only talks to the Backend interface. */
 export class App {
   screen = $state<Screen>('chat');
+  /** The tabs of the Playground stay in sight until one is chosen. */
+  tabsOpen = $state(true);
+  /** Goes to a page as the menu does: to its start, and not to what was open in it. */
+  visit(screen: Screen) {
+    if (screen === 'skills') this.skill = null;
+    if (screen === 'characters') this.persona = null;
+    if (screen === 'chat' && this.screen === 'project') this.projectId = null;
+    this.screen = screen;
+  }
   status = $state<Status | null>(null);
   models = $state<Model[]>([]);
   downloads = $state<Download[]>([]);

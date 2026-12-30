@@ -1,0 +1,64 @@
+<script lang="ts">
+  import { tick } from 'svelte';
+  import { type App, PLAY } from '../lib/app.svelte.ts';
+  import { strings } from '../lib/strings.ts';
+  import Icon from './Icon.svelte';
+  import Sign from './Sign.svelte';
+
+  /** The tools of the Playground, side by side. After one is chosen they make room, and come back over the page when the mouse goes to the upper edge. */
+  let { app }: { app: App } = $props();
+  let row = $state<HTMLElement>();
+  /** Somebody wants the tabs always in sight. */
+  let keep = $state(localStorage.getItem('play-tabs') === 'keep');
+  const open = $derived(keep || app.tabsOpen);
+  /** Just put away, so they do not come back and cover the page before the mouse has gone down from them. */
+  let away = $state(false);
+  const gone = (event: PointerEvent) => { if (away && event.clientY > row!.offsetHeight + 8) away = false; };
+  function putAway(event: MouseEvent, hide = false) {
+    app.tabsOpen = false;
+    if (keep) return;
+    // After a choice with the keyboard the focus stays, and with it the tabs.
+    if (!event.detail && !hide) return;
+    away = event.detail > 0;
+    (document.activeElement as HTMLElement | null)?.blur();
+  }
+  function pin(now: boolean) { keep = now; localStorage.setItem('play-tabs', keep ? 'keep' : 'hide'); }
+  /** In a small window the row scrolls, and the open one is always seen. */
+  $effect(() => { void app.screen; void tick().then(() => row?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); });
+  function move(event: KeyboardEvent) {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (!step) return;
+    app.visit(PLAY[(PLAY.findIndex((one) => one === app.screen) + step + PLAY.length) % PLAY.length]!);
+    void tick().then(() => row?.querySelector<HTMLElement>('[aria-selected=true]')?.focus());
+  }
+</script>
+
+<svelte:window onpointermove={gone} />
+<svelte:document onpointerleave={() => (away = false)} />
+<div class={['edge', { open, away: away && !open }]}>
+<div class="handle" aria-hidden="true"></div>
+<div class="play" bind:this={row} role="tablist" aria-label={strings.nav.play} tabindex="-1" onkeydown={move}>
+  {#each PLAY as one, i (one)}<button class="plain" role="tab" aria-selected={app.screen === one} tabindex={app.screen === one ? 0 : -1} onclick={(e) => { app.visit(one); putAway(e); }}><Sign of={one} on={app.screen === one} wait={i * 90} />{strings.nav[one]}</button>{/each}
+</div>
+<span class="turn">
+  <button class="plain icon" aria-label={keep ? strings.nav.unpinTabs : strings.nav.pinTabs} title={keep ? strings.nav.unpinTabs : strings.nav.pinTabs} aria-pressed={keep} onclick={() => { pin(!keep); app.tabsOpen = true; }}><Icon name={keep ? 'pinned' : 'pin'} /></button>
+  <button class="plain icon" aria-label={strings.nav.hideTabs} title={strings.nav.hideTabs} onclick={(e) => { pin(false); putAway(e, true); }}><Icon name="up" /></button>
+</span>
+</div>
+
+<style>
+  .edge { position: relative; z-index: 4; flex: none; display: grid; place-items: center; height: 14px; }
+  .edge.open { height: 47px; }
+  .handle { width: 56px; height: 4px; border-radius: 2px; background: var(--line-strong); opacity: 0.6; }
+  .edge .play { position: absolute; inset: 0 0 auto; opacity: 0; transform: translateY(-100%); transition: transform 180ms ease-out, opacity 120ms; box-shadow: var(--shadow); }
+  .edge:is(.open, :hover, :focus-within) .play { opacity: 1; transform: none; }
+  .edge.open .play { box-shadow: none; }
+  .edge.away .play, .edge.away .turn { opacity: 0 !important; transform: translateY(-100%) !important; pointer-events: none; }
+  .edge .turn { position: absolute; top: 7px; right: 10px; display: flex; color: var(--muted); background: var(--ground); opacity: 0; transform: translateY(-140%); transition: transform 180ms ease-out, opacity 120ms; }
+  .edge:is(.open, :hover, :focus-within) .turn { opacity: 1; transform: none; }
+  .turn [aria-pressed='true'] { color: var(--action); }
+  .play { user-select: none; flex: none; display: flex; padding: 0 86px 0 10px; overflow-x: auto; scrollbar-width: none; background: var(--ground); border-bottom: 1px solid var(--line); }
+  .play button { flex: none; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 13px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); }
+  .play button:focus-visible { outline-offset: -3px; }
+  [aria-selected='true'] { color: var(--text); font-weight: 600; border-bottom-color: var(--action); }
+</style>

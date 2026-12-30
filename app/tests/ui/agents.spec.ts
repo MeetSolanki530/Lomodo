@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, test } from './app.ts';
+import { expect, openPage, test } from './app.ts';
 
 const button = (page: Page, name: string | RegExp) => page.locator('main').getByRole('button', { name, exact: typeof name === 'string' });
 const call = (page: Page, name: string, ...args: unknown[]) => page.evaluate(async ([n, a]) => {
@@ -19,7 +19,7 @@ const steps = (page: Page) => page.getByRole('region', { name: 'Logs' }).getByRo
 async function make(page: Page, kind: string | RegExp) {
   await page.getByRole('button', { name: 'Load Alpha 1B', exact: true }).click();
   await expect(page.locator('form [popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.locator('.bottom .line')).toHaveCount(0, { timeout: 15_000 });
-  await page.getByRole('navigation').getByRole('button', { name: 'Agents', exact: true }).click();
+  await openPage(page, 'Agents');
   await button(page, kind).click();
   await expect(page.getByRole('region', { name: 'Graph' })).toBeVisible();
 }
@@ -313,7 +313,7 @@ test('the chat gets wider with the mouse and with the keys, and stays so', async
   await expect.poll(wide).toBeLessThan(dragged - 40);
   const chosen = await wide();
   await page.reload();
-  await page.getByRole('navigation').getByRole('button', { name: 'Agents', exact: true }).click();
+  await openPage(page, 'Agents');
   await button(page, 'agent').click();
   await page.getByRole('button', { name: /^Logs/ }).click();
   await expect.poll(async () => Math.abs((await wide().catch(() => 0)) - chosen)).toBeLessThan(3);

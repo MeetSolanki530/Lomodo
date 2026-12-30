@@ -1,7 +1,8 @@
 <script lang="ts">
   import Halves from '../components/Halves.svelte';
-  import ModelStart from '../components/ModelStart.svelte';
   import Shares from '../components/Shares.svelte';
+  import ToolCode from '../components/ToolCode.svelte';
+  import ToolModel from '../components/ToolModel.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import { bestOf, kinds, questionFrom, sharesOf } from '../lib/decisions.ts';
   import { strings } from '../lib/strings.ts';
@@ -31,6 +32,7 @@
 
 <Halves busy={app.busyDeciding} onsubmit={() => app.decide()}>
   {#snippet input()}
+    <ToolModel {app} models={own} kind="decisions" none={text.none} />
     <div class="grow">
       <label class="name" for="state">{text.state}</label>
       <textarea id="state" class="scroll" bind:value={draft.state} placeholder={text.each.state} spellcheck="false"></textarea>
@@ -57,15 +59,16 @@
     {#if !draft.state && !draft.question && !draft.answers}<button type="button" class="plain" onclick={example}>{text.fill}</button>{/if}
   {/snippet}
   {#snippet bar()}
-    {#if found}<span data-content>{text.facts(found.tokens, Math.max(1, Math.round(found.ms)))}</span>{:else}<span>{text.result}</span>{/if}
+    {#if found}<span data-content>{text.facts(found.tokens, Math.max(1, Math.round(found.ms)))}</span>{/if}
   {/snippet}
+  {#snippet code()}<ToolCode {app} id="decide" body={{ model: app.model?.decides ? app.model.short : own[0]?.short ?? 'd1', state: draft.state.trim() || text.example.state, questions: { it: question ?? questionFrom(draft.kind, text.example.questions[draft.kind].question, text.example.questions[draft.kind].answers) } }} />{/snippet}
   {#snippet result()}
     {#if found}
       <h1 data-content>{found.question}</h1>
       <p class="best" data-content>{best}</p>
       <Shares rows={shares.map(({ name, share }) => ({ name, value: percent(share), share }))} {best} />
     {:else}
-      <ModelStart {app} {text} models={own} kind="decisions" />
+      <p class="muted hint">{text.how}</p>
     {/if}
   {/snippet}
 </Halves>
@@ -73,5 +76,9 @@
 <style>
   h1 { font-size: 15px; font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
   .best { margin: 6px 0 14px; font-size: 28px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
+  .hint { max-width: 44ch; }
   .kind { display: flex; padding: 10px 20px; }
+  /* In a narrow column the words of a choice go to a second line. */
+  .kind .segments { max-width: 100%; }
+  .kind button { min-width: 0; white-space: normal; }
 </style>

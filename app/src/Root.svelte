@@ -4,10 +4,11 @@
   import Icon from './components/Icon.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import StatusBar from './components/StatusBar.svelte';
+  import PlayTabs from './components/PlayTabs.svelte';
   import Progress from './components/Progress.svelte';
   import UpdateBox from './components/UpdateBox.svelte';
   import Tip from './components/Tip.svelte';
-  import { App } from './lib/app.svelte.ts';
+  import { App, inPlay } from './lib/app.svelte.ts';
   import { createBackend } from './lib/backend/index.ts';
   import { shareCall } from './lib/call/window.svelte.ts';
   import RightClick from './components/RightClick.svelte';
@@ -27,7 +28,7 @@
   import CharactersScreen from './screens/CharactersScreen.svelte';
   import SkillsScreen from './screens/SkillsScreen.svelte';
 
-  const screens = ['chat', 'talk', 'transcribe', 'embeddings', 'decisions', 'models', 'downloads', 'api', 'settings', 'agents', 'skills', 'characters'] as const;
+  const screens = ['chat', 'talk', 'downloads', 'models', 'characters', 'agents', 'skills', 'transcribe', 'embeddings', 'decisions', 'api', 'settings'] as const;
   const app = new App(createBackend());
   // Each screen has its own address, so reload, Back and Forward work.
   const fromAddress = () => {
@@ -141,6 +142,7 @@
  <div class="middle">
   {#if !calling}<Sidebar {app} />{/if}
   <div class="page">
+  {#if inPlay(app.screen)}<PlayTabs {app} />{/if}
   {#if problem}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions (pointing at it only keeps it there) -->
     <div class="notice error" role="alert" onpointerenter={() => (held = true)} onpointerleave={() => (held = false)}>
@@ -190,7 +192,7 @@
 <style>
   .frame { height: 100%; display: flex; flex-direction: column; }
   .middle { flex: 1; min-height: 0; display: flex; }
-  .page { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .page { overflow: hidden; flex: 1; min-width: 0; display: flex; flex-direction: column; }
   main { flex: 1; min-height: 0; display: flex; }
   .amount { margin-left: auto; font-variant-numeric: tabular-nums; }
   .notice button { color: var(--text); }

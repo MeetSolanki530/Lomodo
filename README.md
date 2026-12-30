@@ -22,8 +22,10 @@ New versions: Lomodo looks for them on GitHub when it opens and once a day. It d
 ## Start a model
 
 1. Open Lomodo from the Start menu.
-2. Go to **Models**, search for a model, choose a size and click **Download**.
-3. Open **Chat**, click **Choose a model** next to the message box and pick it. When it has loaded, start chatting. The **Talk**, **Transcribe**, **Embeddings** and **Decisions** pages list the models that fit them, so you can also load one there.
+2. Go to **Find models**, search for a model, choose a size and click **Download**.
+3. Open **Chat**, click **Choose a model** next to the message box and pick it. When it has loaded, start chatting. What you downloaded is under **My models**. There you can also choose a model that loads by itself when Lomodo starts.
+
+**Playground** in the menu holds the other tools as tabs: **Characters**, **Agents**, **Skills**, **Transcribe**, **Find by meaning**, **Sort texts** and **API**.
 
 ## Features
 
@@ -69,7 +71,7 @@ A project keeps chats together with instructions, files and skills that count fo
 
 ### Talk to a model
 
-Call a model on the **Talk** page and speak with it. It answers about a second after your last word, and you can interrupt it by speaking. The call fills the window, with captions, a box to type names or numbers, and the response time. In the settings of the call you choose the voice and how fast it speaks. On another page, or over other programs, the call goes on in a small window. Every call is kept with its sound, and you can go on in writing.
+Call a model on the **Call** page and speak with it. It answers about a second after your last word, and you can interrupt it by speaking. The call fills the window, with captions, a box to type names or numbers, and the response time. In the settings of the call you choose the voice and how fast it speaks. On another page, or over other programs, the call goes on in a small window. Every call is kept with its sound, and you can go on in writing.
 
 LFM3 Omni answers with its own voice, in 18 languages such as English, Spanish and Arabic. For models that only hear, such as Gemma 4, Windows reads the answers aloud. These can also think before they answer.
 
@@ -113,13 +115,13 @@ Whisper runs on the graphics card, or on the processor if you don't have one. Th
 
 ### Embeddings: search by meaning
 
-Compare a question with a list of texts. The closest meaning comes first, even when the words are different.
+On **Find by meaning**, compare a question with a list of texts. The closest meaning comes first, even when the words are different.
 
 ![Semantic search with a local embedding model](docs/embeddings.png)
 
 ### Decision models: classify a text
 
-Ask a yes or no question, let the model pick one of several answers, or place the text on a scale. You get a probability for each answer.
+On **Sort texts**, ask a yes or no question, let the model pick one of several answers, or place the text on a scale. You get a probability for each answer.
 
 ![Sorting a customer message with a decision model](docs/decisions.png)
 
@@ -456,7 +458,7 @@ Answers are shown with colours, tables and highlighted code. If a program reads 
 
 **Where are my chats?** On your PC, in `%USERPROFILE%\.lomodo`, together with your models and settings.
 
-**Which models can I run?** GGUF models that llama.cpp supports, such as Gemma, Qwen and LFM. A model that is larger than your graphics card's memory runs partly on the processor. Whisper models run with whisper.cpp; under **Models**, choose **Speech to text** as the kind to find them.
+**Which models can I run?** GGUF models that llama.cpp supports, such as Gemma, Qwen and LFM. A model that is larger than your graphics card's memory runs partly on the processor. Whisper models run with whisper.cpp; under **Find models**, choose **Speech to text** as the kind to find them.
 
 **Does a model stay in memory?** It is unloaded when you haven't used it for 5 minutes, and loads again with your next message or request. In **Settings** you can choose another time, or never.
 

@@ -1,28 +1,31 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { strings } from '../lib/strings.ts';
 
-  /** What the reader puts in on the left, and what comes back on the right. 'bar' says something about the result. */
-  interface Props { input: Snippet; foot: Snippet; result: Snippet; bar?: Snippet; busy: boolean; onsubmit: () => void }
-  let { input, foot, result, bar, busy, onsubmit }: Props = $props();
+  /** What the reader puts in on the left, and what comes back on the right. 'bar' says something about the result, and 'code' does the same as a program. */
+  interface Props { input: Snippet; foot: Snippet; result: Snippet; bar?: Snippet; code?: Snippet; busy: boolean; onsubmit: () => void }
+  let { input, foot, result, bar, code, busy, onsubmit }: Props = $props();
+  let shows = $state<'result' | 'code'>('result');
 </script>
 
 <div class="page"><div class="halves">
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Ctrl+Enter sends from every field, as on the API page) -->
-  <form onsubmit={(e) => { e.preventDefault(); onsubmit(); }} onkeydown={(e) => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); onsubmit(); } }}>
+  <form onsubmit={(e) => { e.preventDefault(); shows = 'result'; onsubmit(); }} onkeydown={(e) => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); shows = 'result'; onsubmit(); } }}>
     <div class="input">{@render input()}</div>
     <div class="foot">{@render foot()}</div>
   </form>
   <section>
-    {#if bar}<div class="bar">{@render bar()}</div>{/if}
-    <div class="result scroll" role="status" aria-busy={busy}>{@render result()}</div>
+    {#if bar}<div class="bar"><span class="says">{#if shows === 'result'}{@render bar()}{/if}</span>{#if code}<span class="segments" role="radiogroup" aria-label={strings.tool.show}>{#each ['result', 'code'] as const as one}<button type="button" class="plain" role="radio" aria-checked={shows === one} onclick={() => (shows = one)}>{strings.tool.views[one]}</button>{/each}</span>{/if}</div>{/if}
+    <div class="result scroll" role="status" aria-busy={busy}>{#if code && shows === 'code'}{@render code()}{:else}{@render result()}{/if}</div>
   </section>
 </div></div>
 
 <style>
   .page { flex: 1; min-width: 0; container-type: inline-size; }
   .halves { height: 100%; display: flex; }
+  .says { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   form, section { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-  form { border-right: 1px solid var(--line); }
+  form { flex: 0 1 42%; border-right: 1px solid var(--line); }
   .input { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .foot { flex: none; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 20px; border-top: 1px solid var(--line); }
   .bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; padding: 4px 12px 4px 20px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }

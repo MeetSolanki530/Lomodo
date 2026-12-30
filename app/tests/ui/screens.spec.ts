@@ -17,6 +17,15 @@ async function ask(page: Page, text: string) {
   await page.getByLabel('Message').fill(text);
   await page.keyboard.press('Enter');
 }
+/** Chooses the model of a tool in the Playground, and waits until it is loaded. */
+async function chooseModel(page: Page, name: string) {
+  await page.locator('main .model select').selectOption({ label: name });
+  await loaded(page, name);
+}
+async function loaded(page: Page, name: string) {
+  await expect(page.locator('main .model option:checked')).toHaveText(name);
+  await expect(page.locator('main .model > :not(label, select)')).toHaveCount(0, { timeout: 15_000 });
+}
 /** Labels written by us. User content and list rows are marked data-content. */
 const labels = (page: Page) => page.evaluate(() =>
   [...document.querySelectorAll<HTMLElement>('button, label, legend, h1, h2, dt, summary, p, span')]
@@ -394,8 +403,7 @@ test.describe('Embeddings and Decisions', () => {
     await open(page, 'Embeddings');
     await button(page, 'Fill in an example').click();
     await expect(page.getByText('6 texts')).toBeVisible();
-    await button(page, 'Load Embed Small').click();
-    await expect(page.getByRole('heading', { name: 'Embed Small is ready' })).toBeVisible({ timeout: 15_000 });
+    await chooseModel(page, 'Embed Small');
     await page.getByLabel('Texts to search').press('Control+Enter');
     await expect(page.locator('main ol li')).toHaveCount(6);
     await expect(button(page, 'Fill in an example')).toHaveCount(0);
@@ -403,8 +411,7 @@ test.describe('Embeddings and Decisions', () => {
     await page.getByRole('radio', { name: 'One of several' }).click();
     await button(page, 'Fill in an example').click();
     await expect(page.getByLabel('Possible answers')).toHaveValue('Returns and repairs\nLate parcels\nInvoices');
-    await button(page, 'Load Judge Small').click();
-    await expect(page.getByRole('heading', { name: 'Judge Small is ready' })).toBeVisible({ timeout: 15_000 });
+    await chooseModel(page, 'Judge Small');
     await button(page, 'Decide').click();
     await expect(page.locator('main ol li')).toHaveCount(3);
     await page.setViewportSize({ width: 680, height: 560 });
@@ -573,13 +580,10 @@ test.describe('with many models', () => {
 
 test.describe('with two models of each kind', () => {
   test.use({ models: ['Ears Small', 'Ears Large', 'Embed Small', 'Embed Large', 'Judge Small', 'Judge Large'] });
-  test('puts the hint above the list on every page', async ({ page }) => {
-    for (const screen of ['Transcribe', 'Embeddings', 'Decisions']) {
+  test('offers those that fit, on every page', async ({ page }) => {
+    for (const [screen, kind] of [['Transcribe', 'Ears'], ['Embeddings', 'Embed'], ['Decisions', 'Judge']] as const) {
       await open(page, screen);
-      const list = (await page.locator('main .choice ul').first().boundingBox())!;
-      const hint = (await page.getByText('Choose the one to use now.').boundingBox())!;
-      expect(hint.y + hint.height, screen).toBeLessThanOrEqual(list.y);
-      expect(Math.abs(hint.x - list.x), screen).toBeLessThan(2);
+      await expect(page.locator('main .model option')).toHaveText(['Choose a model', `${kind} Large`, `${kind} Small`]);
       await page.screenshot({ path: `shots/two-${screen.toLowerCase()}.png` });
     }
   });
@@ -600,7 +604,7 @@ test.describe('on a new PC', () => {
     await page.getByRole('radio', { name: /Q4_K_M/ }).check();
     await button(page, 'Download').click();
     // The progress has its own page.
-    await expect(button(page, 'Downloads (1)')).toHaveAttribute('aria-current', 'page');
+    await expect(button(page, 'My models (1 coming)')).toHaveAttribute('aria-current', 'page');
     await button(page, 'Cancel').click();
     await expect(page.getByText('Nothing here yet.')).toBeVisible();
     await button(page, 'Find a model').click();
@@ -795,15 +799,14 @@ test.describe('with an embedding model', () => {
     await expect(button(page, 'Load Embed Small')).toHaveCount(0);
     await load(page);
     await open(page, 'Embeddings');
-    await expect(page.getByRole('heading', { name: 'No embedding model is loaded' })).toBeVisible();
+    await expect(page.locator('main .model option')).toHaveText(['Choose a model', 'Embed Small']);
     await expect(button(page, 'Load Alpha 1B')).toHaveCount(0);
     // The page can be filled in before its model is loaded.
     await page.getByLabel('Texts to search').fill('warm coats');
     await page.getByLabel('What are you looking for?').fill('a coat');
     await expect(button(page, 'Compare')).toBeDisabled();
     await page.screenshot({ path: 'shots/embeddings-idle.png' });
-    await button(page, 'Load Embed Small').click();
-    await expect(page.getByRole('heading', { name: 'Embed Small is ready' })).toBeVisible();
+    await chooseModel(page, 'Embed Small');
     // Without texts it still shows the numbers.
     await expect(page.getByLabel('Texts to search')).toHaveValue('warm coats');
     await page.getByLabel('Texts to search').fill('');
@@ -855,8 +858,7 @@ test.describe('with an embedding model', () => {
     await ready(page, 'Alpha 1B');
     await expect(page.getByLabel('Message')).toBeEnabled();
     await open(page, 'Embeddings');
-    await button(page, 'Load Embed Small').click();
-    await expect(page.getByRole('heading', { name: 'Embed Small is ready' })).toBeVisible();
+    await chooseModel(page, 'Embed Small');
   });
 });
 
@@ -1059,11 +1061,10 @@ test.describe('with a decision model', () => {
   test('answers each kind of question, and explains why it cannot chat', async ({ page }) => {
     await expect(button(page, 'Load Judge Small')).toHaveCount(0);
     await open(page, 'Decisions');
-    await expect(page.getByRole('heading', { name: 'No decision model is loaded' })).toBeVisible();
+    await expect(page.locator('main .model option')).toHaveText(['Choose a model', 'Judge Small']);
     await expect(page.getByLabel('Text to decide about')).toBeEditable();
     await page.screenshot({ path: 'shots/decisions-idle.png' });
-    await button(page, 'Load Judge Small').click();
-    await expect(page.getByRole('heading', { name: 'Judge Small is ready' })).toBeVisible({ timeout: 15_000 });
+    await chooseModel(page, 'Judge Small');
     const decide = button(page, 'Decide');
     const rows = page.locator('main ol li');
     await expect(decide).toBeDisabled();
@@ -1130,10 +1131,9 @@ test.describe('with a speech model', () => {
   test('writes down a long recording, can be stopped, and says why it cannot chat', async ({ page }) => {
     await expect(button(page, 'Load Ears Small')).toHaveCount(0);
     await open(page, 'Transcribe');
-    await expect(button(page, 'Choose a recording')).toHaveCount(0);
+    await expect(page.locator('main .model option')).toHaveText(['Choose a model', 'Ears Small']);
     await page.screenshot({ path: 'shots/transcribe-idle.png' });
-    await button(page, 'Load Ears Small').click();
-    await expect(page.getByRole('heading', { name: 'Ears Small is ready' })).toBeVisible();
+    await chooseModel(page, 'Ears Small');
     await page.screenshot({ path: 'shots/transcribe-ready.png' });
     const choose = (seconds: number, name = 'Meeting.wav') => page.locator('input[type=file]').setInputFiles({ name, mimeType: 'audio/wav', buffer: recording(seconds) });
     await choose(65);
@@ -1162,7 +1162,7 @@ test.describe('with a speech model', () => {
     await expect(page.getByText(/^0:0[1-9]$/)).toBeVisible();
     await page.waitForTimeout(3000);
     await button(page, 'Stop recording').click();
-    await expect(page.getByRole('heading', { name: 'My recording' })).toBeVisible();
+    await expect(page.locator('main .bar')).toContainText('My recording');
     await expect(page.getByRole('log')).toContainText('Hello from my own PC.');
     await open(page, 'Chat');
     await expect(page.getByRole('heading', { name: 'Ears Small writes down speech and cannot chat' })).toBeVisible();
@@ -1185,7 +1185,7 @@ test('Whisper is downloaded, loaded and used', async ({ page }) => {
   await page.getByRole('radio', { name: /tiny-q5_1/ }).check();
   await button(page, 'Download').click();
   await button(page, 'Load: Whisper tiny').click();
-  await expect(page.getByRole('heading', { name: 'Whisper tiny is ready' })).toBeVisible();
+  await loaded(page, 'Whisper tiny');
   await page.locator('input[type=file]').setInputFiles({ name: 'note.wav', mimeType: 'audio/wav', buffer: Buffer.from(wavBytes(Float32Array.from({ length: 32_000 }, (_, i) => 0.3 * Math.sin(i / 4)), 16_000)) });
   await expect(page.getByRole('log')).toHaveText('Hello from GPU. auto end');
   await open(page, 'API');
@@ -1235,7 +1235,7 @@ test('Transcribe without a speech model finds one that runs here', async ({ page
   await page.screenshot({ path: 'shots/models-speech.png' });
   await button(page, 'Download').click();
   await button(page, 'Load: Listen').click();
-  await expect(page.getByRole('heading', { name: 'Listen is ready' })).toBeVisible();
+  await loaded(page, 'Listen');
   expect(new URL(page.url()).pathname).toBe('/transcribe');
 });
 
