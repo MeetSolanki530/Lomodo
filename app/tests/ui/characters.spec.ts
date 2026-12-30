@@ -96,7 +96,7 @@ test('character cards: opened after a look, saved again with the same words, and
   await expect(page.getByRole('alert')).toContainText('There is no character in cat.png');
 });
 
-test('the menu keeps few pages, and any other can be pinned', async ({ page }) => {
+test('the menu keeps few pages, and any page can be pinned or taken out', async ({ page }) => {
   const nav = page.getByRole('navigation');
   const group = nav.locator('.group');
   await expect(group.getByRole('button')).toHaveText(['Chat', 'Talk', 'Characters', 'Agents', 'Models', 'More']);
@@ -106,11 +106,26 @@ test('the menu keeps few pages, and any other can be pinned', async ({ page }) =
   await expect(group.getByRole('button', { name: 'Decisions' })).toHaveCount(0);
   await nav.getByRole('button', { name: 'More', exact: true }).click();
   await page.screenshot({ path: 'shots/menu-more.png' });
+  // Each page has its sign there too.
+  expect(await page.locator('#more-pages svg path').evaluateAll((all) => all.filter((one) => !one.getAttribute('d')).length)).toBe(0);
   await button(page, 'Keep API in the menu').click();
+  const place = () => page.locator('#more-pages').boundingBox();
+  const at = await place();
+  await button(page, 'Move Talk under More').click();
+  await button(page, 'Move Models under More').click();
+  // The list does not slip away under the mouse.
+  expect(await place()).toEqual(at);
   await page.keyboard.press('Escape');
-  await expect(group.getByRole('button', { name: 'API', exact: true })).toBeVisible();
+  await expect(group.getByRole('button')).toHaveText(['Chat', 'Characters', 'Agents', 'API', 'More']);
   await page.reload();
-  await expect(group.getByRole('button', { name: 'API', exact: true })).toBeVisible();
+  await expect(group.getByRole('button')).toHaveText(['Chat', 'Characters', 'Agents', 'API', 'More']);
+  await openPage(page, 'Models');
+  await expect(group.getByRole('button', { name: 'Models' })).toHaveAttribute('aria-current', 'page');
+  await openPage(page, 'Chat');
+  await nav.getByRole('button', { name: 'More', exact: true }).click();
+  await button(page, 'Keep Talk in the menu').click();
+  await page.keyboard.press('Escape');
+  await expect(group.getByRole('button')).toHaveText(['Chat', 'Talk', 'Characters', 'Agents', 'API', 'More']);
   await button(page, 'Hide sidebar').click();
   await openPage(page, 'Skills');
   await expect(page.getByRole('heading', { name: 'Write your first skill' })).toBeVisible();

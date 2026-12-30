@@ -12,11 +12,26 @@
   /** For every day, the models, and what one needs to build apps. */
   const FIRST: Screen[] = ['chat', 'talk', 'characters', 'agents', 'models'];
   const REST: Screen[] = ['skills', 'transcribe', 'downloads', 'embeddings', 'decisions', 'api'];
-  const pinned = $derived(REST.filter((s) => app.settings?.pinned?.includes(s)));
+  const ALL = [...FIRST, ...REST];
+  /** The usual ones, until somebody takes them out, and the others that somebody chose. */
+  const pinned = $derived(ALL.filter((s) => (FIRST.includes(s) ? !app.settings?.unpinned?.includes(s) : app.settings?.pinned?.includes(s))));
   /** The open page is always there, and a download that runs too. */
-  const shown = $derived([...FIRST, ...REST.filter((s) => pinned.includes(s) || app.screen === s || (s === 'downloads' && app.running > 0))]);
+  const shown = $derived(ALL.filter((s) => pinned.includes(s) || app.screen === s || (s === 'downloads' && app.running > 0) || (s === 'talk' && app.talking)));
   let more = $state<HTMLElement>();
-  const pin = (screen: Screen) => app.change({ pinned: pinned.includes(screen) ? pinned.filter((s) => s !== screen) : [...pinned, screen] });
+  const iconOf = (screen: Screen) => (screen === 'talk' ? 'phone' : screen) as IconName;
+  function pin(screen: Screen) {
+    const which = FIRST.includes(screen) ? 'unpinned' : 'pinned';
+    const now = app.settings?.[which] ?? [];
+    return app.change({ [which]: now.includes(screen) ? now.filter((s) => s !== screen) : [...now, screen] });
+  }
+  /** The list of pages stays where it opened, also when its button moves because a page came or went. */
+  function hold(event: ToggleEvent & { currentTarget: HTMLElement }) {
+    const box = event.currentTarget;
+    box.removeAttribute('style');
+    if (event.newState !== 'open') return;
+    const { top, left } = box.getBoundingClientRect();
+    box.style.cssText = `position-area: none; position-try-fallbacks: none; inset: ${top}px auto auto ${left}px; margin: 0`;
+  }
   function go(screen: Screen) {
     more?.hidePopover();
     if (screen === 'skills') app.skill = null;
@@ -66,8 +81,8 @@
     </div>
     <div class="group">{#each shown as screen (screen)}{@render page(screen)}{/each}
       <button class="plain item" aria-label={strings.nav.more} title={open ? undefined : strings.nav.more} popovertarget="more-pages"><Icon name="more" />{#if open}<span class="grow">{strings.nav.more}</span><Icon name="right" />{/if}</button></div>
-    <div id="more-pages" class="menu" popover bind:this={more} aria-label={strings.nav.morePages}>
-      {#each REST as screen (screen)}{const fixed = $derived(pinned.includes(screen))}<div class="line"><button class="plain row" aria-current={app.screen === screen ? 'page' : undefined} onclick={() => go(screen)}><Icon name={screen as IconName} /><span>{name(screen)}</span></button><button class="plain icon" aria-label={fixed ? strings.nav.unpin(strings.nav[screen] as string) : strings.nav.pin(strings.nav[screen] as string)} title={fixed ? strings.nav.unpin(strings.nav[screen] as string) : strings.nav.pin(strings.nav[screen] as string)} aria-pressed={fixed} onclick={() => pin(screen)}><Icon name={fixed ? 'pinned' : 'pin'} /></button></div>{/each}
+    <div id="more-pages" class="menu" popover bind:this={more} ontoggle={hold} aria-label={strings.nav.morePages}>
+      {#each ALL as screen (screen)}{const fixed = $derived(pinned.includes(screen))}<div class="line"><button class="plain row" aria-current={app.screen === screen ? 'page' : undefined} onclick={() => go(screen)}><Icon name={iconOf(screen)} /><span>{name(screen)}</span></button><button class="plain icon" aria-label={fixed ? strings.nav.unpin(strings.nav[screen] as string) : strings.nav.pin(strings.nav[screen] as string)} title={fixed ? strings.nav.unpin(strings.nav[screen] as string) : strings.nav.pin(strings.nav[screen] as string)} aria-pressed={fixed} onclick={() => pin(screen)}><Icon name={fixed ? 'pinned' : 'pin'} /></button></div>{/each}
     </div>
     {#if open}<ProjectList {app} onopen={() => (over = false)} /><ChatList {app} onopen={() => (over = false)} />
     {:else}{#if app.projects.length}<button class="plain item new" aria-label={strings.projects.heading} title={strings.projects.heading} onclick={toggle}><Icon name="project" /></button>{/if}<button class={['plain', 'item', { new: !app.projects.length }]} aria-label={text.create} title={text.create} onclick={() => app.openChat(null)}><Icon name="plus" /></button>{/if}
@@ -77,7 +92,7 @@
 
 {#snippet page(screen: Screen)}
   <button class="plain item" aria-label={name(screen)} title={open ? undefined : name(screen)} aria-current={at === screen ? 'page' : undefined} onclick={() => go(screen)}>
-    <Icon name={screen === 'talk' ? 'phone' : screen} solid={at === screen} />{#if open}<span>{name(screen)}</span>{/if}
+    <Icon name={iconOf(screen)} solid={at === screen} />{#if open}<span>{name(screen)}</span>{/if}
   </button>
 {/snippet}
 
