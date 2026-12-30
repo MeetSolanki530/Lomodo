@@ -74,7 +74,7 @@
 <svelte:window onkeydown={(e) => { if (e.ctrlKey && e.key === 's') { e.preventDefault(); void save(); } }} />
 <form onsubmit={(e) => { e.preventDefault(); void save(); }}>
   <header>
-    <button type="button" class="plain opener" onclick={() => (app.persona = null)}><Icon name="back" />{text.all}</button><h1 data-content>{character?.name ?? text.create}</h1>
+    <button type="button" class="plain opener" onclick={() => (app.persona = null)}><Icon name="back" />{app.character ? text.back : text.all}</button><h1 data-content>{character?.name ?? text.create}</h1>
     <button class={{ primary: ready }} disabled={!ready}>{text.save}</button>
     {#if character}<button type="button" class={{ primary: !ready }} onclick={() => app.openCharacter(character.id)}>{text.start}</button>{/if}
   </header>
@@ -97,7 +97,7 @@
         <label>{text.imagination}<select value={c.temperature ?? ''} onchange={(e) => (c.temperature = e.currentTarget.value === '' ? null : Number(e.currentTarget.value))}><option value="">{text.levels.usual}</option><option value={0.4}>{text.levels.calm}</option><option value={1}>{text.levels.free}</option><option value={1.4}>{text.levels.wild}</option>{#if c.temperature !== null && ![0.4, 1, 1.4].includes(c.temperature)}<option value={c.temperature}>{c.temperature}</option>{/if}</select></label>
         <label>{text.short}<input bind:value={c.short} maxlength="50" spellcheck="false" placeholder={text.shortHint} /></label></div></details>
       <p class={['help', tokens > app.context / 2 ? 'error' : 'muted']}>{tokens > app.context / 2 ? text.tooBig(tokens, app.context) : text.weight(tokens)}</p>
-      {#if character}<div class="end">{#if asking}<p>{text.sure}</p><button type="button" class="danger" onclick={async () => { if (await app.attempt(() => app.backend.removeCharacter(character.id))) app.persona = null; }}>{text.remove}</button><button type="button" onclick={() => (asking = false)}>{text.keep}</button>
+      {#if character}<div class="end">{#if asking}<p>{text.sure}</p><button type="button" class="danger" onclick={async () => { if (await app.removeCharacter(character.id)) app.persona = null; }}>{text.remove}</button><button type="button" onclick={() => (asking = false)}>{text.keep}</button>
         {:else}<button type="button" onclick={card}>{text.saveCard}</button><button type="button" class="danger" onclick={() => (asking = true)}>{text.remove}</button>{/if}{#if place}<p class="muted help" role="status">{strings.chat.savedAt(place)}</p>{/if}</div>{/if}
     </div>
     <aside aria-label={text.tryIt}>

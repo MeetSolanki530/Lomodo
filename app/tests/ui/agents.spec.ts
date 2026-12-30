@@ -18,7 +18,7 @@ const steps = (page: Page) => page.getByRole('region', { name: 'Logs' }).getByRo
 /** Opens the page with a new agent, and loads the model. */
 async function make(page: Page, kind: string | RegExp) {
   await page.getByRole('button', { name: 'Load Alpha 1B', exact: true }).click();
-  await expect(page.locator('form [popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 });
+  await expect(page.locator('form [popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.locator('.bottom .line')).toHaveCount(0, { timeout: 15_000 });
   await page.getByRole('navigation').getByRole('button', { name: 'Agents', exact: true }).click();
   await button(page, kind).click();
   await expect(page.getByRole('region', { name: 'Graph' })).toBeVisible();

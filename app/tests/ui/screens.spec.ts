@@ -11,7 +11,7 @@ async function load(page: Page) {
 /** The chat is open, and this model is loaded in it. The first start of the service takes a while on a busy PC. */
 async function ready(page: Page, name: string) {
   await expect(page.getByRole('heading', { name: 'What do you want to ask?' })).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('form [popovertarget=chat-model-menu] .name')).toHaveText(name, { timeout: 15_000 });
+  await expect(page.locator('form [popovertarget=chat-model-menu] .name')).toHaveText(name, { timeout: 15_000 }); await expect(page.locator('.bottom .line')).toHaveCount(0, { timeout: 15_000 });
 }
 async function ask(page: Page, text: string) {
   await page.getByLabel('Message').fill(text);
@@ -121,9 +121,13 @@ test.describe('with a model that hears and speaks', () => {
       await page.screenshot({ path: `shots/player-${theme}.png` });
     }
     await page.emulateMedia({ colorScheme: 'light' });
+    // Windows reads, and the model is not asked.
+    const asked: string[] = [];
+    page.on('request', (one) => { if (/\/app\/(voice|speech)$/.test(one.url())) asked.push(new URL(one.url()).pathname); });
     await button(page, 'Read aloud').click();
     await expect(button(page, 'Stop reading')).toBeVisible();
-    await expect(button(page, 'Read aloud')).toBeVisible();
+    await expect(button(page, 'Read aloud')).toBeVisible({ timeout: 20_000 });
+    expect([...new Set(asked)]).toEqual(['/app/voice']);
     await page.screenshot({ path: 'shots/voice.png' });
     await open(page, 'API');
     await openTab(page, 'Full API list');
@@ -163,12 +167,13 @@ test('load, switch off and delete a model', async ({ page }) => {
   await expect(page.getByText('Nothing here yet.')).toBeVisible();
 });
 
-test('the message box: in the middle, one line, more lines, and the search for chats', async ({ page }) => {
+test('the message box: always at the bottom, one line, more lines, and the search for chats', async ({ page }) => {
   await load(page);
   const place = async (selector: string) => (await page.locator(selector).boundingBox())!;
   const height = async () => Math.round((await place('form')).height);
   const [area, title, box] = [await place('main section'), await place('h1'), await place('form')];
-  expect(Math.abs(title.y - area.y - (area.y + area.height - box.y - box.height))).toBeLessThan(2);
+  expect(title.y).toBeGreaterThan(area.y + 100);
+  expect(area.y + area.height - box.y - box.height).toBeLessThan(24);
   expect(Math.abs(box.x - area.x - (area.x + area.width - box.x - box.width))).toBeLessThan(2);
   expect(await height()).toBeLessThan(56);
   await page.getByLabel('Message').fill('A longer question that no longer fits next to the buttons, so it gets the whole width of the box and stands above them');
@@ -178,6 +183,7 @@ test('the message box: in the middle, one line, more lines, and the search for c
   await expect.poll(height).toBeLessThan(56);
   await ask(page, 'Apples');
   await expect(button(page, 'Try again')).toBeVisible();
+  expect(Math.abs((await place('.bottom form')).y - box.y)).toBeLessThan(2);
   await button(page, 'New chat').click();
   await ask(page, 'Pears');
   await expect(button(page, 'Try again')).toBeVisible();
@@ -1591,17 +1597,24 @@ test.describe('while a model loads', () => {
   test('shows it at once, with a bar and the time, and can be stopped', async ({ page }) => {
     // The service answers late, as it does while it frees the memory of another model.
     await page.route('**/app/call/load', async (route) => { await new Promise((done) => setTimeout(done, 1500)); await route.continue().catch(() => {}); });
-    await button(page, 'Load Omni slow').click();
     const main = page.locator('main');
-    await expect(main.getByRole('heading', { name: 'Omni slow is loading' })).toBeVisible({ timeout: 700 });
+    const box = async () => Math.round((await main.locator('.bottom form').boundingBox())!.y);
+    const place = await box();
+    await button(page, 'Load Omni slow').click();
+    await expect(main.getByText('Omni slow is loading')).toBeVisible({ timeout: 700 });
+    // The page is already the one it will be, and the message box stays where it was.
+    await expect(page.getByRole('heading', { name: 'What do you want to ask?' })).toBeVisible();
+    expect(await box()).toBe(place);
     await expect(main.getByRole('progressbar', { name: 'Loading Omni slow' })).toBeVisible();
-    await expect(page.locator('footer').getByRole('progressbar')).toBeVisible();
+    // One bar is enough.
+    await expect(page.getByRole('progressbar')).toHaveCount(1);
     await expect(main).toContainText(/[23] s/);
     await page.screenshot({ path: 'shots/loading-first.png' });
     // On the other pages for this model too, now with the time of the last load.
     await page.evaluate(() => localStorage.setItem('load-time:Omni slow/model-Q4_K_M.gguf', '8000'));
     await main.getByRole('button', { name: 'Stop' }).click();
     await expect(main.getByText('No model is loaded')).toBeVisible();
+    expect(await box()).toBe(place);
     await open(page, 'Talk');
     await button(page, 'Load Omni slow').click();
     await expect(main).toContainText('last time 8 s');

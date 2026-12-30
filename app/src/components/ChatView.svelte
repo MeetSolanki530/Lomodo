@@ -1,0 +1,93 @@
+<script lang="ts">
+  import Composer from './Composer.svelte';
+  import Loading from './Loading.svelte';
+  import MessageView from './MessageView.svelte';
+  import ModelChoice from './ModelChoice.svelte';
+  import type { App } from '../lib/app.svelte.ts';
+  import { strings } from '../lib/strings.ts';
+  import Icon from './Icon.svelte';
+  import Face from './Face.svelte';
+  import Formatted from './Formatted.svelte';
+
+  let { app }: { app: App } = $props();
+  const text = strings.chat;
+  let view = $state<HTMLElement>();
+  let follow = true;
+  const chatty = $derived(app.models.filter((m) => m.chats));
+  const messages = $derived(app.chat?.messages ?? []);
+  /** Nothing is said yet, and there is a model for it, or one is on its way. */
+  const loads = $derived(!messages.length && app.loading !== null && chatty.some((m) => m.id === app.loading!.id));
+  const start = $derived(!messages.length && (loads || (app.model?.chats ?? false)));
+
+  /** Pictures and long answers change the height later than the text. */
+  function watchHeight(column: HTMLElement) {
+    const observer = new ResizeObserver(() => { if (follow && view) view.scrollTop = view.scrollHeight; });
+    observer.observe(column);
+    return () => observer.disconnect();
+  }
+
+  /** Opening the thinking is a wish to read it, so the page stays where it is. */
+  function reading(event: Event) {
+    if ((event.target as HTMLElement).closest('summary')) follow = false;
+  }
+
+  // A new question is followed again.
+  $effect(() => { if (messages.length) follow = true; });
+  // Follow the answer, unless the reader has scrolled up.
+  $effect(() => {
+    const last = messages.at(-1);
+    void last?.text;
+    void last?.thinking;
+    if (follow && view) view.scrollTop = view.scrollHeight;
+  });
+</script>
+
+{#snippet choose()}
+  {#if chatty.length}<ModelChoice {app} models={chatty} label={text.load} hint={text.pick} onpick={(id) => app.load(id)} />
+  {:else}<button class="primary" onclick={() => (app.screen = 'models')}>{text.find}</button>{/if}
+{/snippet}
+
+<section>
+  <div class="view scroll" bind:this={view} onscroll={() => { if (view) follow = view.scrollHeight - view.scrollTop - view.clientHeight < 40; }}>
+    {#if messages.length}
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (Enter on a summary is a click too) -->
+      <div class="column" role="log" aria-label={text.transcript} {@attach watchHeight} onclick={reading}>
+        {#each messages as message, i (message.id)}
+          <MessageView {message} times={app.settings?.times} character={app.character} waiting={!app.ready && app.model ? strings.memory.loading(app.model.name) : undefined} last={message === messages.at(-1)} live={app.replying && message === messages.at(-1)} onretry={() => app.retry()}
+            later={i < messages.length - 2} canAsk={app.canChat && !app.replying} onask={(words, apart) => app.ask(message.id, words, apart)} onbranch={() => app.branch(message.id)}
+            canSpeak speaking={app.speaking === message.id} onspeak={() => (app.speaking === message.id ? app.silence() : app.speak(message))}
+            writing={message === messages.at(-1) ? app.writing : 0} onrate={i ? (good, why) => app.rate(message, good, why) : undefined} onsave={(file) => app.saveFile(file)} />
+        {/each}
+      </div>
+    {:else if app.character}
+      <div class="meet"><Face character={app.character} size={72} /><h1 data-content>{app.character.name}</h1>{#if app.character.about}<p class="muted" data-content>{app.character.about}</p>{/if}
+        {#if app.opening}<div class="opening" data-content><Formatted source={app.opening} /></div>{/if}
+        <div class="starters">{#each app.character.starters as one}<button data-content disabled={!app.canChat} onclick={() => app.send(one)}>{one}</button>{/each}{#if app.character.firsts.length}<button class="plain opener" onclick={() => app.beginning++}><Icon name="retry" />{strings.characters.other}</button>{/if}</div>
+        {#if !start && app.status}<div class="pick">{@render choose()}</div>{/if}</div>
+    {:else if start}<h1 class="ask">{text.start}</h1>
+    {:else if app.status && app.status.state !== 'loading'}
+      <div class="column empty">
+          <h1>{app.model ? text.cannot[app.model.embeds ? 'embeds' : app.model.transcribes ? 'transcribes' : 'decides'](app.model.name) : chatty.length ? text.idle : text.none}</h1>
+          {@render choose()}
+      </div>
+    {/if}
+  </div>
+  <div class="bottom">{#if app.loading}<Loading {app} line />{/if}{#key app.chat?.id}<Composer {app} hint={app.character ? strings.characters.write(app.character.name) : undefined} />{/key}</div>
+</section>
+
+<style>
+  section { --scale: var(--chat-scale); flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  /* The message box stays where it is. Only what is above it changes. */
+  .view { flex: 1; display: flex; flex-direction: column; }
+  .column { width: 100%; max-width: var(--chat-width); margin: 0 auto; padding: 28px 24px; }
+  .bottom { position: relative; flex: none; width: 100%; max-width: var(--chat-width); margin: 0 auto; padding: 0 24px 16px; }
+  .meet, .ask, .empty { margin-block: auto; }
+  .empty { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+  .meet { display: grid; justify-items: center; gap: 8px; width: 100%; max-width: 768px; margin-inline: auto; padding: 24px 24px 56px; text-align: center; }
+  .meet h1 { font-size: 26px; font-weight: 600; }
+  .opening { max-width: 620px; margin-top: 8px; }
+  .starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
+  .starters button { white-space: normal; min-height: 38px; }
+  .pick { width: 100%; margin-top: 16px; text-align: left; }
+  .ask { user-select: none; padding: 24px 24px 56px; text-align: center; font-size: 28px; font-weight: 600; }
+</style>

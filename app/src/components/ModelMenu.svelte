@@ -11,7 +11,7 @@
   const status = $derived(app.status);
   const models = $derived(app.models.filter((m) => !chatting || m.chats || m.id === status?.modelId));
   const label = $derived(
-    app.loading ? text.loading(app.loading.name) : status?.state === 'failed' ? text.failed : (app.model?.name ?? text.choose),
+    app.loading ? (chatting ? app.loading.name : text.loading(app.loading.name)) : status?.state === 'failed' ? text.failed : (app.model?.name ?? text.choose),
   );
   // The chat has two of them: one in the message box, one in the bar at the bottom.
   const id = $derived(chatting ? 'chat-model-menu' : 'model-menu');

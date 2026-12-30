@@ -6,7 +6,7 @@ import type { Character } from '../../src/lib/backend/types.ts';
 import { expect, openPage, openTab, test } from './app.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
-async function load(page: Page) { await button(page, 'Load Alpha 1B').click(); await expect(page.locator('form [popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); }
+async function load(page: Page) { await button(page, 'Load Alpha 1B').click(); await expect(page.locator('form [popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.locator('.bottom .line')).toHaveCount(0, { timeout: 15_000 }); }
 const labels = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('button, label, legend, h1, h2, dt, summary, p, span')].filter((e) => !e.closest('[data-content]') && !e.querySelector('button, label, span') && e.checkVisibility()).map((e) => e.innerText.trim().toLowerCase()).filter(Boolean));
 async function once(page: Page, where: string) { const seen = await labels(page); while (seen.filter((l) => l === 'alpha 1b').length > 1) seen.splice(seen.lastIndexOf('alpha 1b'), 1); expect(seen.filter((l, i) => seen.indexOf(l) !== i), `${where} repeats`).toEqual([]); }
 
@@ -44,16 +44,28 @@ for (const theme of ['light', 'dark'] as const) test(`characters: make one, try 
   await expect(page.getByText('Test reply')).toBeVisible();
   await expect(page.locator('.answer .face')).toHaveCount(2);
   await page.screenshot({ path: `shots/character-chat-${theme}.png` });
+  // It has its own page, and its chats are not among the others.
+  const nav = page.getByRole('navigation');
+  expect(new URL(page.url()).pathname).toBe('/characters');
+  await expect(nav.getByRole('button', { name: 'Characters', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('button', { name: /What does a falling/ })).toHaveCount(0);
+  // The Chat page is for chats without a character.
+  await openPage(page, 'Chat');
+  await expect(page.getByRole('heading', { name: 'What do you want to ask?' })).toBeVisible();
+  await expect(page.locator('.answer')).toHaveCount(0);
   // Everything is there again after a restart of the page, and a branch has the same character.
   await page.reload();
-  await page.getByRole('navigation').getByRole('button', { name: /What does a falling/ }).first().click();
+  await openPage(page, 'Characters');
+  await button(page, 'Chat with Captain Ada').click();
+  const earlier = page.getByRole('complementary', { name: 'Earlier chats' });
+  await earlier.getByRole('button', { name: /What does a falling/ }).first().click();
   await expect(page.locator('.answer .face')).toHaveCount(2);
   await button(page, 'Go on from here in a new chat').last().click();
   await expect(page.locator('main header')).toContainText('Captain Ada');
   await openPage(page, 'Characters');
   await once(page, 'The list of characters');
   await page.screenshot({ path: `shots/characters-${theme}.png` });
-  await page.locator('li .who').click();
+  await button(page, 'Edit Captain Ada').click();
   await button(page, 'Delete').click();
   await button(page, 'Delete').click();
   await expect(page.getByRole('heading', { name: 'Make your first character' })).toBeVisible();

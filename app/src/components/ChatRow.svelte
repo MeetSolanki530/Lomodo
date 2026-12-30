@@ -5,13 +5,15 @@
   import Icon from './Icon.svelte';
 
   /** A chat in the side panel. Its buttons lie over the end of the name, so nothing moves. */
-  let { app, chat, inner = false, onopen }: { app: App; chat: ChatSummary; /** Below its project. */ inner?: boolean; onopen: () => void } = $props();
+  let { app, chat, inner = false, plain = false, onopen }: { app: App; chat: ChatSummary; /** On the page of its character: no face, and no project to move to. */ plain?: boolean; /** Below its project. */ inner?: boolean; onopen: () => void } = $props();
   const text = strings.chats;
   const move = strings.projects;
   let asking = $state(false);
   let naming = $state(false);
   let menu = $state<HTMLElement>();
   const who = $derived(chat.character ? app.characters.find((c) => c.id === chat.character) : undefined);
+  /** The chat is the one on the page now. */
+  const here = $derived(chat.id === app.chat?.id && app.screen === (app.ofCharacter(chat) ? 'characters' : 'chat'));
   const others = $derived(app.projects.filter((p) => p.id !== chat.project));
 
   const select = (input: HTMLInputElement) => { input.focus(); input.select(); };
@@ -28,7 +30,7 @@
   function to(project: string | null) { menu?.hidePopover(); void app.moveChat(chat.id, project); }
 </script>
 
-<li class={{ open: app.screen === 'chat' && chat.id === app.chat?.id, inner }}>
+<li class={{ open: here, inner }}>
   {#if asking}
     <div class="ask" role="group" aria-label={text.sure}>
       <p>{text.sure}</p>
@@ -38,17 +40,17 @@
   {:else if naming}
     <input class="name" aria-label={text.name} maxlength="100" value={chat.title} {@attach select} onkeydown={key} onblur={(e) => save(e.currentTarget.value)} />
   {:else}
-    <button class="plain title" data-content aria-current={chat.id === app.chat?.id ? 'true' : undefined} onclick={() => { void app.openChat(chat.id); onopen(); }} title={chat.title}>{#if who?.face}<span class="face">{who.face}</span>{/if}{chat.title || text.untitled}</button>
+    <button class="plain title" data-content aria-current={here ? 'true' : undefined} onclick={() => { void app.openChat(chat.id); onopen(); }} title={chat.title}>{#if who?.face && !plain}<span class="face">{who.face}</span>{/if}{chat.title || text.untitled}</button>
     <span class="tools">
-      {#if app.projects.length}<button class="plain icon" aria-label={move.moveOf(chat.title)} title={move.move} popovertarget="move-{chat.id}"><Icon name="project" /></button>{/if}
+      {#if app.projects.length && !plain}<button class="plain icon" aria-label={move.moveOf(chat.title)} title={move.move} popovertarget="move-{chat.id}"><Icon name="project" /></button>{/if}
       <button class="plain icon" aria-label={`${text.rename}: ${chat.title}`} title={text.rename} onclick={() => (naming = true)}><Icon name="edit" /></button>
       <button class="plain icon" aria-label={`${text.remove}: ${chat.title}`} title={text.remove} onclick={() => (asking = true)}><Icon name="remove" /></button>
     </span>
-    <div id="move-{chat.id}" class="menu" popover aria-label={move.moveOf(chat.title)} bind:this={menu}>
+    {#if !plain}<div id="move-{chat.id}" class="menu" popover aria-label={move.moveOf(chat.title)} bind:this={menu}>
       <p class="muted">{move.move}</p>
       {#each others as project (project.id)}<button class="plain row" onclick={() => to(project.id)}><span class="sign" style:--of={project.colour}><Icon name="project" /></span><span data-content>{project.name}</span></button>{/each}
       {#if chat.project}<button class="plain row" onclick={() => to(null)}><Icon name="chat" />{move.out}</button>{/if}
-    </div>
+    </div>{/if}
   {/if}
 </li>
 

@@ -3,6 +3,7 @@ import type { Decision, Download, Message, Model, Repo, Settings, Status, Update
 import { Studio } from './agents/studio.svelte.ts';
 import { RATE, playParts, samplesOf, spokenParts, toWav } from './audio.ts';
 import { Call } from './call/call.svelte.ts';
+import { voiceFor } from './call/languages.ts';
 import { kindOf, linkIn, wordsOf } from './call/page.ts';
 import { phrasesOf } from './call/phrases.ts';
 import type { Phrase } from './call/tune.ts';
@@ -304,7 +305,9 @@ export class App {
   async openChat(id: string | null) {
     this.stop();
     this.silence();
-    this.screen = 'chat';
+    this.persona = null;
+    const known = this.chats.find((c) => c.id === id);
+    this.screen = known && this.ofCharacter(known) ? 'characters' : 'chat';
     this.characterId = null;
     this.picked = [];
     const turn = ++this.#opening;
@@ -326,18 +329,39 @@ export class App {
   }
 
   async removeChat(id: string) {
-    if (this.chat?.id === id) await this.openChat(null);
+    if (this.chat?.id === id) { if (this.character) this.#meet(this.character.id); else await this.openChat(null); }
     this.chats = this.chats.filter((c) => c.id !== id);
     await this.attempt(() => this.backend.removeChat(id));
   }
 
   /** Begins a chat with a character, with its own model when it has one. */
   async openCharacter(id: string) {
-    await this.openChat(null);
-    this.characterId = id;
-    this.beginning = 0;
+    this.#meet(id);
+    this.persona = null;
+    this.screen = 'characters';
     const model = this.models.find((m) => m.id === this.character?.model && m.chats);
     if (model && model.id !== this.model?.id) await this.load(model.id);
+  }
+  /** Chats with characters have their own page, and are not among the others. */
+  ofCharacter({ character }: Pick<ChatSummary, 'character'>) { return character !== undefined && this.characters.some((c) => c.id === character); }
+  /** Nothing is said yet, to this character or to none. */
+  #meet(id: string | null) {
+    this.stop();
+    this.silence();
+    this.#opening++;
+    this.chat = null;
+    this.picked = [];
+    this.characterId = id;
+    this.beginning = 0;
+  }
+  /** Back to the list of all. A chat without a character stays open for its own page. */
+  leaveCharacter() { if (this.character) this.#meet(null); }
+  async removeCharacter(id: string): Promise<boolean> {
+    if (this.character?.id === id) this.#meet(null);
+    if (!(await this.attempt(() => this.backend.removeCharacter(id)))) return false;
+    // Its chats stay, as chats like any other.
+    this.chats = this.chats.map((c) => (c.character === id ? { ...c, character: undefined } : c));
+    return true;
   }
   /** Opens the page of a project. */
   async openProject(id: string) {
@@ -408,7 +432,7 @@ export class App {
         this.characterId = null;
       }
       this.picked = [];
-      this.screen = 'chat';
+      this.screen = character ? 'characters' : 'chat';
     }
     const chat = this.chat;
     chat.messages.push({ id: crypto.randomUUID(), role: 'user', text: text.trim(), at: Date.now(), ...(images.length ? { images } : {}), ...(audio.length ? { audio } : {}), ...(files.length ? { files } : {}) });
@@ -453,7 +477,7 @@ export class App {
     await this.#answer(chat);
   }
 
-  /** Reads an answer aloud with the voice of the model in use. */
+  /** Reads an answer aloud with a voice of Windows. The model is not asked, so it stays free for the next question. */
   async speak(message: Message) {
     this.call?.hangUp('busy');
     this.silence();
@@ -461,7 +485,12 @@ export class App {
     this.#voice = control;
     this.speaking = message.id;
     try {
-      await playParts(spokenParts(message.text), (part) => this.backend.speak(part), control.signal);
+      await this.findVoices();
+      const all = this.windowsVoices ?? [];
+      const chosen = all.filter((v) => v.name === this.settings?.windowsVoice);
+      if (!all.length) throw new Error(strings.chat.noVoice);
+      const voiceOf = (part: string) => voiceFor(part, [...chosen, ...all]) ?? chosen[0] ?? all[0]!;
+      if (!control.signal.aborted) await playParts(spokenParts(message.text), async (part) => new Blob([await this.backend.readAloud(part, voiceOf(part).name)], { type: 'audio/wav' }), control.signal);
     } catch (error) {
       if (!control.signal.aborted) this.problem = reason(error);
     } finally {
@@ -545,9 +574,8 @@ export class App {
       if (this.chats.some((c) => c.id === chat.id)) await this.attempt(() => this.#save(chat));
     }
     if (reply.end || !(reply.text || reply.made)) return;
-    const aloud = this.settings?.readAloud && this.model?.audioOut && this.chat === chat ? this.speak(reply) : null;
-    // The voice comes first, the name of the chat can wait.
-    void Promise.resolve(aloud).then(() => this.#nameChat(chat));
+    if (this.settings?.readAloud && reply.text && this.chat === chat) void this.speak(reply);
+    void this.#nameChat(chat);
   }
 
   /** Finds the texts that are closest in meaning to the question. */

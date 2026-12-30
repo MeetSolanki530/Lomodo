@@ -57,7 +57,7 @@ export const strings = {
     move: 'Move to a project', out: 'Take out of the project', moveOf: (title: string) => `Move: ${title}`, details: 'Instructions and files', read: (n: number) => (n === 1 ? 'Read the file of the project' : `Read the ${n} files of the project`),
   },
   characters: {
-    create: 'New character', openCard: 'Open a character card', chat: 'Chat', chatWith: (name: string) => `Chat with ${name}`, start: 'Start a chat', firstOne: 'Make your first character', what: 'A character is somebody to chat with: a teacher, a captain, a job interviewer. You say who it is and how it speaks. Other apps can chat with it too.', all: 'All characters',
+    create: 'New character', openCard: 'Open a character card', editOne: (name: string) => `Edit ${name}`, earlier: 'Earlier chats', back: 'Back to the chat', chatWith: (name: string) => `Chat with ${name}`, start: 'Start a chat', firstOne: 'Make your first character', what: 'A character is somebody to chat with: a teacher, a captain, a job interviewer. You say who it is and how it speaks. Other apps can chat with it too.', all: 'All characters',
     // The form
     name: 'Character name', nameHint: 'Captain Ada', colour: 'Colour', face: 'Change the face', findFace: 'Search, for example: fox', noFace: 'Nothing found. You can also paste any emoji.', usePicture: 'Use a picture', letters: 'Letters',
     who: 'Who they are', whoHint: 'Ada Thorne, 52, captain of a steamer in 1880. Knows nothing that came after her time.', manner: 'How they speak', mannerHint: 'Short, dry sentences. Explains sea words. Starts with a small story.', rules: 'What they do, and never do', rulesHint: 'Teaches seamanship. Never gives medical advice.', first: 'First message', firstHint: 'The barometer has dropped since noon. What do you want to know?',
@@ -68,13 +68,14 @@ export const strings = {
     // A card from outside
     look: 'Add this character?', close: 'Close', cancel: 'Cancel', add: 'Add', madeBy: (maker: string, version: string) => `${maker ? `Made by ${maker}, ` : ''}character card ${version}`, takes: (examples: number, firsts: number) => `${examples} ${examples === 1 ? 'example' : 'examples'} and ${firsts} other first ${firsts === 1 ? 'message' : 'messages'} come with it.`, leaves: (n: number) => `Its lorebook with ${n} ${n === 1 ? 'entry' : 'entries'} is left out, because this app does not know that.`, noCard: (name: string) => `There is no character in ${name}. Character cards are PNG pictures or JSON files from apps such as SillyTavern.`,
     // In a chat
-    edit: 'Edit character', newChat: 'New chat with it', other: 'Another beginning',
+    edit: 'Edit character', newChat: 'New chat', other: 'Another beginning',
   },
   ratings: {
     good: 'Good answer', bad: 'Not good', undo: 'Take back the rating', title: 'What was not good?', reasons: { long: 'Too long', short: 'Too short', hard: 'Too complicated', wrong: 'Wrong', missed: 'Not what I asked' }, note: 'What should be different', noteHint: 'For example: use kilograms, or write "du"', all: 'Keep in mind for all answers', allHelp: 'Otherwise only for questions like this one.', save: 'Save', cancel: 'Cancel',
     heading: 'Learning from ratings', learn: 'Follow my ratings', learnHelp: 'Rate an answer with a thumb up or down, and later answers follow it. The model file does not change, and nothing leaves this PC.', export: 'Save for training', exportHelp: 'A file with your ratings for tools that train models (KTO).', exportNow: 'Save file', exported: (where: string) => `Saved as ${where}`,
   },
   chat: {
+    noVoice: 'Windows has no voice. Add one in the Windows settings under Time & language, Speech.',
     input: 'Message', hint: 'Ask a question', start: 'What do you want to ask?',
     send: 'Send', stop: 'Stop', record: 'Record', stopRecording: 'Stop recording', removeSound: 'Remove sound', 
     speak: 'Read aloud', silence: 'Stop reading', noHearing: 'This model cannot hear sound.', badSound: 'This sound could not be read.',

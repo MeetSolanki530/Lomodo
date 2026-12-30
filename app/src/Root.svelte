@@ -70,6 +70,8 @@
     else return;
     event.preventDefault();
   }
+  // Characters have their own page. Whoever goes to the Chat page from there finds a new chat.
+  $effect(() => { if (app.screen === 'chat' && app.character) void app.openChat(null); });
   /** A call has the whole window for itself. On every other page it goes on in small. */
   const calling = $derived(app.talking && app.screen === 'talk');
   let before = $state<typeof app.screen>('chat');

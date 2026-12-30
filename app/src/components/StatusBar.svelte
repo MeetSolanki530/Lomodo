@@ -39,7 +39,7 @@
 </script>
 
 <footer>
-  <div class="model"><ModelMenu {app} />{#if app.loading}<Loading {app} slim />{/if}</div>
+  <div class="model"><ModelMenu {app} />{#if app.loading && !['chat', 'characters'].includes(app.screen)}<Loading {app} slim />{/if}</div>
   <dl class="facts" aria-label={text.facts}>
     {#each facts as fact (fact.name)}<div><dt>{fact.name}</dt><dd data-content>{fact.value}</dd></div>{/each}
   </dl>

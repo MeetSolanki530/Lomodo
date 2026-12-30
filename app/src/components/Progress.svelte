@@ -12,10 +12,11 @@
 <style>
   .bar { position: relative; width: 100%; border-radius: 3px; overflow: hidden; background: var(--selected); }
   /* Moved, not made wider, so that nothing is laid out or painted again. */
-  span { position: absolute; inset: 0; border-radius: 3px; background: var(--action); transition: transform 400ms steps(6); }
+  span { position: absolute; inset: 0; border-radius: 3px; background: var(--action); transition: transform 500ms linear; }
   i { position: absolute; inset: 0; animation: pass 2.4s steps(36) infinite; }
   i::after { content: ''; position: absolute; inset: 0 0 0 auto; width: 48px; background: var(--on-action); opacity: 0.3; transform: skewX(-24deg); }
-  .open span { width: 32%; animation: seek 1.4s steps(28) infinite alternate; }
+  /* Nobody knows how long: it breathes in its place, and does not run to and fro. */
+  .open span { animation: breathe 1.8s ease-in-out infinite alternate; }
   @keyframes pass { from { transform: translateX(-100%); } to { transform: translateX(60px); } }
-  @keyframes seek { from { transform: translateX(0); } to { transform: translateX(212%); } }
+  @keyframes breathe { from { opacity: 0.25; } to { opacity: 0.8; } }
 </style>

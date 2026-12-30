@@ -10,7 +10,7 @@
   const ages: Age[] = ['today', 'yesterday', 'older'];
   let wanted = $state('');
   let searching = $state(false);
-  const found = $derived(app.chats.filter((c) => !c.call && (!c.project || wanted.trim() !== '') && c.title.toLowerCase().includes(wanted.trim().toLowerCase())));
+  const found = $derived(app.chats.filter((c) => !c.call && !app.ofCharacter(c) && (!c.project || wanted.trim() !== '') && c.title.toLowerCase().includes(wanted.trim().toLowerCase())));
   const groups = $derived(
     ages.map((name) => ({ name, chats: found.filter((c) => age(c.updated) === name) })).filter((g) => g.chats.length),
   );

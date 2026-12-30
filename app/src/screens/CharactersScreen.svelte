@@ -1,10 +1,12 @@
 <script lang="ts">
+  import CharacterChat from '../components/CharacterChat.svelte';
   import AddCard from '../components/AddCard.svelte';
   import CharacterPage from '../components/CharacterPage.svelte';
   import Face from '../components/Face.svelte';
   import Icon from '../components/Icon.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import { type Draft, isPng, readCard } from '../lib/cards.ts';
+  import { sentAt } from '../lib/format.ts';
   import { strings } from '../lib/strings.ts';
 
   /** All characters, and the one that is open. */
@@ -13,7 +15,8 @@
   let picker = $state<HTMLInputElement>();
   let draft = $state.raw<{ card: Draft; picture: string } | null>(null);
   const open = $derived(app.persona === null ? undefined : app.characters.find((c) => c.id === app.persona));
-  const modelOf = (id: string) => (id ? app.models.find((m) => m.id === id)?.name ?? strings.agents.gone : strings.agents.loaded);
+  /** When somebody last chatted with it. */
+  const last = (id: string) => { const time = Math.max(0, ...app.chats.filter((c) => c.character === id && !c.call).map((c) => c.updated)); return time ? sentAt(time) : ''; };
 
   async function look(file: File | undefined) {
     if (!file) return;
@@ -39,6 +42,7 @@
 </script>
 
 {#if app.persona === '' || open}{#key app.persona}<CharacterPage {app} character={open} />{/key}
+{:else if app.character}{#key app.character.id}<CharacterChat {app} character={app.character} />{/key}
 {:else}
   <!-- svelte-ignore a11y_no_static_element_interactions (the button does the same) -->
   <section ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); void look(e.dataTransfer?.files[0]); }}>
@@ -47,8 +51,8 @@
     {#if app.characters.length}
       <ul class="scroll" data-content>
         {#each app.characters as one (one.id)}
-          <li><button class="plain who" onclick={() => (app.persona = one.id)}><Face character={one} size={42} /><span class="name"><b>{one.name}</b><span class="muted">{one.about || one.who}</span></span><span class="muted model">{modelOf(one.model)}</span></button>
-            <button class="opener" aria-label={text.chatWith(one.name)} onclick={() => app.openCharacter(one.id)}><Icon name="chat" />{text.chat}</button></li>
+          <li><button class="plain who" aria-label={text.chatWith(one.name)} onclick={() => app.openCharacter(one.id)}><Face character={one} size={42} /><span class="name"><b>{one.name}</b><span class="muted">{one.about || one.who}</span></span><span class="muted when">{last(one.id)}</span></button>
+            <button class="plain icon" aria-label={text.editOne(one.name)} title={text.edit} onclick={() => (app.persona = one.id)}><Icon name="edit" /></button></li>
         {/each}
       </ul>
     {:else}
@@ -67,8 +71,7 @@
   .who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; min-height: 70px; padding: 0 8px; border: 0; border-radius: 0; text-align: left; }
   .name { flex: 1; min-width: 0; display: grid; }
   .name > * { overflow: hidden; text-overflow: ellipsis; }
-  .name .muted, .model { font-size: 13px; }
-  .model { width: 170px; overflow: hidden; text-overflow: ellipsis; }
+  .name .muted, .when { font-size: 13px; }
+  .when { font-variant-numeric: tabular-nums; }
   .centre > :global(svg) { width: 32px; height: 32px; color: var(--muted); }
-  @media (max-width: 860px) { .model { display: none; } }
 </style>

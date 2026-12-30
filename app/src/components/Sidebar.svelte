@@ -20,7 +20,7 @@
   function go(screen: Screen) {
     more?.hidePopover();
     if (screen === 'skills') app.skill = null;
-    if (screen === 'characters') app.persona = null;
+    if (screen === 'characters') { app.persona = null; if (app.screen === 'characters') app.leaveCharacter(); }
     if (screen === 'chat' && app.screen === 'project') app.projectId = null;
     app.screen = screen;
     over = false;
@@ -61,7 +61,7 @@
 <div class={['side', { open, narrow }]}>
   <nav class="panel" aria-label={strings.nav.label}>
     <div class="top">
-      {#if open}<Logo loads={app.loading !== null} />{/if}
+      {#if open}<Logo />{/if}
       <button class="plain icon" aria-label={open ? text.hide : text.show} title={open ? text.hide : text.show} aria-expanded={open} onclick={toggle}><Icon name="side" /></button>
     </div>
     <div class="group">{#each shown as screen (screen)}{@render page(screen)}{/each}

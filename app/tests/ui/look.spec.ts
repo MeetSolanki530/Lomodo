@@ -6,7 +6,7 @@ const pick = (page: Page, group: string, name: string) => page.getByRole('radiog
 const px = (page: Page, where: string, what: string) => page.locator(where).first().evaluate((e, name) => parseFloat(getComputedStyle(e).getPropertyValue(name)), what);
 async function start(page: Page) {
   await button(page, 'Load Alpha 1B').click();
-  await expect(page.locator('form [popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 });
+  await expect(page.locator('form [popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.locator('.bottom .line')).toHaveCount(0, { timeout: 15_000 });
 }
 async function ask(page: Page, text: string) {
   await page.getByLabel('Message').fill(text);
