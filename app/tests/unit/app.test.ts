@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/lib/app.svelte.ts';
 import { REQUEST, cleanName } from '../../src/lib/naming.ts';
 import type { AppEvent, Backend, Chat, ChatRequest, Settings, Status } from '../../src/lib/backend/types.ts';
@@ -29,7 +29,7 @@ beforeEach(async () => {
     renameChat: async (id: string, title: string) => void saved.set(id, { ...saved.get(id)!, title }),
     removeChat: async (id: string) => void saved.delete(id),
     settings: async () => settings,
-    saveSettings: async (next: Settings) => { if (next.port < 1024) throw new Error('bad port'); settings = next; },
+    saveSettings: async (next: Partial<Settings>) => { if (next.port && next.port < 1024) throw new Error('bad port'); settings = { ...settings, ...next }; },
     load: async (id: string) => emit(status(id)),
     unload: async () => emit(status(null)),
     async *streamChat({ messages }: ChatRequest) {
@@ -170,6 +170,17 @@ describe('App', () => {
     tell({ type: 'settings', settings: old });
     await app.change({ sidebar: false });
     expect(await backend.settings()).toMatchObject({ dictationModel: 'tiny', dictationLanguage: 'hi', sidebar: false });
+  });
+  it('sends a setting at once, though another is still on its way, but keeps the order of the same one', async () => {
+    const sent: Partial<Settings>[] = [];
+    let go!: () => void;
+    const first = new Promise<void>((done) => (go = done));
+    backend.saveSettings = async (next) => { sent.push(next); if (sent.length === 1) await first; };
+    const all = [app.change({ accent: 'blue' }), app.change({ dictationLanguage: 'hi' }), app.change({ accent: 'pink' })];
+    await vi.waitFor(() => expect(sent).toEqual([{ accent: 'blue' }, { dictationLanguage: 'hi' }]));
+    go();
+    await Promise.all(all);
+    expect(sent.at(-1)).toEqual({ accent: 'pink' });
   });
   it('takes back only the setting that was refused', async () => {
     await Promise.all([app.change({ accent: 'blue' }), app.change({ port: 80 })]);

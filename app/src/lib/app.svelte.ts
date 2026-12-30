@@ -578,17 +578,19 @@ export class App {
 
   /** Changes on their way. */
   #changing = 0;
-  #saving: Promise<void> = Promise.resolve();
-  /** Shown at once. Saved one after the other, and only what was changed: the rest may be newer than what this page knows. */
+  /** The last save of each setting. */
+  #saving = new Map<string, Promise<unknown>>();
+  /** Shown and sent at once, so that nothing is lost when the page closes. Only what was changed is sent, and the same setting waits for its save before. */
   async change(update: Partial<Settings>) {
     if (!this.settings) return;
     const before = $state.snapshot(this.settings);
     this.settings = { ...before, ...update };
     this.#changing++;
-    const work = this.#saving.then(async () => this.backend.saveSettings({ ...await this.backend.settings(), ...update }));
-    this.#saving = work.catch(() => {});
+    const names = Object.keys(update);
+    const work = Promise.all(names.map((name) => this.#saving.get(name))).then(() => this.backend.saveSettings(update));
+    names.forEach((name) => this.#saving.set(name, work.catch(() => {})));
     const saved = await this.attempt(() => work);
-    if (!saved) this.settings = { ...this.settings, ...Object.fromEntries(Object.keys(update).map((name) => [name, before[name as keyof Settings]])) };
+    if (!saved) this.settings = { ...this.settings, ...Object.fromEntries(names.map((name) => [name, before[name as keyof Settings]])) };
     this.#changing--;
   }
 

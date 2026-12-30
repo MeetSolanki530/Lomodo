@@ -347,7 +347,8 @@ export interface Calls extends AgentCalls {
   renameChat(id: string, title: string): Promise<void>;
   removeChat(id: string): Promise<void>;
   settings(): Promise<Settings>;
-  saveSettings(settings: Settings): Promise<void>;
+  /** Only the settings given are changed. */
+  saveSettings(settings: Partial<Settings>): Promise<void>;
   newKey(): Promise<string>;
   embed(texts: string[]): Promise<Embeddings>;
   decide(state: string, questions: Record<string, Question>): Promise<Decisions>;

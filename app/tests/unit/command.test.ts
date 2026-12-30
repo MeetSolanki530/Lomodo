@@ -251,6 +251,9 @@ describe('the lomodo program', () => {
     await window.says(/tray on\r?\ncolour #\w{6}\r?\ntray on/);
     await call('saveSettings', { ...result, tray: false, startup: true });
     await window.says(/startup on\r?\ntray off/);
+    // One setting alone leaves the others as they are.
+    await call('saveSettings', { dictationLanguage: 'hi' });
+    expect((await call('settings')).result).toMatchObject({ dictationLanguage: 'hi', startup: true, accent: result.accent });
     window.child.stdin.end();
     expect(await window.ended).toBe(0);
   }, 20_000);

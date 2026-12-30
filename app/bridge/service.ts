@@ -175,9 +175,12 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     renameChat: (id, title) => store.renameChat(id, title),
     removeChat: (id) => store.removeChat(id),
     settings: () => store.settings(),
-    async saveSettings(settings) {
-      checkSettings(settings);
-      await engine.moveApi(settings);
+    async saveSettings(change) {
+      const next = { ...store.settings(), ...change };
+      checkSettings(next);
+      await engine.moveApi(next);
+      // Another change may have come in while the address moved.
+      const settings = { ...store.settings(), ...change };
       store.saveSettings(settings);
       engine.settingsChanged();
       onSettings?.(settings);
