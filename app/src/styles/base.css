@@ -204,6 +204,13 @@ code, pre { font-family: var(--mono); font-size: 13px; }
 }
 .menu .row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 10px; border: 0; text-align: left; }
 .menu button:not([role]):hover:not(:disabled), .menu .row[aria-expanded='true'] { background: var(--selected); }
+/* The border between two areas, which can be dragged. It takes no room of its own. */
+.border-handle { position: relative; z-index: 3; flex: none; align-self: stretch; width: 0; cursor: ew-resize; touch-action: none; }
+.border-handle[hidden] { display: none; }
+.border-handle::before { content: ''; position: absolute; inset: 0 -5px; }
+.border-handle::after { content: ''; position: absolute; inset: 0 -1px; background: var(--action); opacity: 0; transition: opacity 120ms; }
+.border-handle:is(:hover, :focus-visible, .held)::after { opacity: 1; }
+.border-handle:focus-visible { outline: none; }
 /* The start of a page, in its middle like that of the chat. */
 .centre { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 24px; padding: 24px; overflow-y: auto; text-align: center; }
 .centre h1 { font-size: 28px; font-weight: 600; overflow-wrap: anywhere; }

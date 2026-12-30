@@ -3,7 +3,7 @@ import { type AddressInfo, connect } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Reader } from '../../bridge/api/reader.ts';
 import { sayBusy, stopAtGoodbye } from '../../bridge/api/live.ts';
-import type { Backend, ChatRequest, LiveEvent, Model } from '../../src/lib/backend/types.ts';
+import type { Backend, ChatRequest, LiveEvent, Message, Model } from '../../src/lib/backend/types.ts';
 import { Call } from '../../src/lib/call/call.svelte.ts';
 import { kindOf, linkIn, wordsOf } from '../../src/lib/call/page.ts';
 import { captionOf } from '../../src/lib/call/view.ts';
@@ -109,7 +109,7 @@ describe('a call', () => {
   };
   const hums: string[] = [];
   const streamChat = async function* () {} as unknown as Backend['streamChat'];
-  const backend = { streamChat, windowsVoices: async () => [{ name: 'Heera', language: 'en-IN' }, { name: 'Kalpana', language: 'hi-IN' }], readAloud: async (text: string, voice: string) => { read.push(`${voice}: ${text}`); return wav; }, openLine: (onEvent: typeof emit, onLost: () => void) => { emit = onEvent; lose = onLost; return { send: (event: Record<string, unknown>) => void sent.push(event), close: () => closed.push('line') }; } };
+  const backend = { streamChat, windowsVoices: async () => [{ name: 'Heera', language: 'en-IN' }, { name: 'Kalpana', language: 'hi-IN' }], readAloud: async (text: string, voice: string) => { read.push(`${voice}: ${text}`); return wav; }, async *speakLive(text: string, voice: string) { read.push(`own ${voice}: ${text}`); yield { samples: new Float32Array(1200), rate: 24_000 }; yield { samples: new Float32Array(1200), rate: 24_000 }; }, openLine: (onEvent: typeof emit, onLost: () => void) => { emit = onEvent; lose = onLost; return { send: (event: Record<string, unknown>) => void sent.push(event), close: () => closed.push('line') }; } };
   const types = () => sent.map((e) => e.type).filter((t) => t !== 'input_audio_buffer.append');
   const say = (level: number, blocks: number) => { for (let i = 0; i < blocks; i++) sound.heard(block(level)); };
   const ask = () => { say(0.1, 20); say(0.001, 12); };
@@ -226,6 +226,34 @@ describe('a call', () => {
     expect([quiet.state, quiet.note]).toEqual(['ended', 'idle']);
   });
 
+  it('speaks with another voice of the model, also when it is changed during the call', async () => {
+    // The live line only knows the first voice, so the model writes and speaks each sentence.
+    const asked: { messages: Message[]; instructions?: string }[] = [];
+    const chat = { ...backend, async *streamChat(request: { messages: Message[]; instructions?: string }) { asked.push(request); yield { type: 'text' as const, text: 'It is blue. ' }; yield { type: 'text' as const, text: 'Because of the air.' }; } } as typeof backend;
+    const call = new Call(chat, model, 8192, open, { voice: 'female', voices: ['female', 'male'] });
+    await call.start();
+    emit({ type: 'open' });
+    emit({ type: 'session.updated' });
+    ask();
+    emit({ type: 'response.output_text.delta', delta: 'Hello Tom.' });
+    emit(audio);
+    done(9);
+    playing = false;
+    sound.quiet();
+    expect(call.state).toBe('listening');
+    closed.length = 0;
+    call.setVoice('male');
+    expect(closed).toEqual(['line']);
+    await Promise.resolve();
+    ask();
+    await vi.waitFor(() => expect(read.slice(-2)).toEqual(['own male: It is blue.', 'own male: Because of the air.']));
+    // What was said before came along: a question with its sound, the answer, and the new question.
+    expect(asked[0]!.messages.map((m) => [m.role, m.text, m.audio?.length ?? 0])).toEqual([['user', '', 1], ['assistant', 'Hello Tom.', 0], ['user', '', 1]]);
+    expect(asked[0]!.instructions).toContain('phone call');
+    await vi.waitFor(() => expect(call.turns.at(-1)!.seconds).toBeCloseTo(0.2));
+    expect(call.note).toBe('');
+  });
+
   it('lets Windows read the answers of a model without a voice, sentence by sentence', async () => {
     const writes = { id: 'g', name: 'Gemma', audioOut: false } as Model;
     const call = new Call(backend, writes, 8192, open);
@@ -278,12 +306,12 @@ describe('a call', () => {
     done(5);
     await vi.waitFor(() => expect(call.turns.at(-1)!.seconds).toBeCloseTo(0.1));
     expect(read.at(-1)).toBe('Heera: And then right.');
-    // A model with a voice of its own is told which one when the call begins, and plays the end of its answer.
-    const own = new Call(backend, model, 8192, open, { pace: 1.5, voice: 'female' });
+    // A model with a voice of its own plays the end of its answer too.
+    const own = new Call(backend, model, 8192, open, { pace: 1.5, voice: 'female', voices: ['female', 'male'] });
     await own.start();
     emit({ type: 'open' });
     emit({ type: 'session.updated' });
-    expect(sent.at(-1)).toMatchObject({ session: { audio: { output: { voice: 'female' } } } });
+    expect(sent.at(-1)).toMatchObject({ session: { output_modalities: ['text', 'audio'] } });
     ask();
     for (let i = 0; i < 10; i++) emit(audio);
     done(9);

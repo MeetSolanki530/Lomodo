@@ -1,11 +1,12 @@
 <script module lang="ts">
   // Icons and their movement: AnimateIcons 0.2.1, Copyright (c) 2025 Avijit Dey, MIT License. Shapes from Lucide, ISC License.
-  import { Bot, Boxes, CodeXml, FlaskConical, Globe, GraduationCap, MessageCircleMore, Mic, PhoneCall, Settings, Tags, TextSearch, UsersRound } from '@animateicons/vanilla/lucide';
+  import { Bot, Boxes, CodeXml, Cpu, FlaskConical, Globe, GraduationCap, Keyboard, MessageCircleMore, Mic, Palette, PhoneCall, PlugZap, RefreshCw, Settings, Tags, Terminal, TextSearch, ThumbsUp, UsersRound, Volume2 } from '@animateicons/vanilla/lucide';
   import type { IconData } from '@animateicons/vanilla';
-  import type { Screen } from '../lib/app.svelte.ts';
+  import type { Part, Screen } from '../lib/app.svelte.ts';
 
-  /** One for each page, with its colour on light and on dark. */
-  const SIGNS: Partial<Record<Screen | 'play', [IconData, string, string]>> = {
+  type Of = Screen | 'play' | `settings/${Part}`;
+  /** One for each page and each topic of Settings, with its colour on light and on dark. */
+  const SIGNS: Partial<Record<Of, [IconData, string, string]>> = {
     chat: [MessageCircleMore, '#1d63d1', '#74aeff'],
     talk: [PhoneCall, '#0b7a55', '#4fd6a0'],
     downloads: [Boxes, '#7a3fc4', '#c39bff'],
@@ -19,6 +20,14 @@
     decisions: [Tags, '#41720f', '#a5d65c'],
     api: [CodeXml, '#1d63d1', '#74aeff'],
     settings: [Settings, '#4d5b6b', '#b4c2d2'],
+    'settings/models': [Cpu, '#7a3fc4', '#c39bff'],
+    'settings/sound': [Volume2, '#0b7a55', '#4fd6a0'],
+    'settings/dictation': [Keyboard, '#1d63d1', '#74aeff'],
+    'settings/ratings': [ThumbsUp, '#8a5a00', '#f2c14e'],
+    'settings/apps': [PlugZap, '#b3360f', '#ff9b70'],
+    'settings/look': [Palette, '#b8257a', '#ff8cc6'],
+    'settings/updates': [RefreshCw, '#04738c', '#4fcbe6'],
+    'settings/logs': [Terminal, '#41720f', '#a5d65c'],
   };
 </script>
 
@@ -26,31 +35,31 @@
   import { mountIcon } from '@animateicons/vanilla';
 
   /** The sign of a page. It moves once when it appears, when its page opens and when the mouse comes to its button. */
-  let { of, on = false, wait = 0 }: { of: Screen | 'play'; on?: boolean; wait?: number } = $props();
+  let { of, on = false, wait = 0, size = 20 }: { of: Of; on?: boolean; wait?: number; size?: number } = $props();
   const [icon, light, dark] = $derived(SIGNS[of]!);
   let place: HTMLElement;
   let sign: ReturnType<typeof mountIcon> | undefined;
 
   $effect(() => {
-    const made = (sign = mountIcon(place, icon, { size: 20, color: `light-dark(${light}, ${dark})`, isAnimated: false }));
-    const button = place.closest('button');
+    const made = (sign = mountIcon(place, icon, { size, color: `light-dark(${light}, ${dark})`, isAnimated: false }));
+    const button = place.closest('button') ?? place;
     const move = () => made.startAnimation();
     const rest = () => made.stopAnimation();
     const first = setTimeout(move, wait);
-    button?.addEventListener('pointerenter', move);
-    button?.addEventListener('pointerleave', rest);
+    button.addEventListener('pointerenter', move);
+    button.addEventListener('pointerleave', rest);
     return () => {
       clearTimeout(first);
-      button?.removeEventListener('pointerenter', move);
-      button?.removeEventListener('pointerleave', rest);
+      button.removeEventListener('pointerenter', move);
+      button.removeEventListener('pointerleave', rest);
       made.destroy();
     };
   });
   $effect(() => { if (on) sign?.startAnimation(); });
 </script>
 
-<span bind:this={place} aria-hidden="true"></span>
+<span bind:this={place} aria-hidden="true" style:width={`${size}px`} style:height={`${size}px`}></span>
 
 <style>
-  span { flex: none; width: 20px; height: 20px; }
+  span { flex: none; }
 </style>

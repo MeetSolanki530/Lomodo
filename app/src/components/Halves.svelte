@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { edge } from '../lib/edge.ts';
   import { strings } from '../lib/strings.ts';
 
   /** What the reader puts in on the left, and what comes back on the right. 'bar' says something about the result, and 'code' does the same as a program. */
@@ -10,7 +11,7 @@
 
 <div class="page"><div class="halves">
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Ctrl+Enter sends from every field, as on the API page) -->
-  <form onsubmit={(e) => { e.preventDefault(); shows = 'result'; onsubmit(); }} onkeydown={(e) => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); shows = 'result'; onsubmit(); } }}>
+  <form {@attach edge('halves', { share: true })} onsubmit={(e) => { e.preventDefault(); shows = 'result'; onsubmit(); }} onkeydown={(e) => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); shows = 'result'; onsubmit(); } }}>
     <div class="input">{@render input()}</div>
     <div class="foot">{@render foot()}</div>
   </form>

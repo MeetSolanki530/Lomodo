@@ -2,6 +2,7 @@
   import { iconOf, iconOfAgent } from '../../lib/agents/graph.ts';
   import type { Studio } from '../../lib/agents/studio.svelte.ts';
   import type { Agent, ToolInfo } from '../../lib/backend/agents.ts';
+  import { edge } from '../../lib/edge.ts';
   import { strings } from '../../lib/strings.ts';
   import Icon, { type IconName } from '../Icon.svelte';
 
@@ -49,10 +50,10 @@
 </script>
 
 {#snippet line(icon: IconName, name: string, about: string, pick: () => void, into = false)}
-  <button class="plain row" onclick={pick}><Icon name={icon} /><span class="two"><span class="name">{name}</span>{#if about}<span class="muted">{about}</span>{/if}</span><Icon name={into ? 'right' : 'plus'} /></button>
+  <button class="plain row" onclick={pick}><Icon name={icon} vivid /><span class="two"><span class="name">{name}</span>{#if about}<span class="muted">{about}</span>{/if}</span><Icon name={into ? 'right' : 'plus'} /></button>
 {/snippet}
 
-<aside aria-label={adding.to(agent.name)}>
+<aside aria-label={adding.to(agent.name)} {@attach edge('agent-tools', { side: 'left', least: 300 })}>
   <div class="top">
     {#if group && !onlyAgents && !wanted}<button class="plain icon" aria-label={adding.back} title={adding.back} onclick={() => (group = null)}><Icon name="back" /></button>{/if}
     <h2>{wanted || !shown ? adding.title(agent.name) : shown === 'agents' ? (onlyAgents ? adding.next(agent.name) : adding.another) : open?.name}</h2>

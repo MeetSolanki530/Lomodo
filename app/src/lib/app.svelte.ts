@@ -19,6 +19,9 @@ import { choiceOf, choicesOf } from './thinking.ts';
 import { type Comparison, compare, linesOf } from './similarity.ts';
 import { type Transcript, isSilent, joinText, splitSpeech } from './transcript.ts';
 
+/** The topics of the Settings page. */
+export const PARTS = ['models', 'sound', 'dictation', 'ratings', 'apps', 'look', 'updates', 'logs'] as const;
+export type Part = (typeof PARTS)[number];
 export type Screen = 'chat' | 'project' | 'skills' | 'characters' | 'talk' | 'transcribe' | 'embeddings' | 'decisions' | 'agents' | 'models' | 'downloads' | 'api' | 'settings';
 /** The tabs of the Playground. */
 export const PLAY = ['characters', 'agents', 'skills', 'transcribe', 'embeddings', 'decisions', 'api'] as const satisfies Screen[];
@@ -70,6 +73,14 @@ export class App {
   /** What is typed in the search for models. */
   query = $state('');
   kind = $state<Repo['kind'] | ''>('');
+  /** The topic that is open in Settings. Without one the page shows all of them. */
+  part = $state<Part | ''>('');
+  /** Opens a page by its address, such as settings/logs. */
+  show(page: string) {
+    const [screen, part] = page.split('/');
+    this.part = PARTS.find((one) => one === part) ?? '';
+    this.visit(screen as Screen);
+  }
   /** The Embeddings page: kept while other pages are open. */
   texts = $state('');
   question = $state('');
@@ -141,6 +152,7 @@ export class App {
       else if (event.type === 'update') this.update = event.update;
       // While a change of this page is on its way, what comes back may still be older.
       else if (event.type === 'settings') { if (this.settings && !this.#changing) this.settings = event.settings; }
+      else if (event.type === 'show') this.show(event.page);
       else if (event.type === 'skills') this.skills = event.skills;
       else if (event.type === 'projects') this.projects = event.projects;
       else if (event.type === 'characters') this.characters = event.characters;
@@ -199,7 +211,7 @@ export class App {
       const phrases = prepared?.made.finally(() => { clearTimeout(free); if (prepared.control.signal.aborted && this.#phrases === prepared) this.#phrases = null; });
       const call = new Call(this.backend, model, this.status!.context, undefined, {
         hearing: settings?.hearing, microphone: settings?.microphone, tune: settings?.thinkingSound, music: settings?.callMusic,
-        pace: settings?.callPace, voice: model.audioOut ? (this.status!.voices.includes(settings?.voice ?? '') ? settings!.voice : '') : settings?.windowsVoice,
+        pace: settings?.callPace, voice: model.audioOut ? (this.status!.voices.includes(settings?.voice ?? '') ? settings!.voice : '') : settings?.windowsVoice, voices: this.status!.voices,
         effort: settings?.callThinks ? this.#thinkingOf(model) : 'off',
       });
       call.voiceStops = this.call?.voiceStops ?? true;
@@ -249,8 +261,8 @@ export class App {
   }
   /** A voice of Windows speaks from the next sentence. A model takes another voice of its own only when a call begins. */
   setCallVoice(name: string) {
+    this.call?.setVoice(name);
     if (this.call?.model.audioOut) return this.change({ voice: name });
-    if (this.call) this.call.voice = name;
     return this.change({ windowsVoice: name });
   }
   setCallThinks(callThinks: boolean) {
@@ -477,6 +489,7 @@ export class App {
     let number = 2;
     while (this.chats.some((c) => c.title === `${plain} (${number})`)) number++;
     const copy: Chat = { id: crypto.randomUUID(), title: `${plain} (${number})`, updated: Date.now(), ...(project ? { project } : {}), ...(character ? { character } : {}), ...(skills?.length ? { skills } : {}), messages: messages.slice(0, last + 1).map(({ rated: _, ...m }) => ({ ...m, id: crypto.randomUUID() })) };
+    if (copy.messages.length) copy.branch = { chat: from, title, at: copy.messages.at(-1)!.id };
     if (!(await this.attempt(() => this.#save(copy))) || this.chat?.id !== from) return false;
     this.silence();
     this.chat = copy;

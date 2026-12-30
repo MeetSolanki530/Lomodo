@@ -1,6 +1,7 @@
 <script lang="ts">
   import AddSkill from '../components/AddSkill.svelte';
   import Icon from '../components/Icon.svelte';
+  import Sign from '../components/Sign.svelte';
   import SkillPage from '../components/SkillPage.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import type { SkillDraft } from '../lib/backend/types.ts';
@@ -56,7 +57,7 @@
         </table>
       </div>
     {:else}
-      <div class="centre"><Icon name="skills" /><h1>{text.first}</h1><p class="muted">{text.firstHelp} {text.about}</p><button class="primary opener" onclick={() => (app.skill = '')}><Icon name="plus" />{text.create}</button></div>
+      <div class="centre"><Sign of="skills" size={44} /><h1>{text.first}</h1><p class="muted">{text.firstHelp} {text.about}</p><button class="primary opener" onclick={() => (app.skill = '')}><Icon name="plus" />{text.create}</button></div>
     {/if}
   </section>
 {/if}

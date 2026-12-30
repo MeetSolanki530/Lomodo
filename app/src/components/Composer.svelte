@@ -7,7 +7,6 @@
   import { accept, LIMITS, isTextFile, readText, roomFor, type TextFile } from '../lib/reading.ts';
   import AddMenu from './AddMenu.svelte';
   import Icon from './Icon.svelte';
-  import ModelMenu from './ModelMenu.svelte';
   import SkillChips from './SkillChips.svelte';
   import SoundPlayer from './SoundPlayer.svelte';
 
@@ -34,7 +33,9 @@
   /** A model for the chat is on its way. What is sent now waits for it. */
   const soon = $derived(!app.canChat && (app.models.find((m) => m.id === app.loading?.id)?.chats ?? false));
   let waits = $state(false);
-  const canSend = $derived((app.canChat || soon) && !recording && !coming && (draft.trim() !== '' || images.length > 0 || sounds.length > 0 || files.length > 0));
+  /** Models for the chat are here, but none is loaded. Sending then opens the list at the top of the page. */
+  const choosing = $derived(!app.canChat && !soon && app.models.some((m) => m.chats));
+  const canSend = $derived((app.canChat || soon || choosing) && !recording && !coming && (draft.trim() !== '' || images.length > 0 || sounds.length > 0 || files.length > 0));
 
   /** A / at the start opens the skills, and what follows it searches in them. */
   let closed = $state(false);
@@ -110,6 +111,8 @@
   function send() {
     if (menu) return take(found[at]?.name);
     if (!canSend || app.replying) return;
+    if (choosing) { note = ''; document.querySelector<HTMLElement>('[popovertarget=chat-model-menu]')?.click(); return; }
+    note = '';
     if (!app.canChat) { waits = true; return; }
     waits = false;
     // "/short-mail berth 27" picks the skill and asks at once.
@@ -189,9 +192,8 @@
   <div class={['row', { tall }]}>
     <AddMenu {sees} {hears} texts={accept} onskill={() => { draft = '/'; closed = false; box.focus(); }} onfiles={add} />
     <!-- svelte-ignore a11y_autofocus -->
-    <textarea bind:this={box} bind:value={draft} rows="1" aria-label={text.input} disabled={cannot} placeholder={cannot ? text.needsChat : hint} aria-expanded={menu} aria-controls={menu ? 'skill-list' : undefined} aria-activedescendant={menu ? `skill-${at}` : undefined} aria-autocomplete="list" role="combobox" autofocus onkeydown={key} onpaste={paste}></textarea>
+    <textarea bind:this={box} bind:value={draft} rows="1" aria-label={text.input} placeholder={hint} aria-expanded={menu} aria-controls={menu ? 'skill-list' : undefined} aria-activedescendant={menu ? `skill-${at}` : undefined} aria-autocomplete="list" role="combobox" autofocus onkeydown={key} onpaste={paste}></textarea>
     <div class="tools">
-    <ModelMenu {app} chatting />
     {#if hears}
       <button type="button" class={['plain', 'record', { on: recording }]} aria-label={recording ? text.stopRecording : text.record} title={recording ? text.stopRecording : text.record} onclick={toggleRecording}>
         <Icon name={recording ? 'square' : 'microphone'} />{#if recording}<span data-content>{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span>{/if}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import Icon from '../components/Icon.svelte';
+  import Sign from '../components/Sign.svelte';
   import SoundPlayer from '../components/SoundPlayer.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import Halves from '../components/Halves.svelte';
@@ -84,7 +85,7 @@
           <p class="clock" data-content>{clock(elapsed)}</p>
           <button type="button" class="record on" onclick={toggleRecording}><Icon name="square" solid />{text.stopRecording}</button>
         {:else}
-          <Icon name="transcribe" /><p>{text.drop}</p>
+          <Sign of="transcribe" size={40} /><p>{text.drop}</p>
           <div class="buttons"><button type="button" disabled={app.transcribing} onclick={() => picker?.click()}>{text.choose}</button>
             <button type="button" class="record" disabled={app.transcribing} onclick={toggleRecording}><Icon name="microphone" />{text.record}</button></div>
           {#if sound}<div class="have"><span class="file" data-content>{sound.name}</span><SoundPlayer src={sound.url} /></div>{/if}

@@ -88,7 +88,6 @@ async function addLicences() {
   add(`Node.js ${process.version}`, await text(`https://raw.githubusercontent.com/nodejs/node/${process.version}/LICENSE`));
   add('llama.cpp', await text('https://raw.githubusercontent.com/ggml-org/llama.cpp/b13368/LICENSE'));
   add(`whisper.cpp ${WHISPER.version}`, await text(`https://raw.githubusercontent.com/ggml-org/whisper.cpp/${WHISPER.release}/LICENSE`));
-  add('Fluent UI System Icons', await text('https://raw.githubusercontent.com/microsoft/fluentui-system-icons/main/LICENSE'));
   add('NVIDIA CUDA runtime', 'From the llama.cpp release. See https://docs.nvidia.com/cuda/eula/');
   add('Microsoft Visual C++ runtime', 'Redistributed under the Microsoft Visual Studio licence terms.');
   const { dependencies } = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'));

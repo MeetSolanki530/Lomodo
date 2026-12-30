@@ -1,5 +1,6 @@
+import { readWav } from '../wav.ts';
 import { strings } from '../strings.ts';
-import type { ChatRequest, Delta, Stats, Message, StreamChat } from './types.ts';
+import type { Backend, ChatRequest, Delta, Stats, Message, StreamChat } from './types.ts';
 
 /** Yields the payload of each `data:` line, whatever the network chunk borders are. */
 export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
@@ -209,5 +210,34 @@ export function httpChat(url: string, request: typeof fetch = fetch): StreamChat
       }
       after.push({ role: 'assistant', content: text, tool_calls: done.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: Object.keys(read(c.input)).length ? c.input : '{}' } })) }, ...results.map((r) => ({ role: 'tool', tool_call_id: r.id, content: r.said })));
     }
+  };
+}
+
+/** Speaks through the service. The sound comes in pieces while it is made: 16 bits, one channel. */
+export function httpVoice(url: string, ask: typeof fetch = fetch): Backend['speakLive'] {
+  return async function* (input, voice, signal) {
+    const response = await ask(url, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input, voice, live: true }) });
+    if (!response.ok) throw new Error((await response.json().catch(() => null))?.error?.message ?? `The model server answered with status ${response.status}.`);
+    const type = response.headers.get('content-type') ?? '';
+    if (/wav/.test(type)) {
+      const file = readWav(await response.arrayBuffer());
+      if (file) yield file;
+      return;
+    }
+    const rate = Number(/rate=(\d+)/.exec(type)?.[1]) || 24_000;
+    let rest = new Uint8Array(0);
+    const reader = response.body!.getReader();
+    try {
+      for (let part = await reader.read(); !part.done; part = await reader.read()) {
+        // A sample has two bytes, and a piece can end between them.
+        const bytes = new Uint8Array(rest.length + part.value.length);
+        bytes.set(rest);
+        bytes.set(part.value, rest.length);
+        const whole = bytes.length - (bytes.length % 2);
+        rest = bytes.slice(whole);
+        const view = new DataView(bytes.buffer);
+        yield { samples: Float32Array.from({ length: whole / 2 }, (_, i) => view.getInt16(i * 2, true) / 32_768), rate };
+      }
+    } finally { void reader.cancel().catch(() => {}); }
   };
 }

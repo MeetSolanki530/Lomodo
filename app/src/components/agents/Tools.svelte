@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Studio } from '../../lib/agents/studio.svelte.ts';
   import type { HttpTool, McpServer } from '../../lib/backend/agents.ts';
+  import { edge } from '../../lib/edge.ts';
   import { strings } from '../../lib/strings.ts';
   import Icon from '../Icon.svelte';
   import RequestForm from './RequestForm.svelte';
@@ -65,7 +66,7 @@
     </table>
   </section>
   {#if title}
-    <aside class="scroll sheet" aria-label={text.details}>
+    <aside class="scroll sheet" aria-label={text.details} {@attach edge('tools', { side: 'left', least: 300 })}>
       <div class="top"><h2 data-content>{title}</h2><button class="plain icon" aria-label={text.close} title={text.close} onclick={() => (chosen = '')}><Icon name="close" /></button></div>
       {#if chosen === 'new:mcp'}<p class="muted">{text.serverHelp}</p><ServerForm onsave={saveServers} oncancel={() => (chosen = '')} />
       {:else if chosen === 'new:http'}<p class="muted">{text.requestHelp}</p><RequestForm onsave={saveRequest} oncancel={() => (chosen = '')} />

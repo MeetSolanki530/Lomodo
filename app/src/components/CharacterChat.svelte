@@ -5,6 +5,7 @@
   import ChatView from './ChatView.svelte';
   import Face from './Face.svelte';
   import Icon from './Icon.svelte';
+  import ModelMenu from './ModelMenu.svelte';
 
   /** The page of one character: the chat with it. Its other chats stand in the menu. */
   let { app, character, hidden, onlist }: { app: App; character: Character; /** The list of all is not beside it. */ hidden: boolean; onlist: () => void } = $props();
@@ -14,6 +15,7 @@
 <div class="inside">
   <header>
     <button class={['plain', 'icon', 'list', { hidden }]} aria-label={text.showList} title={text.showList} onclick={onlist}><Icon name="side" /></button>
+    <ModelMenu {app} of="chat" />
     <Face {character} size={30} /><h1 data-content>{character.name}</h1>
     <button class="plain icon" aria-label={text.edit} title={text.edit} onclick={() => (app.persona = character.id)}><Icon name="edit" /></button>
     <button class="opener" onclick={() => app.openCharacter(character.id)}><Icon name="plus" />{text.newChat}</button>

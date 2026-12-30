@@ -3,6 +3,7 @@
   import { colour } from '../lib/code.ts';
   import type { Endpoint } from '../lib/endpoints.ts';
   import { example, languages, type Body, type Language } from '../lib/examples.ts';
+  import { edge } from '../lib/edge.ts';
   import { strings } from '../lib/strings.ts';
   import type { Tester } from '../lib/tester.svelte.ts';
   import { isOn, switchesFor, trialsFor, type Trial } from '../lib/trials.ts';
@@ -56,12 +57,12 @@
 </script>
 
 {#snippet languageBar()}
-  <div class="bar languages">
+  <span class="languages">
     <span class="segments" role="radiogroup" aria-label={text.language}>
       {#each languages as option}<button class="plain" role="radio" aria-checked={language === option} data-content onclick={() => (language = option)}>{option}</button>{/each}
     </span>
     {#if request}<CopyButton label={text.example} value={code(app.settings!.key)} />{/if}
-  </div>
+  </span>
 {/snippet}
 {#snippet program()}
   <pre data-content>{@html colour(code('YOUR_API_KEY'), { Python: 'python', JavaScript: 'javascript', curl: 'bash' }[language])}</pre>
@@ -75,7 +76,7 @@
   </div>
 
   <div class="halves">
-    <div class="half">
+    <div class="half" {@attach edge('api-request', { share: true })}>
       {#if known.length > 1 || switches.length}
         <div class="bar">
           {#if known.length > 1}<select aria-label={text.trial} value={tester.trialOf(call)} onchange={(e) => tester.choose(call, e.currentTarget.value as Trial)}>{#each known as trial}<option value={trial}>{text.trials[trial]}</option>{/each}</select>{/if}
@@ -85,7 +86,7 @@
       {#if byId}
         <div class="id"><label for="call-id">{text.id}</label><input id="call-id" spellcheck="false" value={tester.idOf(call)} oninput={(e) => (tester.ids[call.id] = e.currentTarget.value)} onkeydown={(e) => { if (e.key === 'Enter') send(); }} /></div>
       {/if}
-      {#if bare}{@render languageBar()}<div class="scroll content">{@render program()}</div>
+      {#if bare}<div class="bar">{@render languageBar()}</div><div class="scroll content">{@render program()}</div>
       {:else}
         <textarea class="scroll" aria-label={text.body} spellcheck="false" value={tester.bodyOf(call)} oninput={(e) => (tester.bodies[call.id] = e.currentTarget.value)} onkeydown={key}></textarea>
       {/if}
@@ -101,8 +102,8 @@
         <div class="tabs" role="tablist" aria-label={text.about} tabindex="-1" onkeydown={move}>
           {#each sides as one}<button class="plain" role="tab" id={`tab-${one}`} aria-controls="side" aria-selected={side === one} tabindex={side === one ? 0 : -1} onclick={() => (chosen = one)}>{text.sides[one]}</button>{/each}
         </div>
+        {#if side === 'code'}{@render languageBar()}{/if}
       </div>
-      {#if side === 'code'}{@render languageBar()}{/if}
       <div class="scroll content" id="side" role="tabpanel" aria-labelledby={`tab-${side}`}>
         {#if side === 'code' && !request}<p class="muted">{text.broken}</p>
         {:else if side === 'code'}{@render program()}
@@ -122,27 +123,28 @@
 
 <style>
   .call { flex: 1; min-width: 0; display: flex; flex-direction: column; container-type: inline-size; }
-  .title { flex: none; padding: 14px 20px 12px; }
-  h1 { font: 600 20px/1.4 var(--mono); overflow-wrap: anywhere; }
+  .title { flex: none; padding: 10px 16px 9px; }
+  h1 { font: 600 16px/1.4 var(--mono); overflow-wrap: anywhere; }
   h1 span { margin-right: 4px; }
-  .title p { margin-top: 2px; max-width: 90ch; }
-  .halves { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-top: 1px solid var(--line); }
-  .half { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-  .half + .half { border-left: 1px solid var(--line); }
-  .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; min-height: 41px; padding: 4px 12px 4px 20px; border-bottom: 1px solid var(--line); }
-  .languages { justify-content: space-between; border: 0; margin-bottom: -10px; padding-top: 10px; }
-  .bar > :global(.icon) { border-color: transparent; }
-  textarea { flex: 1; min-height: 120px; width: 100%; padding: 14px 20px; border: 0; background: none; resize: none; font: 13px/1.6 var(--mono); }
+  .title p { margin-top: 1px; max-width: 100ch; font-size: 14px; }
+  .halves { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--line); }
+  .half { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .half ~ .half { border-left: 1px solid var(--line); }
+  .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-height: 40px; padding: 3px 10px 3px 16px; border-bottom: 1px solid var(--line); }
+  .languages { flex-wrap: wrap; min-width: 0; display: flex; align-items: center; gap: 4px; margin-left: auto; font-size: 13px; }
+  .languages > :global(.icon) { border-color: transparent; }
+  .languages button { min-height: 24px; padding: 0 6px; font-size: 12px; }
+  textarea { flex: 1; min-height: 120px; width: 100%; padding: 10px 16px; border: 0; background: none; resize: none; font: 13px/1.6 var(--mono); }
   textarea:focus-visible { outline-offset: -2px; }
   .id { flex: 0 0 auto; display: grid; gap: 6px; align-content: start; padding: 16px 20px; }
   .id input { font-family: var(--mono); font-size: 13px; }
-  .foot { flex: none; display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 8px 20px; border-top: 1px solid var(--line); font-size: 13px; }
+  .foot { flex: none; display: flex; align-items: center; gap: 14px; min-height: 46px; padding: 6px 16px; border-top: 1px solid var(--line); font-size: 13px; }
   .foot button { min-width: 84px; font-size: 15px; }
-  .tabs { display: flex; gap: 2px; margin: 0 auto 0 -10px; }
-  .tabs button { position: relative; padding: 0 10px; border: 0; color: var(--muted); }
+  .tabs { display: flex; margin: 0 0 0 -8px; }
+  .tabs button { position: relative; padding: 0 8px; border: 0; color: var(--muted); }
   .tabs [aria-selected='true'] { color: var(--text); font-weight: 600; }
-  .tabs [aria-selected='true']::after { content: ''; position: absolute; inset: auto 10px 0; height: 2px; background: var(--action); }
-  .content { flex: 1; padding: 14px 20px 24px; }
+  .tabs [aria-selected='true']::after { content: ''; position: absolute; inset: auto 8px 0; height: 2px; background: var(--action); }
+  .content { flex: 1; padding: 10px 16px 20px; }
   pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
   .small { margin-top: 14px; font-size: 13px; }
   dl { margin: -8px 0 0; }
@@ -153,7 +155,7 @@
   /* Too narrow for two halves: one below the other, and the page scrolls. */
   @container (max-width: 640px) {
     .halves { display: block; overflow-y: auto; }
-    .half + .half { border-left: 0; border-top: 1px solid var(--line); }
+    .half ~ .half { border-left: 0; border-top: 1px solid var(--line); }
     textarea { min-height: 210px; }
   }
 </style>

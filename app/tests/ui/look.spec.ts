@@ -1,12 +1,12 @@
 import type { Page } from '@playwright/test';
-import { expect, openPage, test } from './app.ts';
+import { expect, openPage, openPart, pickModel, test } from './app.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const pick = (page: Page, group: string, name: string) => page.getByRole('radiogroup', { name: group, exact: true }).getByRole('radio', { name, exact: true }).click();
 const px = (page: Page, where: string, what: string) => page.locator(where).first().evaluate((e, name) => parseFloat(getComputedStyle(e).getPropertyValue(name)), what);
 async function start(page: Page) {
-  await button(page, 'Load Alpha 1B').click();
-  await expect(page.locator('form [popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.locator('.bottom .line')).toHaveCount(0, { timeout: 15_000 });
+  await pickModel(page, 'Alpha 1B');
+  await expect(page.locator('[popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.locator('.bottom .line')).toHaveCount(0, { timeout: 15_000 });
 }
 async function ask(page: Page, text: string) {
   await page.getByLabel('Message').fill(text);
@@ -26,20 +26,20 @@ test('appearance: size, width and font change the chat at once, and stay', async
   expect(await px(page, '.bubble', 'font-size')).toBe(16);
   const wide = () => page.locator('[role=log]').evaluate((e) => Math.round(e.getBoundingClientRect().width));
   expect(await wide()).toBe(768);
-  await openPage(page, 'Settings');
+  await openPart(page, 'Appearance');
   for (const [size, expected] of [['Small', 14], ['Large', 18.4], ['Largest', 21.6]] as const) {
     await pick(page, 'Text size', size);
     await openPage(page, 'Chat');
     for (const where of ['.answer > .body', '.bubble', 'textarea[aria-label="Message"]']) expect(await px(page, where, 'font-size'), `${size} ${where}`).toBeCloseTo(expected, 1);
     // Only chats grow. The menu keeps its size.
     expect(await px(page, 'nav button', 'font-size')).toBeLessThan(16);
-    await openPage(page, 'Settings');
+    await openPart(page, 'Appearance');
   }
   await pick(page, 'Chat width', 'Wide');
   await openPage(page, 'Chat');
   expect(await wide()).toBe(1080);
   await page.screenshot({ path: 'shots/look-large-wide.png' });
-  await openPage(page, 'Settings');
+  await openPart(page, 'Appearance');
   await pick(page, 'Chat width', 'Full window');
   await page.getByLabel('Font', { exact: true }).selectOption({ label: 'OpenDyslexic' });
   await openPage(page, 'Chat');
@@ -59,7 +59,7 @@ for (const theme of ['Light', 'Dark']) test(`appearance: bubbles, like a page, t
   await ask(page, 'And a second question');
   const colour = (where: string, what: string) => page.locator(where).first().evaluate((e, name) => getComputedStyle(e).getPropertyValue(name), what);
   await expect(page.locator('time')).toHaveCount(0);
-  await openPage(page, 'Settings');
+  await openPart(page, 'Appearance');
   await pick(page, 'Theme', theme);
   await page.getByLabel('Time and duration').check();
   await pick(page, 'Messages', 'Bubbles');
@@ -70,7 +70,7 @@ for (const theme of ['Light', 'Dark']) test(`appearance: bubbles, like a page, t
   expect(await colour('.answer > .body', 'border-top-left-radius')).toBe('16px');
   expect(await colour('.bubble', 'background-color')).not.toBe(await colour('.answer > .body', 'background-color'));
   await page.screenshot({ path: `shots/look-bubbles-${theme.toLowerCase()}.png` });
-  await openPage(page, 'Settings');
+  await openPart(page, 'Appearance');
   await pick(page, 'Messages', 'Like a page');
   await openPage(page, 'Chat');
   // Questions begin where the answers begin.
@@ -79,7 +79,7 @@ for (const theme of ['Light', 'Dark']) test(`appearance: bubbles, like a page, t
   // A bar at the bottom shows a fact as a whole or not at all.
   expect(await page.evaluate(() => { const row = document.querySelector('footer .facts')!.getBoundingClientRect(); return [...document.querySelectorAll('footer .facts div')].map((e) => e.getBoundingClientRect()).filter((b) => b.top < row.bottom - 2 && b.right > row.right + 1).length; })).toBe(0);
   await page.screenshot({ path: `shots/look-page-${theme.toLowerCase()}.png` });
-  await openPage(page, 'Settings');
+  await openPart(page, 'Appearance');
   const grounds = () => page.evaluate(() => ['--surface', '--ground', '--panel', '--code', '--line'].map((name) => getComputedStyle(document.documentElement).getPropertyValue(name)).join());
   const before = await grounds();
   await page.getByLabel('Higher contrast').check();
@@ -93,7 +93,7 @@ for (const theme of ['Light', 'Dark']) test(`appearance: bubbles, like a page, t
 });
 
 test('appearance: every font of the list is really used', async ({ page }) => {
-  await openPage(page, 'Settings');
+  await openPart(page, 'Appearance');
   const list = page.getByLabel('Font', { exact: true });
   const width = () => page.evaluate(() => { const probe = document.body.appendChild(document.createElement('span')); probe.textContent = 'The quick brown fox jumps over the lazy dog'; const { width } = probe.getBoundingClientRect(); probe.remove(); return Math.round(width * 10) / 10; });
   const seen = new Set<number>();
@@ -115,7 +115,7 @@ test('appearance: the widest font and the largest text fit a small window on eve
   await page.setViewportSize({ width: 620, height: 700 });
   await start(page);
   await ask(page, 'Hello, this question has so many words that it has to break into several lines in a small window');
-  await openPage(page, 'Settings');
+  await openPart(page, 'Appearance');
   await pick(page, 'Text size', 'Largest');
   await pick(page, 'Messages', 'Bubbles');
   await page.getByLabel('Time and duration').check();
@@ -125,7 +125,6 @@ test('appearance: the widest font and the largest text fit a small window on eve
     await openPage(page, screen);
     await page.waitForTimeout(150);
     expect.soft(await sideways(page), screen).toEqual([]);
-    if (screen === 'API') expect(await page.locator('main').getByRole('tab', { selected: true }).evaluate((e) => { const [one, row] = [e, e.parentElement!].map((x) => x!.getBoundingClientRect()); return one!.left >= row!.left - 1 && one!.right <= row!.right + 1; })).toBe(true);
     await page.screenshot({ path: `shots/look-small-${screen.toLowerCase()}.png` });
   }
 });

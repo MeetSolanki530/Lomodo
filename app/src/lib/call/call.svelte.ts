@@ -41,6 +41,8 @@ export interface CallChoices {
   pace?: number;
   /** Of the model itself, or of Windows for a model without one. Empty is the usual one. */
   voice?: string;
+  /** All voices of the model. On its live line it only speaks with the first one, whatever is asked for. */
+  voices?: string[];
 }
 /** What the person should know. The texts are in strings.ts. */
 export type CallNote =
@@ -83,7 +85,7 @@ export class Call {
   effort = $state('off');
   tune = $state<Tune>('bells');
   music = $state(true);
-  /** The voice that was chosen. A model with a voice of its own keeps the one it began with. */
+  /** The voice that was chosen. */
   voice = $state('');
   readonly began = Date.now();
   /** Called after each piece of the microphone, twenty times a second. Also when the page is hidden, where timers sleep. */
@@ -119,19 +121,27 @@ export class Call {
   #speaks: string[] | null;
   /** For a model without a voice of its own. */
   #voices: WindowsVoice[] = [];
+  /** The voice of the live line. */
+  #usualVoice: string;
+  /** The model writes, and speaks each sentence with the chosen voice. */
+  #reads = false;
+  /** Stops the sentence that is being spoken. */
+  #speech: AbortController | null = null;
   /** Text that waits for the end of its sentence. */
   #unread = '';
   #reading: Promise<void> = Promise.resolve();
   /** Sentences on their way to the speaker. */
   #sentences = 0;
 
-  constructor(readonly backend: Pick<Backend, 'openLine' | 'windowsVoices' | 'readAloud' | 'streamChat'>, readonly model: Model, readonly context: number, readonly open: OpenSound = openSound, { hearing = 'normal', microphone = '', tune = 'bells', phrases = [], effort = 'off', music = true, pace = 1, voice = '' }: CallChoices = {}) {
+  constructor(readonly backend: Pick<Backend, 'openLine' | 'windowsVoices' | 'readAloud' | 'streamChat' | 'speakLive'>, readonly model: Model, readonly context: number, readonly open: OpenSound = openSound, { hearing = 'normal', microphone = '', tune = 'bells', phrases = [], effort = 'off', music = true, pace = 1, voice = '', voices = [] }: CallChoices = {}) {
     this.#finder = new SpeechFinder(hearing);
     this.canThink = model.thinking && !model.audioOut;
     this.effort = effort;
     this.tune = tune;
     this.music = music;
     this.voice = voice;
+    this.#usualVoice = voices[0] ?? '';
+    this.#reads = this.#needsReading(voice);
     this.pace = pace;
     this.#phrases = phrases;
     this.#microphone = microphone;
@@ -162,8 +172,29 @@ export class Call {
     // The first sentence need not wait for the voice to start.
     if (this.#voices[0]) this.backend.readAloud(' ', this.#voiceOf(' ').name).catch(() => {});
     const lost = () => this.hangUp(this.state === 'connecting' ? 'refused' : 'lost');
-    this.#line = this.canThink ? thinkingLine(this.backend, this.model, () => this.effort, (event) => this.#event(event), lost) : this.backend.openLine((event) => this.#event(event), lost);
+    this.#line = this.#writes ? thinkingLine(this.backend, this.model, () => this.effort, (event) => this.#event(event), lost) : this.backend.openLine((event) => this.#event(event), lost);
     this.#expect(15, () => this.hangUp('refused'));
+  }
+
+  /** The model only writes, and what it writes is read aloud. */
+  get #writes() { return this.canThink || this.#reads; }
+  #needsReading(voice: string) { return this.model.audioOut && voice !== '' && this.#usualVoice !== '' && voice !== this.#usualVoice; }
+
+  /** Counts from the next answer. */
+  setVoice(voice: string) {
+    this.voice = voice;
+    if (this.state === 'listening') this.#change();
+  }
+  /** Leaves the live line for the other one, which knows all voices and gets what was said until now. */
+  #change() {
+    if (this.#reads || !this.#needsReading(this.voice)) return;
+    this.#reads = true;
+    const old = this.#line;
+    this.#line = null;
+    old?.close();
+    clearTimeout(this.#waiting);
+    this.#skip = false;
+    this.#line = thinkingLine(this.backend, this.model, () => this.effort, (event) => this.#event(event), () => this.hangUp('lost'), this.messages());
   }
 
   /** Asked again after each wait. */
@@ -263,6 +294,7 @@ export class Call {
     if (this.turns.at(-1)?.who === 'you') this.turns.pop();
     clearInterval(this.#clock);
     clearTimeout(this.#waiting);
+    this.#speech?.abort();
     if (this.#connected) this.#chime('leave');
     this.#sound?.close();
     const line = this.#line;
@@ -413,6 +445,7 @@ export class Call {
     this.#pace.clear();
     this.#unread = '';
     this.#sentences = 0;
+    this.#speech?.abort();
     if (!this.#writing) return;
     this.#writing = false;
     this.#skip = true;
@@ -440,6 +473,7 @@ export class Call {
     if (turn?.who === 'model') turn.heard = turn.text.length;
     // The engine crashes when a conversation no longer fits, so the call ends before that.
     if (this.#used + LONGEST_ANSWER + LONGEST_QUESTION * PER_SECOND + 100 > this.context) return this.hangUp('full');
+    this.#change();
     this.#go('listening');
   }
 
@@ -448,7 +482,7 @@ export class Call {
     if (event.type === 'open') {
       return this.#send({
         type: 'session.update',
-        session: { type: 'realtime', output_modalities: this.model.audioOut ? ['text', 'audio'] : ['text'], instructions: this.model.audioOut ? instructions : written, max_output_tokens: LONGEST_ANSWER, audio: { input: { format: { type: 'audio/pcm', rate: RATE }, turn_detection: null }, ...(this.model.audioOut && this.voice ? { output: { voice: this.voice } } : {}) } },
+        session: { type: 'realtime', output_modalities: this.model.audioOut && !this.#reads ? ['text', 'audio'] : ['text'], instructions: this.model.audioOut && !this.#reads ? instructions : written, max_output_tokens: LONGEST_ANSWER, audio: { input: { format: { type: 'audio/pcm', rate: RATE }, turn_detection: null }, } },
       });
     }
     if (event.type === 'session.updated' && this.state === 'connecting') {
@@ -464,7 +498,7 @@ export class Call {
     if (event.type === 'error') return this.hangUp(event.error?.code === 'line_busy' ? 'occupied' : this.state === 'connecting' ? 'refused' : 'lost');
     if (event.type === 'response.done') {
       // Thoughts are not kept for the next question.
-      const wrote = this.canThink ? Math.ceil((this.turns.at(-1)?.text.length ?? 0) / 3) : event.response?.usage?.output_tokens ?? LONGEST_ANSWER;
+      const wrote = this.#writes ? Math.ceil((this.turns.at(-1)?.text.length ?? 0) / 3) : event.response?.usage?.output_tokens ?? LONGEST_ANSWER;
       this.#use(wrote);
       if (this.#skip) {
         this.#skip = false;
@@ -472,7 +506,7 @@ export class Call {
         if (this.#writing) this.#expect(30, () => this.#late()); else clearTimeout(this.#waiting);
         return;
       }
-      return this.#answered(this.canThink ? 0 : event.response?.usage?.output_tokens ?? 0);
+      return this.#answered(this.#writes ? 0 : event.response?.usage?.output_tokens ?? 0);
     }
     if (this.#skip || !this.#writing) return;
     this.#expect(30, () => this.#late());
@@ -480,7 +514,7 @@ export class Call {
     if (event.type === 'thinking.delta') turn.thought = (turn.thought ?? '') + (event.delta ?? '');
     if (event.type === 'response.output_text.delta') {
       turn.text += event.delta ?? '';
-      if (!this.model.audioOut) this.#read(turn, event.delta ?? '');
+      if (!this.model.audioOut || this.#reads) this.#read(turn, event.delta ?? '');
     }
     if (event.type !== 'response.output_audio.delta') return;
     this.#play(turn, fromText(event.delta ?? ''), RATE);
@@ -507,7 +541,26 @@ export class Call {
     if (last) this.#unread = '';
   }
 
+  /** In a voice of the model, which is played while it is still being made. */
+  #speak(turn: Turn, text: string) {
+    this.#sentences++;
+    this.#reading = this.#reading.then(async () => {
+      const over = () => turn.end === 'interrupted' || this.ended;
+      if (over()) return;
+      const control = (this.#speech = new AbortController());
+      let last = RATE;
+      try {
+        for await (const { samples, rate } of this.backend.speakLive(text, this.voice, control.signal)) { if (over()) return; last = rate; this.#play(turn, samples, rate); }
+      } catch { if (over()) return; this.note = 'unread'; }
+      if (over()) return;
+      this.#sentences--;
+      this.#play(turn, new Float32Array(0), last, true);
+      if (!this.#sound?.playing() && !this.#writing && !this.#sentences) this.#next();
+    });
+  }
+
   #say(turn: Turn, text: string) {
+    if (this.#reads) return this.#speak(turn, text);
     this.#sentences++;
     const voice = this.#voiceOf(text);
     const sound = this.backend.readAloud(text, voice.name).then((file) => readWav(file), () => null);
@@ -526,7 +579,7 @@ export class Call {
     clearTimeout(this.#waiting);
     this.#writing = false;
     const turn = this.turns.at(-1)!;
-    if (!this.model.audioOut) this.#read(turn, '', true);
+    if (!this.model.audioOut || this.#reads) this.#read(turn, '', true);
     else this.#play(turn, new Float32Array(0), RATE, true);
     if (!turn.text.trim() && !turn.seconds) turn.end = 'nothing';
     else if (tokens >= LONGEST_ANSWER) turn.end = 'limit';

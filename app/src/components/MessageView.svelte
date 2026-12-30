@@ -132,7 +132,7 @@
         {#if canSpeak && message.text && !live}<button class="plain icon" aria-label={speaking ? text.silence : text.speak} title={speaking ? text.silence : text.speak} aria-pressed={speaking} onclick={onspeak}><Icon name={speaking ? 'square' : 'speaker'} /></button>{/if}
         {#if onrate && message.text && !live}<Rate {message} {onrate} />{/if}
         {#if last && !live}<button class="plain icon" aria-label={text.retry} title={text.retry} onclick={onretry}><Icon name="retry" /></button>{/if}
-        {#if message.text && canAsk}<button class="plain icon" aria-label={text.branch} title={text.branch} onclick={onbranch}><Icon name="branch" /></button>{/if}
+        {#if message.text && !live}<button class="plain icon" aria-label={text.branch} title={text.branch} onclick={onbranch}><Icon name="branch" /></button>{/if}
         {#if message.end === 'stopped'}<span>{text.stopped}</span>{/if}
         {#if message.stats || (times && message.at)}
           <span class="speed">

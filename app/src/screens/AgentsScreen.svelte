@@ -12,6 +12,7 @@
   import { starts } from '../lib/agents/starts.ts';
   import type { App } from '../lib/app.svelte.ts';
   import { date } from '../lib/format.ts';
+  import { edge } from '../lib/edge.ts';
   import { strings } from '../lib/strings.ts';
 
   let { app }: { app: App } = $props();
@@ -77,7 +78,7 @@
           {#if target}{#key studio.adding}<AddPart {studio} agent={target} at={studio.adding.at} first={studio.adding.agents ? 'agents' : null} ontools={() => { studio.close(); view = 'tools'; tool = ''; }} />{/key}{/if}
         {:else if studio.code}
           {const chosen = $derived(studio.partOf(studio.node).agent ?? root)}
-          <aside aria-label={text.codeFor(chosen.name)}>
+          <aside aria-label={text.codeFor(chosen.name)} {@attach edge('agent-code', { side: 'left', least: 300, most: 900 })}>
             <div class="asideTop"><h2>{text.codeFor(chosen.name)}</h2><button class="plain icon" aria-label={text.close} title={text.close} onclick={() => (studio.code = false)}><Icon name="close" /></button></div>
             <UseCode {studio} agent={chosen} />
           </aside>

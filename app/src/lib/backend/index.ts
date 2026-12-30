@@ -1,4 +1,4 @@
-import { httpChat } from './sse.ts';
+import { httpChat, httpVoice } from './sse.ts';
 import type { Backend, Calls } from './types.ts';
 
 /** Talks to the local service that serves this page. */
@@ -12,9 +12,14 @@ export function createBackend(): Backend {
     return body.result;
   };
   const calls = new Proxy({} as Calls, { get: (_, name) => call(String(name)) });
-  const own: Pick<Backend, 'onEvent' | 'streamChat' | 'speak' | 'tryApi' | 'transcribe' | 'openLine' | 'readAloud'> = {
+  const own: Pick<Backend, 'onEvent' | 'logs' | 'streamChat' | 'speak' | 'speakLive' | 'tryApi' | 'transcribe' | 'openLine' | 'readAloud'> = {
     onEvent(listener) {
       const source = new EventSource('/app/events');
+      source.onmessage = (message) => listener(JSON.parse(message.data));
+      return () => source.close();
+    },
+    logs(listener) {
+      const source = new EventSource('/app/logs');
       source.onmessage = (message) => listener(JSON.parse(message.data));
       return () => source.close();
     },
@@ -36,6 +41,7 @@ export function createBackend(): Backend {
       if (!response.ok) throw new Error((await response.json().catch(() => null))?.error?.message ?? `The app service answered with status ${response.status}.`);
       return response.arrayBuffer();
     },
+    speakLive: httpVoice('/app/speech'),
     async speak(input) {
       const response = await fetch('/app/speech', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input }) });
       if (response.ok) return response.blob();

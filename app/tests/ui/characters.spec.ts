@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cardOf, readCard, withCard } from '../../src/lib/cards.ts';
 import type { Character } from '../../src/lib/backend/types.ts';
-import { expect, openPage, openTab, test } from './app.ts';
+import { expect, openPage, pickModel, test } from './app.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
-async function load(page: Page) { await button(page, 'Load Alpha 1B').click(); await expect(page.locator('form [popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.locator('.bottom .line')).toHaveCount(0, { timeout: 15_000 }); }
+async function load(page: Page) { await pickModel(page, 'Alpha 1B'); await expect(page.locator('[popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.locator('.bottom .line')).toHaveCount(0, { timeout: 15_000 }); }
 const labels = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('button, label, legend, h1, h2, dt, summary, p, span')].filter((e) => !e.closest('[data-content]') && !e.querySelector('button, label, span') && e.checkVisibility()).map((e) => e.innerText.trim().toLowerCase()).filter(Boolean));
 async function once(page: Page, where: string) { const seen = await labels(page); while (seen.filter((l) => l === 'alpha 1b').length > 1) seen.splice(seen.lastIndexOf('alpha 1b'), 1); expect(seen.filter((l, i) => seen.indexOf(l) !== i), `${where} repeats`).toEqual([]); }
 
@@ -57,7 +57,7 @@ for (const theme of ['light', 'dark'] as const) test(`characters: make one, try 
   await expect(page.getByText('Earlier chats')).toHaveCount(0);
   // The Chat page is for chats without a character.
   await openPage(page, 'Chat');
-  await expect(page.getByRole('heading', { name: 'What do you want to ask?' })).toBeVisible();
+  await expect(page.locator('h1.ask')).toBeVisible();
   await expect(page.locator('.answer')).toHaveCount(0);
   await page.mouse.move(600, 300);
   await page.screenshot({ path: `shots/character-menu-${theme}.png` });
@@ -121,6 +121,11 @@ test('the menu has few pages, and the Playground has the tools on tabs that make
   const tabs = page.getByRole('tablist', { name: 'Playground' });
   await expect(tabs.getByRole('tab')).toHaveText(['Characters', 'Agents', 'Skills', 'Transcribe', 'Find by meaning', 'Sort texts', 'API']);
   await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Characters');
+  // The open one is seen at once: another ground than its neighbours, and a line below it.
+  const look = (name: string) => tabs.getByRole('tab', { name }).evaluate((one) => { const style = getComputedStyle(one); return [style.backgroundColor, style.borderBottomColor]; });
+  const [open, other] = [await look('Characters'), await look('Agents')];
+  expect(open[0]).not.toBe(other[0]);
+  expect(open[1]).not.toBe(other[1]);
   await page.screenshot({ path: 'shots/playground.png' });
   // After a choice the tabs make room, and the upper edge brings them back.
   await tabs.getByRole('tab', { name: 'Skills' }).click();
@@ -137,27 +142,24 @@ test('the menu has few pages, and the Playground has the tools on tabs that make
   await page.reload();
   await group.getByRole('button', { name: 'Playground', exact: true }).click();
   await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Transcribe');
-  await button(page, 'Hide the bar').click();
+  // Let go, it stays while the mouse is on it, and then makes room.
+  await button(page, 'Unpin the bar').click();
+  await expect(tabs).toHaveCSS('opacity', '1');
+  await page.mouse.move(600, 500);
   await expect(tabs).toHaveCSS('opacity', '0');
   await button(page, 'Hide sidebar').click();
   await openPage(page, 'Skills');
   await expect(page.getByRole('heading', { name: 'Write your first skill' })).toBeVisible();
 });
 
-test('the API page asks a character, and keeps few tabs', async ({ page }) => {
+test('the API page is the list of all calls, and the tools stand on the tabs above it', async ({ page }) => {
   await load(page);
-  await page.evaluate(() => fetch('/app/call/saveCharacter', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify([{ id: 'x', name: 'Ada', short: '', face: '⚓', picture: '', colour: '#7c4a26', about: '', who: 'A captain.', manner: '', rules: '', first: '', firsts: [], examples: [], starters: ['Is a red sky bad?'], model: '', temperature: null, maker: '', updated: 0 }]) }));
   await openPage(page, 'API');
-  const tabs = page.locator('main').getByRole('tab');
-  await expect(tabs).toHaveText(['Ask a model', 'Ask a character', 'Ask an agent', 'Speech']);
-  await openTab(page, 'Decide');
-  await expect(page.getByRole('tab', { name: 'Decide' })).toHaveAttribute('aria-selected', 'true');
-  await openTab(page, 'Ask a character');
-  await expect(tabs).toHaveCount(4);
-  if (!(await page.getByText('character/ada').isVisible())) await button(page, 'Code').click();
-  await expect(page.getByText('character/ada')).toBeVisible();
+  const main = page.locator('main');
+  await expect(page.getByLabel('Base URL', { exact: true })).toHaveValue(/^http:\/\/127\.0\.0\.1:\d+\/v1$/);
+  await expect(page.getByRole('textbox', { name: 'API key' })).toHaveAttribute('type', 'password');
+  await expect(main.getByRole('tab', { name: /^Ask|^Speech|^Decide/ })).toHaveCount(0);
+  await expect(main.getByRole('button', { name: /^(Other|Code)$/ })).toHaveCount(0);
+  await expect(main.locator('.call', { hasText: '/characters' })).not.toHaveCount(0);
   await page.screenshot({ path: 'shots/api-character.png' });
-  await page.getByLabel('Message', { exact: true }).fill('Is a red sky bad?');
-  await page.keyboard.press('Enter');
-  await expect(page.locator('.facts .good')).toHaveText('200');
 });

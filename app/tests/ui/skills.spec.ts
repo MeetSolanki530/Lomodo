@@ -2,13 +2,13 @@ import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeZip } from '../../src/lib/zip.ts';
-import { expect, openPage, test } from './app.ts';
+import { expect, openPage, openPart, pickModel, test } from './app.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const open = openPage;
 async function load(page: Page) {
-  await button(page, 'Load Alpha 1B').click();
-  await expect(page.locator('form [popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.locator('.bottom .line')).toHaveCount(0, { timeout: 15_000 });
+  await pickModel(page, 'Alpha 1B');
+  await expect(page.locator('[popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.locator('.bottom .line')).toHaveCount(0, { timeout: 15_000 });
 }
 async function ask(page: Page, text: string) { await page.getByLabel('Message').fill(text); await page.keyboard.press('Enter'); }
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -238,7 +238,7 @@ test('ratings: up, down with a reason, saved for training, and taken back', asyn
   await page.reload();
   await button(page, 'Write a mail about the boiler').click();
   await expect(button(page, 'Take back the rating')).toBeVisible();
-  await open(page, 'Settings');
+  await openPart(page, 'Learning from ratings');
   // No numbers and no list, only the switch and the file.
   await expect(page.getByText(/\d+ ratings?/)).toHaveCount(0);
   await button(page, 'Save file').scrollIntoViewIfNeeded();
@@ -250,12 +250,12 @@ test('ratings: up, down with a reason, saved for training, and taken back', asyn
   // Taken back where it was given. Then there is nothing to save.
   await button(page, 'Write a mail about the boiler').click();
   await button(page, 'Take back the rating').click();
-  await open(page, 'Settings');
+  await openPart(page, 'Learning from ratings');
   await expect(page.getByLabel('Follow my ratings')).toBeVisible();
   await expect(button(page, 'Save file')).toHaveCount(0);
 });
 
-test('agents and the API page use skills', async ({ page }) => {
+test('agents use skills', async ({ page }) => {
   await load(page);
   await make(page);
   await open(page, 'Agents');
@@ -265,16 +265,4 @@ test('agents and the API page use skills', async ({ page }) => {
   await page.locator('aside').getByRole('button', { name: /^short-mail/ }).click();
   await expect(page.locator('[data-part="short-mail"]')).toContainText('Always used');
   await page.screenshot({ path: 'shots/agent-skill.png' });
-  await open(page, 'API');
-  await page.getByText('Skills in use', { exact: true }).click();
-  await page.locator('main').getByRole('button', { name: 'Add a skill' }).click();
-  await page.locator('.menu:popover-open').getByRole('button', { name: /short-mail/ }).click();
-  if (!(await page.getByText('skill_reference').isVisible())) await button(page, 'Code').click();
-  await expect(page.getByText('skill_reference')).toBeVisible();
-  // Nothing is cut off, also with the code open in a small window.
-  expect(await page.locator('.settings').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
-  await page.screenshot({ path: 'shots/api-skill.png' });
-  await page.getByLabel('Message', { exact: true }).fill('Berth 27');
-  await page.keyboard.press('Enter');
-  await expect(page.locator('.facts .good')).toHaveText('200');
 });

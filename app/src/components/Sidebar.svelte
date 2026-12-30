@@ -1,6 +1,7 @@
 <script lang="ts">
   import { type App, PLAY, type Screen, inPlay } from '../lib/app.svelte.ts';
   import { clock } from '../lib/format.ts';
+  import { edge } from '../lib/edge.ts';
   import { strings } from '../lib/strings.ts';
   import ChatList from './ChatList.svelte';
   import ProjectList from './ProjectList.svelte';
@@ -11,7 +12,8 @@
   let { app }: { app: App } = $props();
   const text = strings.chats;
   const PAGES: Screen[] = ['chat', 'talk', 'downloads', 'models'];
-  function go(screen: Screen) { app.visit(screen); over = false; }
+  /** Settings begins with all its topics. */
+  function go(screen: Screen) { if (screen === 'settings') app.part = ''; app.visit(screen); over = false; }
   /** The tab that was open last. */
   function play() { const last = localStorage.getItem('play') as Screen | null; go(last && inPlay(last) ? last : PLAY[0]); app.tabsOpen = true; }
   $effect(() => { if (inPlay(app.screen)) localStorage.setItem('play', app.screen); });
@@ -48,7 +50,7 @@
 </script>
 
 <svelte:window onkeydown={key} />
-<div class={['side', { open, narrow }]}>
+<div class={['side', { open, narrow }]} {@attach open && !narrow && edge('menu', { most: 420 })}>
   <nav class="panel" aria-label={strings.nav.label}>
     <div class="top">
       {#if open}<Logo />{/if}
@@ -72,7 +74,7 @@
   .side { position: relative; flex: none; width: 48px; }
   .side.open:not(.narrow) { width: 240px; }
   .panel { user-select: none; height: 100%; display: flex; flex-direction: column; padding: 4px; background: var(--ground); border-right: 1px solid var(--line); }
-  .open .panel { width: 240px; }
+  .narrow.open .panel { width: 240px; }
   .narrow.open .panel { position: absolute; z-index: 5; box-shadow: var(--shadow); }
   .top { display: flex; align-items: center; gap: 10px; height: 40px; flex: none; margin-bottom: 4px; padding: 0 4px 0 9px; }
   .side:not(.open) .top { padding: 0 3px; }

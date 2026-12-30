@@ -2,6 +2,7 @@
   import type { App } from '../lib/app.svelte.ts';
   import type { Model } from '../lib/backend/types.ts';
   import { fitOf, thousands } from '../lib/format.ts';
+  import { edge } from '../lib/edge.ts';
   import { strings } from '../lib/strings.ts';
   import Icon from './Icon.svelte';
 
@@ -29,7 +30,7 @@
   }
 </script>
 
-<aside class="scroll" aria-label={text.details}>
+<aside class="scroll" aria-label={text.details} {@attach edge('model', { side: 'left', least: 260 })}>
   <div class="top"><h2 data-content>{model.name}</h2><button class="plain icon" aria-label={text.close} title={text.close} onclick={onclose}><Icon name="close" /></button></div>
   <dl>
     <dt>{text.short}</dt>

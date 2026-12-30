@@ -116,8 +116,13 @@ export interface Status {
   onlyCpu?: boolean;
   /** Tokens that the loaded model can keep in mind. */
   context: number;
+  /** Other apps get an error from the API until it goes on. */
+  paused?: boolean;
   error?: string;
 }
+
+/** One line of the log. */
+export interface LogLine { id: number; at: number; from: 'app' | 'api' | 'engine'; level: 'info' | 'warn' | 'error'; text: string }
 
 export interface Stats {
   tokens: number;
@@ -202,6 +207,8 @@ export interface Chat extends ChatSummary {
   messages: Message[];
   /** Skills that it follows, until they are taken off. */
   skills?: string[];
+  /** It began as a copy of another chat, until and with the message 'at'. */
+  branch?: { chat: string; title: string; at: string };
 }
 
 /** Chats that belong together, with what the model should know in all of them. */
@@ -474,6 +481,8 @@ export type AppEvent =
   | { type: 'skills'; skills: Skill[] }
   | { type: 'projects'; projects: Project[] }
   | { type: 'characters'; characters: Character[] }
+  /** Something in the menu next to the clock opens this page. */
+  | { type: 'show'; page: string }
   | { type: 'agent'; event: RunEvent };
 
 /** An event of live voice, as OpenAI describes it. 'open' comes from us. */
@@ -490,6 +499,10 @@ export interface WindowsVoice { name: string; language: string }
 
 /** Calls answered by the local service. */
 export interface Calls extends AgentCalls {
+  /** Opens the folder with the files of the log. */
+  openLogs(): Promise<void>;
+  /** While it is paused, other apps get an error from the API. */
+  pauseApi(on: boolean): Promise<void>;
   /** Only finds models that the engine can run. */
   /** 'fits' leaves out what needs more memory than this PC has. */
   search(query: string, kind?: Repo['kind'], how?: { sort?: 'downloads' | 'updated'; fits?: boolean }): Promise<Repo[]>;
@@ -571,11 +584,15 @@ export interface Calls extends AgentCalls {
 
 export interface Backend extends Calls {
   onEvent(listener: (event: AppEvent) => void): () => void;
+  /** All lines of the log at first, and then the new ones. */
+  logs(listener: (lines: LogLine[]) => void): () => void;
   streamChat: StreamChat;
   /** A line for live voice with the model in use. After close() nothing is reported any more. */
   openLine(onEvent: (event: LiveEvent) => void, onLost: () => void): LiveLine;
   /** Makes a WAV file with a voice of Windows. */
   readAloud(text: string, voice: string): Promise<ArrayBuffer>;
+  /** Speaks a sentence with a voice of the model, and gives the sound while it is being made. */
+  speakLive(text: string, voice: string, signal: AbortSignal): AsyncIterable<{ samples: Float32Array; rate: number }>;
   /** Makes a WAV file from a short text, with the voice of the model. */
   speak(text: string): Promise<Blob>;
   /** Sends a real request to the public address, with the API key. An answer with an error status is an answer too. */

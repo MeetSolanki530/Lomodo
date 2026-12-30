@@ -1,6 +1,7 @@
 <script lang="ts">
   import ChatView from '../components/ChatView.svelte';
   import Icon from '../components/Icon.svelte';
+  import ModelBar from '../components/ModelBar.svelte';
   import ProjectForm from '../components/ProjectForm.svelte';
   import ProjectPanel from '../components/ProjectPanel.svelte';
   import type { App } from '../lib/app.svelte.ts';
@@ -11,20 +12,20 @@
   let editing = $state(false);
 </script>
 
-{#if app.project && app.chat}
-  <div class="inside">
-    <header>
+<div class="inside">
+  <ModelBar {app} of="chat">
+    {#if app.project && app.chat}
       <button class="plain opener" onclick={() => app.openProject(app.project!.id)}><span class="sign" style:--of={app.project.colour}><Icon name="project" /></span><span data-content>{app.project.name}</span></button>
-      <button class="plain icon" aria-label={strings.projects.details} title={strings.projects.details} aria-expanded={details} onclick={() => (details = !details)}><Icon name={details ? 'close' : 'side'} /></button>
-    </header>
-    <div class="work"><ChatView {app} />{#if details}<ProjectPanel {app} project={app.project} onedit={() => (editing = true)} />{/if}</div>
-  </div>
-  {#if editing}<ProjectForm {app} project={app.project} onclose={() => (editing = false)} />{/if}
-{:else}<ChatView {app} />{/if}
+      <button class="plain icon end" aria-label={strings.projects.details} title={strings.projects.details} aria-expanded={details} onclick={() => (details = !details)}><Icon name={details ? 'close' : 'side'} /></button>
+    {/if}
+  </ModelBar>
+  <div class="work"><ChatView {app} />{#if app.project && app.chat && details}<ProjectPanel {app} project={app.project} onedit={() => (editing = true)} />{/if}</div>
+</div>
+{#if app.project && editing}<ProjectForm {app} project={app.project} onclose={() => (editing = false)} />{/if}
 
 <style>
   .inside { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  header { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px 0 14px; border-bottom: 1px solid var(--line); }
+  .end { margin-left: auto; }
   .sign { display: grid; }
   .work { flex: 1; min-height: 0; display: flex; }
 </style>

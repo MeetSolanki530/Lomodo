@@ -5,14 +5,15 @@ import { RATE } from './speech.ts';
 
 /**
  * The live line of the engine never lets a model think. This one speaks the same few events, but asks through the chat,
- * where thinking works. It is only for models without a voice of their own. 'effort' is asked again for each question.
+ * where thinking works, and where each sentence can be spoken with any voice of the model. 'effort' is asked again for each question.
+ * 'said' is what was talked about before, when a call changes to this line.
  */
-export function thinkingLine(backend: Pick<Backend, 'streamChat'>, model: Pick<Model, 'id'>, effort: () => string, onEvent: (event: LiveEvent) => void, onLost: () => void): LiveLine {
+export function thinkingLine(backend: Pick<Backend, 'streamChat'>, model: Pick<Model, 'id'>, effort: () => string, onEvent: (event: LiveEvent) => void, onLost: () => void, said: Message[] = []): LiveLine {
   let open = true;
   let instructions = '';
   let sound: Float32Array[] = [];
   let answer: AbortController | null = null;
-  const messages: Message[] = [];
+  const messages: Message[] = [...said];
   const tell = (event: LiveEvent) => { if (open) onEvent(event); };
   const add = (more: Partial<Message>) => {
     const last = messages.at(-1);

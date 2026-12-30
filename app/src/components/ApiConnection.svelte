@@ -4,7 +4,7 @@
   import CopyButton from './CopyButton.svelte';
   import Icon from './Icon.svelte';
 
-  /** What another app needs first: the address and the key. The rest is one click away. */
+  /** What another app needs first, always in sight: the address and the key. The rest is one click away. */
   let { app }: { app: App } = $props();
   const text = strings.api;
   const s = $derived(app.settings!);
@@ -26,21 +26,25 @@
   }
 </script>
 
-<button class="plain opener" popovertarget="connection"><Icon name="plug" />{text.connection}</button>
-<div id="connection" class="menu" popover aria-label={text.connection} ontoggle={() => (asking = false)}>
+<div class="first">
   <label for="address">{text.address}</label>
   <span class="box"><input id="address" readonly value={`${address}/v1`} /><CopyButton label={text.address} value={`${address}/v1`} /></span>
-  <label for="anthropic">{text.anthropic}</label>
-  <span class="box"><input id="anthropic" readonly value={address} /><CopyButton label={text.anthropic} value={address} /></span>
   <label for="key">{text.key}</label>
   <span class="box">
     <input id="key" readonly type={show ? 'text' : 'password'} value={s.key} />
     <button class="plain icon" aria-label={show ? text.hide : text.show} title={show ? text.hide : text.show} onclick={() => (show = !show)}><Icon name={show ? 'hidden' : 'eye'} /></button>
     <CopyButton label={text.key} value={s.key} />
   </span>
+  <button class="plain opener" popovertarget="connection">{text.connection}<Icon name="down" /></button>
+</div>
+<div id="connection" class="menu" popover aria-label={text.connection} ontoggle={() => (asking = false)}>
+  <label for="anthropic">{text.anthropic}</label>
+  <span class="box"><input id="anthropic" readonly value={address} /><CopyButton label={text.anthropic} value={address} /></span>
   <span>{text.renew}</span>
   {#if asking}<div class="ask"><p>{text.sure}</p><button class="danger" onclick={generate}>{text.yes}</button><button onclick={() => (asking = false)}>{text.keep}</button></div>
   {:else}<div><button onclick={() => (asking = true)}>{text.generate}</button></div>{/if}
+  <label for="pause">{text.server}</label>
+  <label><input id="pause" type="checkbox" checked={!app.status?.paused} onchange={(e) => app.attempt(() => app.backend.pauseApi(!e.currentTarget.checked))} />{text.answers}</label>
   <label for="port">{text.port}</label>
   <div><input id="port" inputmode="numeric" value={s.port} aria-invalid={portError} aria-describedby="port-error" onchange={(e) => port(e.currentTarget.value)} />
     {#if portError}<span id="port-error" class="error">{text.portError}</span>{/if}</div>
@@ -55,7 +59,13 @@
   .box { flex: 1; display: flex; align-items: center; min-width: 0; height: 32px; background: var(--ground); border: 1px solid var(--line); border-radius: 4px; }
   .box input { flex: 1; width: 0; min-width: 0; height: 30px !important; border: 0 !important; background: none !important; font-family: var(--mono); font-size: 13px; }
   .box :global(button) { flex: none; border: 0; min-height: 0; height: 30px; }
-  .menu[popover] { width: min(520px, calc(100vw - 20px)); padding: 16px; user-select: auto; }
+  .first { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 8px; padding: 10px 10px 4px 14px; border-bottom: 1px solid var(--line); }
+  .first label { font-size: 13px; color: var(--muted); }
+  .first .box { height: 30px; }
+  .first .box input { padding: 0 0 0 8px; font-size: 12px; letter-spacing: -0.2px; }
+  .first .box :global(button) { width: 28px; padding: 0; }
+  .first .opener { grid-column: 1 / -1; justify-self: start; min-height: 26px; margin-left: -10px; font-size: 13px; color: var(--muted); }
+  .menu[popover] { position-area: bottom span-right; margin: 6px 0; width: min(520px, calc(100vw - 20px)); padding: 16px; user-select: auto; }
   .menu:popover-open { display: grid; grid-template-columns: 172px minmax(0, 1fr); align-items: center; gap: 14px 16px; }
   .menu > :nth-child(odd) { color: var(--muted); }
   #port { width: 84px; font-family: var(--mono); font-size: 13px; }

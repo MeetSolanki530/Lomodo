@@ -6,9 +6,10 @@ import { join } from 'node:path';
 import { type Duplex, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { AgentCalls } from '../src/lib/backend/agents.ts';
-import type { AppEvent, Calls, Character, Settings, Status } from '../src/lib/backend/types.ts';
+import type { AppEvent, Calls, Character, Download, Settings, Status } from '../src/lib/backend/types.ts';
 import { fitOf } from '../src/lib/format.ts';
 import { identity } from '../src/lib/identity.ts';
+import { version } from '../src/lib/releases.ts';
 import { AgentApi } from './agents/api.ts';
 import { AgentDesk } from './agents/desk.ts';
 import { Awake } from './awake.ts';
@@ -29,6 +30,8 @@ import { SkillApi } from './api/skills.ts';
 import { CharacterApi } from './api/characters.ts';
 import { checkCharacter, shortFrom } from './characters.ts';
 import { briefed } from './briefing.ts';
+import { Log } from './log.ts';
+import { type Menu, trayMenu } from './tray.ts';
 import { forTraining } from './learning.ts';
 
 export const homeFolder = () => process.env.APP_HOME ?? join(homedir(), identity.folder);
@@ -74,8 +77,13 @@ export interface Service {
   settings(): Settings;
   models(): LocalModel[];
   load(id: string): Promise<void>;
+  /** Something was clicked in the menu next to the clock. */
+  tray(id: string): Promise<void>;
+  log: Log;
 }
 export interface Listeners {
+  /** The menu next to the clock has other lines now. */
+  onMenu?(menu: Menu): void;
   /** This is the app with its window, not a command: it also listens for the keys of the dictation. */
   window?: boolean;
   /** Stands in for the keys and the microphone in tests. */
@@ -89,7 +97,7 @@ export interface Listeners {
 }
 
 /** Everything behind the page: models, engine, API, chats and settings. */
-export function createService({ onStatus, onSettings, onCall, onInstall, window = false, keys }: Listeners = {}): Service {
+export function createService({ onStatus, onSettings, onCall, onInstall, onMenu, window = false, keys }: Listeners = {}): Service {
   const home = folders();
   const store = new Store(join(home.data, 'app.db'), { folder: home.models });
   const listeners = new Set<ServerResponse>();
@@ -104,7 +112,43 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     characters: (): AppEvent => ({ type: 'characters', characters: store.characters() }),
     projects: (): AppEvent => ({ type: 'projects', projects: store.projects() }),
   };
+  const log = new Log(join(home.logs, 'app.log'), () => store.settings().key);
+  if (window) log.add('app', `Lomodo ${version} started`);
+  let drawn = '';
+  const menu = () => {
+    if (!onMenu || !built) return;
+    const now = trayMenu({ status: engine.status, models: library.models(), settings: store.settings() });
+    const text = JSON.stringify(now);
+    if (text !== drawn) onMenu(now);
+    drawn = text;
+  };
+  /** What changed since the last time, in words. */
+  const before: { state: string; id: string | null; engine: string; began: number; setup: string; downloads: Map<string, Download['state']> } = { state: 'stopped', id: null, engine: '', began: 0, setup: '', downloads: new Map() };
+  const tell = () => {
+    const { state, modelId, error, engine: name, setup: step, context, resting, onlyCpu } = engine.status;
+    const called = (id: string | null) => library.models().find((m) => m.id === id)?.name ?? id ?? '';
+    if (name && name !== before.engine) log.add('app', `Engine: ${name}`);
+    if (step?.error && step.error !== before.setup) log.add('app', `The engine is not installed. ${step.error}`, 'error');
+    if (state !== before.state || modelId !== before.id) {
+      if (state === 'loading') { before.began = Date.now(); log.add('app', `Loading ${called(modelId)}`); }
+      else if (state === 'running') log.add('app', `${called(modelId)} is loaded after ${((Date.now() - before.began) / 1000).toFixed(1)} s${context ? `, context ${context}` : ''}${onlyCpu ? ', on the processor' : ''}`);
+      else if (state === 'failed') log.add('app', `${called(before.id)}: ${error}`, 'error');
+      else if (before.id) log.add('app', `${called(before.id)} is unloaded${resting ? ', because nobody used it' : ''}`);
+    }
+    Object.assign(before, { state, id: modelId, engine: name || before.engine, setup: step?.error ?? '' });
+  };
+  const tellDownloads = () => {
+    for (const { id, name, state, error } of library.downloads()) {
+      if (before.downloads.get(id) === state) continue;
+      before.downloads.set(id, state);
+      if (state === 'downloading') log.add('app', `Downloading ${name}`);
+      else if (state === 'done') log.add('app', `${name} is downloaded and checked`);
+      else if (state === 'failed') log.add('app', `${name} was not downloaded. ${error ?? ''}`, 'error');
+    }
+  };
   const send = (what: keyof typeof make) => {
+    if (what === 'downloads') tellDownloads();
+    if (what === 'models' || what === 'settings') menu();
     if (!listeners.size) return;
     const line = `data: ${JSON.stringify(make[what]())}\n\n`;
     listeners.forEach((listener) => listener.write(line));
@@ -116,20 +160,23 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
   let built = false;
   let dictation: Dictation | undefined;
   const gateway = new Gateway(store, () => store.settings().key, () => library.models(), () => (store.settings().autoLoad ? (id) => load(id, 'bring') : null), new Files(join(home.data, 'files')));
-  const engine: Engine = new Engine(() => setup.root, home.data, join(home.logs, 'engine.log'), () => store.settings(), gateway, () => { send('status'); if (built) { onStatus?.(engine.status); dictation?.tell(); } });
-  built = true;
+  const engine: Engine = new Engine(() => setup.root, home.data, join(home.logs, 'engine.log'), () => store.settings(), gateway, () => { send('status'); if (built) { tell(); menu(); onStatus?.(engine.status); dictation?.tell(); } });
+  engine.said = (text, level) => log.add('engine', text, level);
+  gateway.noted = ({ method, path, status, ms, model, error }) => log.add('api', `${method} ${path} ${status || 'no answer'}, ${ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`}${model ? `, ${model}` : ''}${error ? `: ${error}` : ''}`, status >= 500 ? 'error' : error ? 'warn' : 'info');
   gateway.wake = async () => { if (gateway.resting) await load(gateway.resting, 'bring'); };
   const setup: Setup = new Setup(home.engine, (progress) => engine.report(progress));
   const library: Library = new Library(() => store.settings().folder, send, undefined, undefined, store);
+  built = true;
+  const inside = { 'x-lomodo-inside': gateway.inside };
   // Agents ask the model through the public API of the app, so loading, waking and errors are the same as for everybody.
   const agents = new AgentDesk(join(home.data, 'app.db'), {
-    ask: (body, signal) => fetch(`${engine.address()}/v1/chat/completions`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${store.settings().key}` }, body: JSON.stringify(body) })
+    ask: (body, signal) => fetch(`${engine.address()}/v1/chat/completions`, { method: 'POST', signal, headers: { ...inside, 'Content-Type': 'application/json', Authorization: `Bearer ${store.settings().key}` }, body: JSON.stringify(body) })
       .catch((error: Error) => { throw signal.aborted ? error : new Error('The API of the app did not answer. Another program may be using its port.'); }),
     async hear(model, sound, type, signal) {
       const form = new FormData();
       if (model) form.set('model', model);
       form.set('file', new Blob([new Uint8Array(sound)], { type }), `sound.${type === 'audio/mpeg' ? 'mp3' : type.split('/')[1]!.replace('x-', '')}`);
-      const answer = await fetch(`${engine.address()}/v1/audio/transcriptions`, { method: 'POST', signal, headers: { Authorization: `Bearer ${store.settings().key}` }, body: form });
+      const answer = await fetch(`${engine.address()}/v1/audio/transcriptions`, { method: 'POST', signal, headers: { ...inside, Authorization: `Bearer ${store.settings().key}` }, body: form });
       const { text, error } = (await answer.json()) as { text?: string; error?: { message: string } };
       if (error) throw new Error(error.message);
       return text ?? '';
@@ -155,7 +202,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
       form.set('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'speech.wav');
       if (language) form.set('language', language);
       if (before) form.set('prompt', before);
-      const answer = await fetch(`${engine.address()}/v1/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${store.settings().key}` }, body: form,
+      const answer = await fetch(`${engine.address()}/v1/audio/transcriptions`, { method: 'POST', headers: { ...inside, Authorization: `Bearer ${store.settings().key}` }, body: form,
         // A piece is short, so an answer that takes this long never comes. It is tried again.
         signal: AbortSignal.timeout(12_000) });
       const { text, error } = (await answer.json()) as { text?: string; error?: { message: string } };
@@ -241,12 +288,16 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     },
     settings: () => store.settings(),
     async saveSettings(change) {
-      const next = { ...store.settings(), ...change };
+      const was = store.settings();
+      const next = { ...was, ...change };
       checkSettings(next);
       await engine.moveApi(next);
       // Another change may have come in while the address moved.
       const settings = { ...store.settings(), ...change };
+      const changed = (Object.keys(change) as (keyof Settings)[]).filter((name) => JSON.stringify(change[name]) !== JSON.stringify(was[name]));
       store.saveSettings(settings);
+      // The names only. The key is a secret, and folders are private.
+      if (changed.length) log.add('app', `Settings changed: ${changed.join(', ')}`);
       engine.settingsChanged();
       onSettings?.(settings);
       if (window) dictate.follow();
@@ -266,6 +317,8 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     getUpdate() { void updater.download(); },
     stopUpdate: () => updater.stop(),
     installUpdate: () => updater.start(),
+    openLogs() { spawn('explorer.exe', [home.logs], { detached: true, stdio: 'ignore' }).unref(); },
+    pauseApi(on) { if (engine.status.paused !== on) log.add('app', on ? 'The API is paused' : 'The API goes on'); engine.pause(on); },
     openFolder() { spawn('explorer.exe', [store.settings().folder], { detached: true, stdio: 'ignore' }).unref(); },
   };
 
@@ -334,6 +387,27 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     await engine[how](library.find(id));
   }
 
+  /** The page that the menu next to the clock asked for, until a window is there to show it. */
+  let asked = '';
+  const show = (page: string) => {
+    asked = page;
+    if (!listeners.size) return;
+    listeners.forEach((listener) => listener.write(`data: ${JSON.stringify({ type: 'show', page })}\n\n`));
+    asked = '';
+  };
+  const copy = (text: string) => { const clip = spawn('clip.exe', { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] }); clip.on('error', () => {}); clip.stdin!.end(text); };
+  const tray = async (id: string) => {
+    const [, what = '', about = ''] = /^(\S+) ?(.*)$/.exec(id) ?? [];
+    try {
+      if (what === 'load') await load(about);
+      else if (what === 'unload') await calls.unload();
+      else if (what === 'pause' || what === 'resume') await calls.pauseApi(what === 'pause');
+      else if (what === 'copy') copy(about === 'key' ? store.settings().key : `${engine.address()}/v1`);
+      else if (what === 'network') await calls.saveSettings({ network: !store.settings().network });
+      else if (what === 'show') show(about);
+    } catch (error) { log.add('app', `Menu next to the clock: ${(error as Error).message}`, 'error'); }
+  };
+
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const reply = (status: number, body: unknown) => {
       if (response.headersSent) return void response.end();
@@ -346,6 +420,12 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
         for (const event of Object.values(make)) response.write(`data: ${JSON.stringify(event())}\n\n`);
         listeners.add(response);
         request.once('close', () => listeners.delete(response));
+        if (asked) show(asked);
+        return;
+      }
+      if (request.url === '/logs') {
+        response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+        request.once('close', log.watch((lines) => response.write(`data: ${JSON.stringify(lines)}\n\n`)));
         return;
       }
       /** Runs until it is done or the page stops waiting. */
@@ -354,7 +434,9 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
         engine.active++;
         // A test goes through the public API, which counts it by itself.
         const done = request.url === '/try' ? () => {} : gateway.turns.begin();
-        response.once('close', () => { engine.active--; done(); control.abort(); });
+        const began = Date.now();
+        const job = { '/chat': 'Chat answer', '/transcribe': 'Transcription', '/speech': 'Speech' }[request.url!];
+        response.once('close', () => { engine.active--; done(); control.abort(); if (job) log.add('app', `${job}, ${((Date.now() - began) / 1000).toFixed(1)} s${response.writableFinished ? '' : ', stopped'}`); });
         await work(control.signal).catch((error) => { if (!control.signal.aborted) throw error; });
       };
       if (request.url === '/transcribe' && request.method === 'POST' && request.headers['content-type'] === 'audio/wav') {
@@ -379,7 +461,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
       }
       if (request.url === '/chat' || request.url === '/speech') {
         return await whileOpen(async (signal) => {
-          const answer = request.url === '/chat' ? await engine.chat(briefed({ store, skills }, body, contextNow()), signal) : await engine.speak(String(JSON.parse(body).input ?? ''), signal);
+          const answer = request.url === '/chat' ? await engine.chat(briefed({ store, skills }, body, contextNow()), signal) : await (({ input, voice, live }: { input?: unknown; voice?: unknown; live?: unknown }) => engine.speak(String(input ?? ''), signal, { live: live === true, ...(typeof voice === 'string' && voice ? { voice } : {}) }))(JSON.parse(body));
           response.writeHead(answer.status, { 'Content-Type': answer.headers.get('content-type') ?? 'application/json' });
           await pipeline(Readable.fromWeb(answer.body as never), response);
         });
@@ -389,7 +471,9 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
       const result = await (calls[name as keyof Calls] as (...args: unknown[]) => unknown)(...JSON.parse(body));
       reply(200, { result: result ?? null });
     } catch (error) {
-      reply(500, { error: { message: error instanceof Error ? error.message : String(error) } });
+      const message = error instanceof Error ? error.message : String(error);
+      log.add('app', `${request.url?.replace(/^\/(call\/)?/, '')}: ${message}`, 'error');
+      reply(500, { error: { message } });
     }
   };
   const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
@@ -401,7 +485,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, window 
     void gateway.call(request, socket, head);
   };
   return {
-    handle, upgrade, ready, close() { stop(); agents.book.close(); store.close(); },
+    handle, upgrade, ready, tray, log, close() { log.add('app', 'Lomodo ended'); log.close(); built = false; stop(); agents.book.close(); store.close(); },
     status: () => engine.status, settings: () => store.settings(), models: () => library.models(), load,
   };
 }

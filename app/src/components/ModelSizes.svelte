@@ -3,6 +3,7 @@
   import type { App } from '../lib/app.svelte.ts';
   import type { Repo, RepoFiles } from '../lib/backend/types.ts';
   import { count, fitOf, size } from '../lib/format.ts';
+  import { edge } from '../lib/edge.ts';
   import { strings } from '../lib/strings.ts';
   import Icon from './Icon.svelte';
 
@@ -40,7 +41,7 @@
   });
 </script>
 
-<aside aria-label={text.about}>
+<aside aria-label={text.about} {@attach edge('sizes', { side: 'left', least: 300 })}>
   <div class="scroll">
     <div class="top"><h2 data-content>{repo.name}</h2><button class="plain icon" aria-label={strings.downloads.close} title={strings.downloads.close} onclick={onclose}><Icon name="close" /></button></div>
     <p class="muted" data-content>{repo.publisher}{repo.downloads ? `, ${text.downloads(count(repo.downloads))}` : ''}</p>

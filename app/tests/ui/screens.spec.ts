@@ -1,17 +1,21 @@
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { wavBytes } from '../../src/lib/wav.ts';
-import { expect, openPage, openTab, test } from './app.ts';
+import { expect, openPage, openPart, pickModel, test } from './app.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const open = openPage;
+/** A call in the list of the API, by what it does. The list shows its address. */
+const endpoint = (page: Page, does: string) => page.locator(`.call[title^="${does}"]`).first();
 async function load(page: Page) {
-  await button(page, 'Load Alpha 1B').click();
+  await pickModel(page, 'Alpha 1B');
   await ready(page, 'Alpha 1B');
 }
 /** The chat is open, and this model is loaded in it. The first start of the service takes a while on a busy PC. */
 async function ready(page: Page, name: string) {
-  await expect(page.getByRole('heading', { name: 'What do you want to ask?' })).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('form [popovertarget=chat-model-menu] .name')).toHaveText(name, { timeout: 15_000 }); await expect(page.locator('.bottom .line')).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator('h1.ask')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[popovertarget=chat-model-menu] .name')).toHaveText(name, { timeout: 15_000 }); await expect(page.locator('.bottom .line')).toHaveCount(0, { timeout: 15_000 });
 }
 async function ask(page: Page, text: string) {
   await page.getByLabel('Message').fill(text);
@@ -109,7 +113,7 @@ test('shows thinking as formatted text, sides, live speed and PC usage', async (
 test.describe('with a model that hears and speaks', () => {
   test.use({ models: ['Omni 2B'] });
   test('record, attach a sound, and read the answer aloud', async ({ page }) => {
-    await button(page, 'Load Omni 2B').click();
+    await pickModel(page, 'Omni 2B');
     await button(page, 'Record').click();
     await page.waitForTimeout(1800);
     await button(page, 'Stop recording').click();
@@ -139,14 +143,13 @@ test.describe('with a model that hears and speaks', () => {
     expect([...new Set(asked)]).toEqual(['/app/voice']);
     await page.screenshot({ path: 'shots/voice.png' });
     await open(page, 'API');
-    await openTab(page, 'Full API list');
-    await button(page, /Write down a recording$/).click();
+    await endpoint(page, 'Write down a recording').click();
     await button(page, 'Send').click();
     await expect(page.locator('main').getByRole('status').last()).toContainText('Hello from my own PC.');
-    await button(page, /Read a text aloud$/).click();
+    await endpoint(page, 'Read a text aloud').click();
     await button(page, 'Send').click();
     await expect(page.locator('main').getByRole('status').last().getByRole('button', { name: 'Play' })).toBeVisible();
-    await open(page, 'Settings');
+    await openPart(page, 'Sound');
     await page.getByLabel('Voice', { exact: true }).selectOption('male');
     await page.getByLabel('Read every answer aloud').check();
     await open(page, 'Chat');
@@ -284,7 +287,6 @@ test('opening the thinking stays where it is, and the list of chats can be hidde
 test('API: the code is always the request beside it', async ({ page }) => {
   await load(page);
   await open(page, 'API');
-  await openTab(page, 'Full API list');
   const request = page.getByLabel('Request', { exact: true });
   const code = page.getByRole('tabpanel');
   await expect(code).toContainText('content": "My bread dough');
@@ -350,7 +352,7 @@ test('code in an answer has its language and can be copied', async ({ page }) =>
 test.describe('thinking', () => {
   test.use({ models: ['Alpha 1B', 'Levels'] });
   test('is on or off, or has the levels of the model, and is kept for each model', async ({ page }) => {
-    const opener = page.locator('form [popovertarget=chat-model-menu]');
+    const opener = page.locator('[popovertarget=chat-model-menu]');
     const menu = page.locator('#chat-model-menu');
     const options = (model: string) => page.getByRole('radiogroup', { name: `Thinking of ${model}` }).getByRole('radio');
     const point = async (model: string) => { await opener.click(); await menu.getByRole('button', { name: model }).hover(); };
@@ -469,14 +471,14 @@ test.describe('a model that nobody uses', () => {
     await expect(button(page, 'Load: Alpha 1B')).toBeVisible({ timeout: 15_000 });
     await open(page, 'Chat');
     // It is still the chosen model.
-    await expect(page.locator('form [popovertarget=chat-model-menu]')).toHaveText('Alpha 1B');
-    await page.locator('form [popovertarget=chat-model-menu]').click();
+    await expect(page.locator('[popovertarget=chat-model-menu]')).toHaveText('Alpha 1B');
+    await page.locator('[popovertarget=chat-model-menu]').click();
     await expect(page.locator('#chat-model-menu')).toContainText('Loads when used');
     await page.screenshot({ path: 'shots/resting.png' });
     await page.keyboard.press('Escape');
     await ask(page, 'Are you awake?');
     await expect(page.getByRole('log')).toContainText('Test reply with code.', { timeout: 15_000 });
-    await open(page, 'Settings');
+    await openPart(page, 'Running a model');
     await page.getByLabel('Unload when not used').selectOption('After 1 minute');
     await page.reload();
     await expect(page.getByLabel('Unload when not used')).toHaveValue('1');
@@ -537,12 +539,12 @@ test.describe('a model that does not start', () => {
   test.use({ models: ['Alpha 1B', 'broken 1B'], refusals: true });
   test('says why, offers to load it again, and goes away by itself', async ({ page }) => {
     const alert = page.getByRole('alert');
-    await button(page, 'Load broken 1B').click();
+    await pickModel(page, 'broken 1B');
     await expect(alert.getByRole('button', { name: 'Load again' })).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: 'shots/load-again.png' });
     await alert.getByRole('button', { name: 'Dismiss' }).click();
     await expect(alert).toHaveCount(0);
-    await button(page, 'Load broken 1B').click();
+    await pickModel(page, 'broken 1B');
     // The same reason is said again.
     await alert.getByRole('button', { name: 'Load again' }).click({ timeout: 15_000 });
     await expect(alert.getByRole('button', { name: 'Load again' })).toBeVisible({ timeout: 15_000 });
@@ -551,7 +553,9 @@ test.describe('a model that does not start', () => {
   });
   test('a question that is sent while a model loads waits for it', async ({ page }) => {
     await page.getByLabel('Message').fill('Hello');
-    await button(page, 'Load Alpha 1B').click();
+    // Without a model, sending opens the list of them.
+    await page.getByLabel('Message').press('Enter');
+    await page.locator('#chat-model-menu').getByRole('button', { name: 'Load Alpha 1B' }).click();
     await page.getByLabel('Message').press('Enter');
     await expect(page.getByText('It is sent as soon as the model is loaded.')).toBeVisible();
     await expect(page.getByText('Test reply')).toBeVisible({ timeout: 15_000 });
@@ -563,9 +567,9 @@ test.describe('a model that does not start', () => {
 test.describe('with many models', () => {
   test.use({ models: Array.from({ length: 12 }, (_, i) => `Model ${String(i + 1).padStart(2, '0')}`) });
   test('chooses from a list that stays small', async ({ page }) => {
-    const rows = page.locator('main .view li');
-    await expect(rows).toHaveCount(12);
-    expect((await page.locator('main .view ul').boundingBox())!.height).toBeLessThan(300);
+    await page.locator('[popovertarget=chat-model-menu]').click();
+    await expect(page.locator('#chat-model-menu li')).toHaveCount(12);
+    expect((await page.locator('#chat-model-menu ul').boundingBox())!.height).toBeLessThan(400);
     for (const theme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: theme });
       await page.screenshot({ path: `shots/many-${theme}.png` });
@@ -573,7 +577,7 @@ test.describe('with many models', () => {
     await open(page, 'Downloads');
     await page.screenshot({ path: 'shots/many-downloads.png' });
     await open(page, 'Chat');
-    await button(page, 'Load Model 12').click();
+    await pickModel(page, 'Model 12');
     await ready(page, 'Model 12');
   });
 });
@@ -627,107 +631,29 @@ test.describe('on a new PC', () => {
   });
 });
 
-test('API: chat with every setting, and the code for it', async ({ page }) => {
-  await load(page);
-  await open(page, 'API');
-  const log = page.getByRole('log', { name: 'Conversation' });
-  const code = page.getByRole('complementary', { name: 'Example code' });
-  await button(page, 'Code').click();
-  await expect(code).toContainText('client.responses.create(');
-  await page.getByLabel('Instructions').fill('Be brief.');
-  await page.getByLabel('Longest answer').fill('90');
-  await button(page, 'Ask a question').click();
-  await expect(code).toContainText('instructions="Be brief."');
-  await expect(code).toContainText('max_output_tokens=90');
-  await button(page, 'Send').click();
-  await expect(log).toContainText('Responses: My bread dough');
-  await expect(log).toContainText('200');
-  // The code still shows the request that brought the answer.
-  await expect(code).toContainText('input="My bread dough');
-  for (const [form, call, reply] of [['OpenAI Chat', 'client.chat.completions.create(', 'Test reply'], ['Anthropic Messages', 'client.messages.create(', 'Test reply']] as const) {
-    await page.getByLabel('Sent in the form of').selectOption(form);
-    await expect(code).toContainText(call);
-    await button(page, 'New').click();
-    await page.getByRole('textbox', { name: 'Message' }).fill('Hello there');
-    await page.keyboard.press('Enter');
-    await expect(log).toContainText(reply);
-  }
-  await page.screenshot({ path: 'shots/api-chat.png' });
-  await button(page, 'Ask again').click();
-  await expect(log.locator('.turn')).toHaveCount(1);
-  await expect(button(page, 'Show as sent')).toBeVisible();
-  await button(page, 'Show as sent').click();
-  await expect(page.getByLabel('As the API sent it')).toContainText('message_start');
-
-  // A schema and functions, also while they are half typed.
-  await page.getByLabel('Answer as').selectOption('JSON by schema');
-  await page.getByLabel('JSON schema').fill('{');
-  await expect(page.getByText('This is no JSON schema yet.')).toBeVisible();
-  await expect(code).toContainText('The request is not valid JSON yet.');
-  await page.getByLabel('Answer as').selectOption('Text');
-  await page.getByText('Tools', { exact: true }).click();
-  await page.getByRole('switch', { name: 'Functions' }).check();
-  await page.getByRole('switch', { name: 'Must call one' }).check();
-  await expect(code).toContainText('tool_choice={"type": "any"}');
-  await button(page, 'New').click();
-  await page.getByRole('textbox', { name: 'Message' }).fill('Where is it?');
-  await button(page, 'Send').click();
-  await expect(log).toContainText('weather({})');
-  await page.getByLabel('Result of weather').fill('Rain');
-  await page.keyboard.press('Enter');
-  await expect(log.locator('.turn')).toHaveCount(2);
-  await expect(code).toContainText('"content": "Rain"');
-});
-
-test('API: an agent and speech have their own pages', async ({ page }) => {
-  await load(page);
-  await page.evaluate(() => fetch('/app/call/agents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '[]' }));
-  await open(page, 'API');
-  await page.getByRole('tab', { name: 'Ask an agent' }).click();
-  await expect(page.locator('main').getByText('No agents yet').last()).toBeVisible();
-  await expect(button(page, 'Send')).toBeDisabled();
-  await page.getByRole('tab', { name: 'Ask an agent' }).press('ArrowRight');
-  await expect(page.getByRole('tab', { name: 'Speech' })).toBeFocused();
-  await expect(page.getByText('Load a model that hears speech to try this.')).toBeVisible();
-  await page.getByRole('radio', { name: 'Text to speech' }).click();
-  await expect(page.getByLabel('Text to read')).toBeVisible();
-  await openTab(page, 'Embed texts');
-  await expect(page.getByText('Load an embedding model to try this.')).toBeVisible();
-  await openTab(page, 'Decide');
-  await page.getByLabel('Kind').selectOption('On a scale');
-  await expect(page.getByLabel('Levels from low to high, one per line')).toHaveValue(/right now/);
-  await page.setViewportSize({ width: 760, height: 560 });
-  await page.getByRole('tab', { name: 'Ask a model' }).click();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.screenshot({ path: 'shots/api-small.png' });
-});
-
 test('API: real address, new key, and a test request', async ({ page }) => {
   await load(page);
   await open(page, 'API');
   const key = page.getByRole('textbox', { name: 'API key' });
-  await button(page, 'Address and key').click();
   await expect(key).toHaveAttribute('type', 'password');
   const old = await key.inputValue();
-  await page.keyboard.press('Escape');
-  await openTab(page, 'Full API list');
   const status = page.locator('main').getByRole('status').last();
   // The first call is open from the start.
-  await button(page, /Chat with a model$/).click();
-  for (const [name, answer] of [[/Chat with a model$/, 'Chat completions reply'], [/Ask, and keep the answer$/, 'Responses: My bread dough'], [/Show a kept answer$/, 'resp_1'], [/ Chat in the Anthropic form$/, 'enable_thinking'], [/Measure a conversation$/, '"input_tokens": 12'], [/Show your models$/, '"model"'], [/Show one model$/, 'display_name']] as const) {
-    await button(page, name).click();
+  await endpoint(page, 'Chat with a model').click();
+  for (const [name, answer] of [['Chat with a model', 'Chat completions reply'], ['Ask, and keep the answer', 'Responses: My bread dough'], ['Show a kept answer', 'resp_1'], ['Chat in the Anthropic form', 'enable_thinking'], ['Measure a conversation', '"input_tokens": 12'], ['Show your models', '"model"'], ['Show one model', 'display_name']] as const) {
+    await endpoint(page, name).click();
     await button(page, 'Send').click();
     await expect(status).toContainText(answer);
     await expect(status).toContainText(/Answer: 200, \d/);
     await page.screenshot({ path: `shots/api-${String(name).replace(/\W/g, '')}.png` });
   }
   // Markdown is formatted as in the chat.
-  await button(page, /Chat with a model$/).click();
+  await endpoint(page, 'Chat with a model').click();
   await page.getByLabel('Stream').check();
   await button(page, 'Send').click();
   await expect(status.locator('.read code')).toHaveText('code');
   // Each kind of request, and an answer that comes word by word.
-  await button(page, / Chat in the Anthropic form$/).click();
+  await endpoint(page, 'Chat in the Anthropic form').click();
   const request = page.getByLabel('Request', { exact: true });
   await page.getByLabel('Test', { exact: true }).selectOption('JSON by schema');
   await expect(request).toHaveValue(/output_config/);
@@ -755,10 +681,10 @@ test('API: real address, new key, and a test request', async ({ page }) => {
   // An answer that is still coming does not follow to another call.
   await button(page, 'Send').click();
   await expect(status).toContainText('Test reply word word');
-  await button(page, /Measure a conversation$/).click();
+  await endpoint(page, 'Measure a conversation').click();
   await page.waitForTimeout(300);
   await expect(page.locator('.result')).toBeEmpty();
-  await button(page, / Chat in the Anthropic form$/).click();
+  await endpoint(page, 'Chat in the Anthropic form').click();
   // The reader's own request, and what goes wrong with it.
   await request.fill('{"model": "gpt-9", "messages": []}');
   await button(page, 'Send').click();
@@ -774,14 +700,14 @@ test('API: real address, new key, and a test request', async ({ page }) => {
   await page.getByRole('tab', { name: 'Code' }).click();
   await button(page, 'Copy: Example code').click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(`apiKey: "${old}"`);
-  await button(page, /Read a text aloud$/).click();
+  await endpoint(page, 'Read a text aloud').click();
   await expect(button(page, 'Send')).toBeDisabled();
   await expect(page.locator('main').getByText('Load a model that speaks to try this')).toBeVisible();
   await button(page, 'Error codes').click();
   await expect(page.getByText('context_length_exceeded')).toBeVisible();
   await page.screenshot({ path: 'shots/api-errors.png', fullPage: true });
-  await button(page, 'Address and key').click();
-  const address = await page.getByLabel('Address', { exact: true }).inputValue();
+  await button(page, 'More settings').click();
+  const address = await page.getByLabel('Base URL', { exact: true }).inputValue();
   const post = (token: string) => fetch(`${address}/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: '{"stream":true,"messages":[{"content":"x"}],"chat_template_kwargs":{}}' }).then((r) => r.status);
   await expect(page.getByLabel('For Anthropic apps', { exact: true })).toHaveValue(address.replace('/v1', ''));
   await button(page, 'Generate').click();
@@ -837,26 +763,24 @@ test.describe('with an embedding model', () => {
     await expect(page.getByRole('alert')).toContainText('at most 2048');
     await expect(rows).toHaveCount(2);
     await open(page, 'API');
-    await openTab(page, 'Full API list');
     await button(page, 'Send').click();
     await expect(page.locator('main').getByRole('status').last()).toContainText('"embedding"');
     await page.screenshot({ path: 'shots/embeddings-api.png' });
     // Another model on this PC can do that. The request would load it.
-    await button(page, /Chat with a model$/).click();
+    await endpoint(page, 'Chat with a model').click();
     await expect(page.getByText('Loads Alpha 1B first.')).toBeVisible();
     await expect(page.getByLabel('Request', { exact: true })).toHaveValue(/"model": "model"/);
-    await expect(page.locator('.call.unable').filter({ hasText: 'Read a text aloud' })).toHaveCount(1);
+    await expect(page.locator('.call.unable[title^="Read a text aloud"]')).toHaveCount(1);
     await open(page, 'Downloads');
     await button(page, 'Embed Small').click();
     await expect(page.getByRole('definition').filter({ hasText: 'Embeddings' })).toBeVisible();
     await open(page, 'Chat');
-    await expect(page.getByLabel('Message')).toBeDisabled();
-    await expect(page.getByPlaceholder('Load a chat model to go on')).toBeVisible();
+    await expect(page.locator('h1.ask')).toBeVisible();
+    await expect(page.locator('[popovertarget=chat-model-menu]')).toHaveText('Choose a model');
     await page.screenshot({ path: 'shots/embeddings-chat.png' });
     // Another model is loaded right here.
-    await button(page, 'Load Alpha 1B').click();
+    await pickModel(page, 'Alpha 1B');
     await ready(page, 'Alpha 1B');
-    await expect(page.getByLabel('Message')).toBeEnabled();
     await open(page, 'Embeddings');
     await chooseModel(page, 'Embed Small');
   });
@@ -882,9 +806,12 @@ test.describe('Talk', () => {
 
   test('a call: answers, interruption, mute, and the talk as a chat', async ({ page }) => {
     await open(page, 'Talk');
-    await expect(button(page, 'Start call')).toHaveCount(0);
-    // Only the model that hears and speaks is offered.
-    await button(page, 'Load Omni LFM3 Omni').click();
+    // Only the model that hears and speaks is offered, also when the call is started without one.
+    await button(page, 'Start call').click();
+    await expect(page.locator('#talk-model-menu')).toBeVisible();
+    await expect(page.locator('#talk-model-menu li')).toHaveCount(1);
+    await page.screenshot({ path: 'shots/talk-start.png' });
+    await page.locator('#talk-model-menu').getByRole('button', { name: 'Load Omni LFM3 Omni' }).click();
     await expect(page.getByText('Speaks 18 languages')).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: 'shots/talk-ready.png' });
     await microphone(page);
@@ -974,7 +901,7 @@ test.describe('Talk', () => {
     test.use({ models: ['Hears'] });
     test('Windows reads its answers', async ({ page }) => {
       await open(page, 'Talk');
-      await button(page, 'Load Hears').click();
+      await pickModel(page, 'Hears', 'talk');
       await expect(page.getByText('Windows reads its answers aloud')).toBeVisible({ timeout: 15_000 });
       await microphone(page);
       await button(page, 'Start call').click();
@@ -1011,7 +938,8 @@ test.describe('Talk', () => {
 
   test('says what is wrong, and ends a call that cannot go on', async ({ page }) => {
     await open(page, 'Talk');
-    await button(page, 'Load Omni LFM3 Omni').click();
+    await pickModel(page, 'Omni LFM3 Omni', 'talk');
+    await expect(page.getByText('Speaks 18 languages')).toBeVisible({ timeout: 15_000 });
     const refuse = (name: string) => page.evaluate((n) => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('no', n); }; }, name);
     await refuse('NotAllowedError');
     await button(page, 'Start call').click();
@@ -1097,7 +1025,6 @@ test.describe('with a decision model', () => {
     await page.screenshot({ path: 'shots/small-decisions-found.png' });
     await page.setViewportSize({ width: 1280, height: 720 });
     await open(page, 'API');
-    await openTab(page, 'Full API list');
     await button(page, 'Send').click();
     const status = page.locator('main').getByRole('status').last();
     await expect(status).toContainText('angry: yes 90%, no 10%');
@@ -1109,9 +1036,8 @@ test.describe('with a decision model', () => {
     await button(page, 'Judge Small').click();
     await expect(page.getByRole('definition').filter({ hasText: 'Probabilities for typed questions' })).toBeVisible();
     await open(page, 'Chat');
-    await expect(page.getByLabel('Message')).toBeDisabled();
-    await expect(page.getByRole('heading', { name: 'Judge Small answers typed questions and cannot chat' })).toBeVisible();
-    await expect(button(page, 'Load Alpha 1B')).toBeEnabled();
+    await expect(page.locator('h1.ask')).toBeVisible();
+    await expect(page.locator('[popovertarget=chat-model-menu]')).toHaveText('Choose a model');
     await open(page, 'Decisions');
     await expect(rows).toHaveCount(2);
   });
@@ -1165,11 +1091,10 @@ test.describe('with a speech model', () => {
     await expect(page.locator('main .bar')).toContainText('My recording');
     await expect(page.getByRole('log')).toContainText('Hello from my own PC.');
     await open(page, 'Chat');
-    await expect(page.getByRole('heading', { name: 'Ears Small writes down speech and cannot chat' })).toBeVisible();
-    await expect(page.getByLabel('Message')).toBeDisabled();
+    await expect(page.locator('h1.ask')).toBeVisible();
+    await expect(page.locator('[popovertarget=chat-model-menu]')).toHaveText('Choose a model');
     await page.screenshot({ path: 'shots/transcribe-chat.png' });
     await open(page, 'API');
-    await openTab(page, 'Full API list');
     await button(page, 'Send').click();
     await expect(page.locator('main').getByRole('status').last()).toContainText('Hello from my own PC.');
   });
@@ -1189,7 +1114,6 @@ test('Whisper is downloaded, loaded and used', async ({ page }) => {
   await page.locator('input[type=file]').setInputFiles({ name: 'note.wav', mimeType: 'audio/wav', buffer: Buffer.from(wavBytes(Float32Array.from({ length: 32_000 }, (_, i) => 0.3 * Math.sin(i / 4)), 16_000)) });
   await expect(page.getByRole('log')).toHaveText('Hello from GPU. auto end');
   await open(page, 'API');
-  await openTab(page, 'Full API list');
   // The call that fits the model is open already.
   await page.getByLabel('Test', { exact: true }).selectOption('Subtitles');
   await button(page, 'Send').click();
@@ -1200,20 +1124,19 @@ test('Whisper is downloaded, loaded and used', async ({ page }) => {
 test.describe('sound for other apps', () => {
   test.use({ models: ['Omni'] });
   test('a recording in a request, and one that is uploaded first', async ({ page }) => {
-    await button(page, /Omni/).click();
+    await pickModel(page, 'Omni');
     await open(page, 'API');
-    await openTab(page, 'Full API list');
-    await button(page, /Ask, and keep the answer$/).click();
+    await endpoint(page, 'Ask, and keep the answer').click();
     await page.getByLabel('Test', { exact: true }).selectOption('Recording');
     await expect(page.getByLabel('Request')).toHaveValue(/base64,SAMPLE/);
     await expect(page.getByText('A short recording that says')).toBeVisible();
     await button(page, 'Send').click();
     // The engine gets the real recording. RIFF begins with these letters in base64.
     await expect(page.locator('main').getByRole('status').last()).toContainText('data:audio/wav;base64,UklGR');
-    await button(page, /Upload a file$/).click();
+    await endpoint(page, 'Upload a file').click();
     await button(page, 'Send').click();
     await expect(page.locator('main').getByRole('status').last()).toContainText('speech.wav');
-    await button(page, /Delete a file$/).click();
+    await endpoint(page, 'Delete a file').click();
     await expect(page.locator('pre').first()).toContainText('client.files.delete("file-');
     await expect(page.getByLabel('Id in the address')).toHaveValue(/^file-/);
     await button(page, 'Send').click();
@@ -1255,9 +1178,10 @@ test('give a model a short name for other apps', async ({ page }) => {
   await expect(name).toHaveText('my-alpha');
   await button(page, 'Load: Alpha 1B').click();
   await open(page, 'API');
-  await openTab(page, 'Full API list');
   await expect(page.locator('pre')).toContainText('model="my-alpha"');
+  await button(page, 'More settings').click();
   await expect(page.getByLabel('Start without a window', { exact: true })).toHaveValue('lomodo serve my-alpha');
+  await page.keyboard.press('Escape');
   await open(page, 'Downloads');
   await button(page, 'Alpha 1B').click();
   await button(page, 'Change name').click();
@@ -1316,18 +1240,21 @@ test('ask again in other words, and go on from an earlier answer in a new chat',
   await expect(page.getByRole('log')).not.toContainText('Second question');
   await expect(button(page, 'First question (2)')).toBeVisible();
   // Here: what came after it is replaced, also after a restart of the page.
-  await button(page, 'First question').click();
+  await page.getByRole('navigation').getByRole('button', { name: 'First question', exact: true }).click();
   await expect(page.getByRole('log')).toContainText('Second question');
   await button(page, 'Go on from here in a new chat').first().click();
   await expect(button(page, 'First question (3)')).toBeVisible();
+  // It says where it came from, and leads back.
+  await expect(page.locator('.branched')).toContainText('Branched from');
+  await page.screenshot({ path: 'shots/branched.png' });
   await expect(page.getByRole('log')).not.toContainText('Second question');
-  await button(page, 'First question').click();
+  await page.getByRole('navigation').getByRole('button', { name: 'First question', exact: true }).click();
   await button(page, 'Edit question').first().click();
   await words.fill('Better question');
   await words.press('Enter');
   await expect(button(page, 'Go on from here in a new chat')).toHaveCount(1);
   await page.reload();
-  await button(page, 'First question').click();
+  await page.getByRole('navigation').getByRole('button', { name: 'First question', exact: true }).click();
   await expect(page.getByRole('log')).toContainText('Better question');
   await expect(page.getByRole('log')).not.toContainText('Second question');
 });
@@ -1371,18 +1298,21 @@ test('rename a chat', async ({ page }) => {
 });
 
 test('settings stay after a restart of the page', async ({ page }) => {
-  await open(page, 'Settings');
+  await openPart(page, 'Appearance');
   await page.getByRole('radio', { name: 'Dark' }).click();
+  await openPart(page, 'Running a model');
   await page.getByLabel('Context length').selectOption('16384');
-  await expect(page.getByText('llama.cpp 9.9.9 (b999)')).toBeVisible();
-  await expect(page.getByText(/^Dictation is quicker and never gets stuck/)).toBeVisible();
-  await page.getByText(/^1\.0\.0,/).click();
-  await expect(page.getByText('Record your voice, and hear answers read aloud, for models that can.')).toBeVisible();
   await expect(button(page, 'Reload model')).toHaveCount(0);
+  await openPart(page, 'Updates');
+  await expect(page.getByText('llama.cpp 9.9.9 (b999)')).toBeVisible();
+  // Only what is new in this version.
+  await expect(page.getByText(/^Dictation is quicker/)).toBeVisible();
+  await expect(page.getByText(/^1\.7\.0/)).toHaveCount(0);
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await open(page, 'Settings');
+  await openPart(page, 'Running a model');
   await expect(page.getByLabel('Context length')).toHaveValue('16384');
+  await openPart(page, 'Other apps and closing');
   await expect(page.getByText('The model is unloaded and other apps lose the API.')).toBeVisible();
   await page.getByLabel('When an app names another model').selectOption('Refuse the request');
   await expect(page.getByText('Only you choose the model.')).toBeVisible();
@@ -1393,17 +1323,125 @@ test('settings stay after a restart of the page', async ({ page }) => {
   await expect(page.getByLabel('Closing the window')).toHaveValue('tray');
   await expect(page.getByLabel('When an app names another model')).toHaveValue('refuse');
   await open(page, 'API');
-  await openTab(page, 'Full API list');
+  await button(page, 'More settings').click();
   await expect(page.getByLabel('Start without a window', { exact: true })).toHaveValue('lomodo serve');
   await page.screenshot({ path: 'shots/api-serve.png' });
+});
+
+test('the logs show what happens at once, without the key, and other apps can be paused', async ({ page, app }) => {
+  await openPart(page, 'Logs');
+  const log = page.getByRole('log', { name: 'Logs' });
+  await expect(log).toContainText('Lomodo 1.');
+  const { result } = await page.evaluate(() => fetch('/app/call/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '[]' }).then((r) => r.json())) as { result: { port: number; key: string } };
+  const ask = (path: string, key = result.key) => fetch(`http://127.0.0.1:${result.port}/v1/${path}`, { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.status);
+  expect([await ask('models'), await ask('models', 'wrong')]).toEqual([200, 401]);
+  await expect(log).toContainText(/GET \/v1\/models 200, \d+ ms/);
+  await expect(log).toContainText('The API key is missing or wrong.');
+  await page.screenshot({ path: 'shots/logs.png' });
+  await page.getByLabel('Only problems').check();
+  await expect(log).not.toContainText('GET /v1/models 200');
+  await page.getByLabel('Only problems').uncheck();
+  await page.getByRole('radio', { name: 'App', exact: true }).click();
+  await expect(log).not.toContainText('GET /v1/models');
+  await page.getByRole('radio', { name: 'All', exact: true }).click();
+  // Held still for reading. What comes meanwhile is counted.
+  await button(page, 'Pause').click();
+  await ask('files');
+  await expect(button(page, 'Go on, 1 new')).toBeVisible();
+  await expect(log).not.toContainText('/v1/files');
+  await button(page, 'Go on, 1 new').click();
+  await expect(log).toContainText('/v1/files');
+  await button(page, 'Empty the list').click();
+  await expect(page.getByText('Nothing here fits your choice.')).toBeVisible();
+  // Other apps are refused, and learn why. The key is in no line and in no file.
+  await open(page, 'API');
+  await button(page, 'More settings').click();
+  await page.getByLabel('Answers other apps').uncheck();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('The server is paused. Other apps get an error.')).toBeVisible();
+  expect(await ask('models')).toBe(503);
+  await page.screenshot({ path: 'shots/api-paused.png' });
+  await button(page, 'Go on').click();
+  await expect(page.getByText('The server is paused.')).toHaveCount(0);
+  expect(await ask('models')).toBe(200);
+  await expect.poll(() => readFileSync(join(app, 'logs', 'app.log'), 'utf8')).toContain('The API goes on');
+  expect(readFileSync(join(app, 'logs', 'app.log'), 'utf8')).not.toContain(result.key);
+});
+
+test.describe('at the first start', () => {
+  test.use({ menu: false });
+  test('the menu is folded, opens with a click, and stays as it was left', async ({ page }) => {
+    const nav = page.getByRole('navigation');
+    await expect(button(page, 'Show sidebar')).toBeVisible();
+    await expect(nav.getByText('My models')).toHaveCount(0);
+    expect((await nav.boundingBox())!.width).toBeLessThan(60);
+    await page.screenshot({ path: 'shots/menu-folded.png' });
+    await button(page, 'Show sidebar').click();
+    await expect(nav.getByText('My models')).toBeVisible();
+    await page.reload();
+    await expect(nav.getByText('My models')).toBeVisible();
+  });
+});
+
+test('the borders between two areas can be dragged, and stay where they were left', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 800 });
+  await open(page, 'API');
+  const [list, request] = [page.locator('main section.list'), page.locator('main .half').first()];
+  const width = async (area: typeof list) => Math.round((await area.boundingBox())!.width);
+  const border = (area: typeof list) => area.locator('xpath=following-sibling::*[1][@role="separator"]');
+  const drag = async (area: typeof list, by: number) => {
+    const box = (await border(area).boundingBox())!;
+    await page.mouse.move(box.x, box.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(box.x + by, box.y + 210, { steps: 4 });
+    await page.mouse.up();
+  };
+  const [before, half] = [await width(list), await width(request)];
+  await drag(list, 90);
+  expect(await width(list)).toBeCloseTo(before + 90, -1);
+  await drag(request, -60);
+  expect(await width(request)).toBeLessThan(half - 60);
+  await page.screenshot({ path: 'shots/borders.png' });
+  await page.reload();
+  expect(await width(list)).toBeCloseTo(before + 90, -1);
+  // With the keys, and back to the usual width.
+  await border(list).focus();
+  await page.keyboard.press('ArrowLeft');
+  expect(await width(list)).toBeCloseTo(before + 70, -1);
+  await border(list).dblclick({ position: { x: 0, y: 100 }, force: true });
+  expect(await width(list)).toBe(before);
+  // The menu too. In a small window there is nothing to drag, and nothing sticks out.
+  const menu = page.locator('.side');
+  const usual = await width(menu);
+  await drag(menu, 50);
+  expect(await width(menu)).toBeCloseTo(usual + 50, -1);
+  await page.setViewportSize({ width: 680, height: 560 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('a long list of chats shows a few, and more with each click', async ({ page }) => {
+  await page.evaluate(async () => { for (let i = 1; i <= 15; i++) await fetch('/app/call/saveChat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify([{ id: `old-${i}`, title: `Old chat ${i}`, updated: Date.now() - 1e9 - i * 1000, messages: [{ id: `m${i}`, role: 'user', text: 'Hi' }] }]) }); });
+  await page.reload();
+  const rows = page.getByRole('region', { name: 'Chats' }).getByRole('listitem');
+  await expect(rows).toHaveCount(6);
+  await button(page, 'View more').click();
+  await expect(rows).toHaveCount(12);
+  await page.screenshot({ path: 'shots/view-more.png' });
+  await button(page, 'View more').click();
+  await expect(rows).toHaveCount(15);
+  await expect(button(page, 'View more')).toHaveCount(0);
 });
 
 test('each screen has a plain address, and Back works', async ({ page }) => {
   await open(page, 'Models');
   await open(page, 'Settings');
   expect(new URL(page.url()).pathname + new URL(page.url()).hash).toBe('/settings');
+  await page.locator('main').getByRole('button', { name: 'Running a model', exact: true }).click();
+  expect(new URL(page.url()).pathname).toBe('/settings/models');
   await page.reload();
   await expect(page.getByLabel('Context length')).toBeVisible();
+  await page.goBack();
+  await expect(button(page, 'Appearance')).toBeVisible();
   await page.goBack();
   await expect(page.getByLabel('Search Hugging Face')).toBeVisible();
   await page.goBack();
@@ -1415,12 +1453,11 @@ test.describe('with a newer version on GitHub', () => {
   // Installing needs the window, which is not there: that is refused with a reason.
   test.use({ newest: '99.0.0', refusals: true });
   test('offers it, downloads it and asks before it installs', async ({ page }) => {
-    await open(page, 'Settings');
+    await openPart(page, 'Updates');
     await expect(page.getByLabel('Look for updates')).toBeChecked();
     await button(page, 'Check now').click();
     await expect(page.getByText('Lomodo 99.0.0 is available. The download is')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Read what it changes' })).toHaveAttribute('href', /notes$/);
-    await page.locator('#updates').scrollIntoViewIfNeeded();
     await page.screenshot({ path: 'shots/update-found.png' });
     // On the other pages a line says so, until it is put aside.
     await open(page, 'Models');
@@ -1434,7 +1471,7 @@ test.describe('with a newer version on GitHub', () => {
     await expect(box).toBeVisible();
     await page.screenshot({ path: 'shots/update-box.png' });
     await expect(box.getByRole('button', { name: 'Install' })).toBeVisible({ timeout: 15_000 });
-    await open(page, 'Settings');
+    await openPart(page, 'Updates');
     await expect(box).toHaveCount(0);
     await expect(button(page, 'Install')).toBeVisible();
     await expect(page.getByText('the app closes for about a minute')).toBeVisible();
@@ -1446,7 +1483,7 @@ test.describe('with a newer version on GitHub', () => {
     await page.reload();
     await expect(page.getByText('Lomodo 99.0.0 is available.')).toBeHidden();
     if (process.env.APP_BUILT) return;
-    await open(page, 'Settings');
+    await openPart(page, 'Updates');
     await button(page, 'Install').click();
     await expect(page.getByRole('alert')).toContainText('open the app and install the update');
   });
@@ -1454,11 +1491,10 @@ test.describe('with a newer version on GitHub', () => {
 test.describe('dictation', () => {
   test.use({ models: ['Alpha 1B', 'Whisper tiny', 'Whisper base'] });
   test('is off at first, and has its keys, any speech model and a language', async ({ page }) => {
-    await open(page, 'Settings');
+    await openPart(page, 'Dictation');
     const on = page.getByLabel('Write in any program by speaking');
     await expect(on).not.toBeChecked();
     await expect(page.getByLabel('Keys for speaking')).toHaveCount(0);
-    await expect(page.getByLabel('Start with Windows')).not.toBeChecked();
     await on.check();
     await expect(page.getByLabel('Keys for speaking')).toHaveValue('ctrl+win');
     // Only models that write down speech. Base is taken by itself.
@@ -1468,20 +1504,23 @@ test.describe('dictation', () => {
     await model.selectOption({ label: 'Whisper tiny' });
     await page.getByLabel('Spoken language').selectOption('hi');
     // The app has to stay for the keys.
+    await page.screenshot({ path: 'shots/dictation-settings.png' });
+    await openPart(page, 'Other apps and closing');
+    await expect(page.getByLabel('Start with Windows')).not.toBeChecked();
     await expect(page.getByLabel('Closing the window')).toBeDisabled();
     await expect(page.getByLabel('Closing the window')).toHaveValue('tray');
-    await on.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: 'shots/dictation-settings.png' });
+    await openPart(page, 'Dictation');
     await page.reload();
     await expect(model.locator('option:checked')).toHaveText('Whisper tiny');
     await expect(page.getByLabel('Spoken language')).toHaveValue('hi');
     await on.uncheck();
+    await openPart(page, 'Other apps and closing');
     await expect(page.getByLabel('Closing the window')).toBeEnabled();
   });
 });
 
 for (const theme of ['Light', 'Dark']) for (const part of [0, 1]) test(`colours in ${theme}, part ${part + 1}: readable at every strength`, async ({ page }) => {
-  await open(page, 'Settings');
+  await openPart(page, 'Appearance');
   const root = page.locator('html');
   /** Contrast of two colours of the page, as WCAG counts it. */
   const contrast = (one: string, two: string) => page.evaluate(([a, b]) => {
@@ -1516,7 +1555,7 @@ for (const theme of ['Light', 'Dark']) for (const part of [0, 1]) test(`colours 
 });
 
 test('the app, its icons and the terminal have colours of their own, which are kept', async ({ page }) => {
-  await open(page, 'Settings');
+  await openPart(page, 'Appearance');
   const root = page.locator('html');
   const logo = () => page.locator('[aria-label=Lomodo] .mark svg > rect').evaluate((r) => getComputedStyle(r).fill);
   const group = (name: string) => page.getByRole('radiogroup', { name, exact: true });
@@ -1601,16 +1640,20 @@ test.describe('with a model that needs much memory for a conversation', () => {
   test('says before loading that it will be slower, and no longer with a shorter context', async ({ page }) => {
     // How much RAM is free differs between PCs, so it may also be too little.
     const warn = /Partly on the processor, slower|Too little free memory now/;
-    const row = page.locator('main').getByRole('button', { name: /^Load Wide 1B/ });
+    const row = page.locator('#chat-model-menu').getByRole('button', { name: /^Load Wide 1B/ });
+    await page.locator('[popovertarget=chat-model-menu]').click();
     await expect(row).toContainText(warn);
-    await expect(page.locator('main').getByRole('button', { name: 'Load Alpha 1B', exact: true })).not.toContainText(warn);
+    await expect(page.locator('#chat-model-menu').getByRole('button', { name: 'Load Alpha 1B', exact: true })).not.toContainText(warn);
+    await page.keyboard.press('Escape');
     await page.locator('footer [popovertarget=model-menu]').click();
     await expect(page.locator('#model-menu').getByRole('button', { name: /^Load Wide 1B/ })).toContainText(warn);
     await page.screenshot({ path: 'shots/slower.png' });
     await page.keyboard.press('Escape');
-    await open(page, 'Settings');
+    await openPart(page, 'Running a model');
     await page.getByLabel('Context length').selectOption('4096');
     await open(page, 'Chat');
+    await page.locator('[popovertarget=chat-model-menu]').click();
+    await expect(row).toBeVisible();
     await expect(row).not.toContainText(warn);
   });
 });
@@ -1643,10 +1686,10 @@ test.describe('while a model loads', () => {
     const main = page.locator('main');
     const box = async () => Math.round((await main.locator('.bottom form').boundingBox())!.y);
     const place = await box();
-    await button(page, 'Load Omni slow').click();
+    await pickModel(page, 'Omni slow');
     await expect(main.getByText('Omni slow is loading')).toBeVisible({ timeout: 700 });
     // The page is already the one it will be, and the message box stays where it was.
-    await expect(page.getByRole('heading', { name: 'What do you want to ask?' })).toBeVisible();
+    await expect(page.locator('h1.ask')).toBeVisible();
     expect(await box()).toBe(place);
     await expect(main.getByRole('progressbar', { name: 'Loading Omni slow' })).toBeVisible();
     // One bar is enough.
@@ -1656,10 +1699,10 @@ test.describe('while a model loads', () => {
     // On the other pages for this model too, now with the time of the last load.
     await page.evaluate(() => localStorage.setItem('load-time:Omni slow/model-Q4_K_M.gguf', '8000'));
     await main.getByRole('button', { name: 'Stop' }).click();
-    await expect(main.getByText('No model is loaded')).toBeVisible();
+    await expect(main.locator('[popovertarget=chat-model-menu]')).toHaveText('Choose a model');
     expect(await box()).toBe(place);
     await open(page, 'Talk');
-    await button(page, 'Load Omni slow').click();
+    await pickModel(page, 'Omni slow', 'talk');
     await expect(main).toContainText('last time 8 s');
     await expect.poll(async () => Number(await main.getByRole('progressbar').getAttribute('aria-valuenow'))).toBeGreaterThan(20);
     await page.screenshot({ path: 'shots/loading-talk.png' });
@@ -1672,7 +1715,7 @@ test.describe('while a model loads', () => {
   });
 });
 test('says why the check for a new version failed', async ({ page }) => {
-  await open(page, 'Settings');
+  await openPart(page, 'Updates');
   await button(page, 'Check now').click();
   await expect(page.getByRole('status').filter({ hasText: 'GitHub answered with status 404' })).toBeVisible();
 });
@@ -1697,10 +1740,10 @@ test('the bar at the bottom shows the model on every page', async ({ page }) => 
 test('stays centred on a wide screen', async ({ page }) => {
   await page.setViewportSize({ width: 1900, height: 900 });
   await load(page);
-  for (const [screen, part] of [['Settings', '.page'], ['Chat', '.bottom']] as const) {
+  for (const [screen, part] of [['Settings', '.parts'], ['Chat', '.bottom']] as const) {
     await open(page, screen);
     const box = (await page.locator(`main ${part}`).boundingBox())!;
-    const main = (await page.locator(screen === 'Chat' ? 'main > section' : 'main').boundingBox())!;
+    const main = (await page.locator('main').boundingBox())!;
     expect(Math.abs(box.x + box.width / 2 - main.x - main.width / 2), screen).toBeLessThan(12);
     await page.screenshot({ path: `shots/wide-${screen.toLowerCase()}.png` });
   }
@@ -1735,7 +1778,7 @@ test('draws formulas, in the page and in a small window', async ({ page }) => {
 test.describe('with a graphics driver that crashes', () => {
   test.use({ models: ['Driver 1B'] });
   test('uses the processor instead, and says so', async ({ page }) => {
-    await button(page, 'Load Driver 1B').click();
+    await pickModel(page, 'Driver 1B');
     await ready(page, 'Driver 1B');
     await expect(page.getByText('The driver of the graphics card crashed, so Driver 1B runs on the processor')).toBeVisible();
     await ask(page, 'Hello');
@@ -1751,7 +1794,7 @@ test.describe('without an engine', () => {
     await page.screenshot({ path: 'shots/no-engine.png' });
     await button(page, 'Download engine').click();
     await expect(notice).toBeVisible();
-    await button(page, 'Load Alpha 1B').click();
+    await pickModel(page, 'Alpha 1B');
     await expect(page.getByRole('alert')).toContainText('The engine is not installed yet.');
   });
 });

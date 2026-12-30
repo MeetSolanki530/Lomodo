@@ -92,7 +92,7 @@
         <label class="line"><span>{text.hold}<small>{text.holdHelp}</small></span><input type="checkbox" role="switch" checked={call.hold} onchange={(e) => call.setHold(e.currentTarget.checked)} /></label>
         <label class="line"><span>{text.music}<small>{text.musicHelp}</small></span><input type="checkbox" role="switch" checked={call.music} onchange={(e) => app.setCallMusic(e.currentTarget.checked)} /></label>
         <label class="field">{text.pace}<select value={call.pace} onchange={(e) => app.setCallPace(Number(e.currentTarget.value))}>{#each paces as speed (speed)}<option value={speed}>{text.paceOf(speed)}</option>{/each}</select></label>
-        {#if voices.length > 1}<label class="field">{text.voice}<select value={voice} onchange={(e) => app.setCallVoice(e.currentTarget.value)}>{#each voices as one (one.name)}<option value={one.name}>{one.label}</option>{/each}</select>{#if call.model.audioOut}<small>{text.voiceNext}</small>{/if}</label>{/if}
+        {#if voices.length > 1}<label class="field">{text.voice}<select value={voice} onchange={(e) => app.setCallVoice(e.currentTarget.value)}>{#each voices as one (one.name)}<option value={one.name}>{one.label}</option>{/each}</select></label>{/if}
         <label class="field">{text.tune}<select value={call.tune === 'voice' && !call.model.audioOut ? 'bells' : call.tune} onchange={(e) => app.setThinkingSound(e.currentTarget.value as typeof call.tune)}>{#each tunes.filter((t) => t !== 'voice' || call.model.audioOut) as one (one)}<option value={one}>{text.tunes[one]}</option>{/each}</select></label>
       </div>
       <button class="circle end" aria-label={text.hangUp} title={text.hangUp} onclick={() => call.hangUp()}><Icon name="hangup" /></button>

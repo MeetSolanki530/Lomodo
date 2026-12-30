@@ -108,13 +108,13 @@ export function drawn(call: View, level: number, typing: string | null, wide = c
 }
 const answerOf = (said: string, wide: number) => { const prose = new Prose(wide - 2); return (prose.add(said) + prose.add('', true)).split('\n').map((line) => `  ${line}`); };
 
-interface Talk { model: Model; context: number; settings: Settings; voices: string[]; openLine: Backend['openLine']; streamChat: Backend['streamChat'] }
+interface Talk { model: Model; context: number; settings: Settings; voices: string[]; openLine: Backend['openLine']; streamChat: Backend['streamChat']; speakLive: Backend['speakLive'] }
 /** Runs until the person hangs up. */
-export async function talk({ model, context, settings, voices, openLine, streamChat }: Talk, open: OpenSound = terminalSound()) {
+export async function talk({ model, context, settings, voices, openLine, streamChat, speakLive }: Talk, open: OpenSound = terminalSound()) {
   const { stdin, stdout } = process;
   const reader = new Reader();
   const backend = {
-    openLine, streamChat, windowsVoices: (): Promise<WindowsVoice[]> => reader.voices(),
+    openLine, streamChat, speakLive, windowsVoices: (): Promise<WindowsVoice[]> => reader.voices(),
     readAloud: async (words: string, voice: string) => { const wav = await reader.say(words, voice); return wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.length) as ArrayBuffer; },
   };
   let level = 0;
@@ -122,7 +122,7 @@ export async function talk({ model, context, settings, voices, openLine, streamC
   const metered: OpenSound = (events) => open({ ...events, heard(block) { level = Math.max(level * 0.8, Math.sqrt(block.reduce((sum, v) => sum + v * v, 0) / block.length)); events.heard(block); } });
   const call = new Call(backend, model, context, metered, {
     hearing: settings.hearing, tune: 'off', music: settings.callMusic, pace: settings.callPace,
-    voice: model.audioOut ? (voices.includes(settings.voice) ? settings.voice : '') : settings.windowsVoice,
+    voice: model.audioOut ? (voices.includes(settings.voice) ? settings.voice : '') : settings.windowsVoice, voices,
   });
   let shown = 0;
   let told = 0;

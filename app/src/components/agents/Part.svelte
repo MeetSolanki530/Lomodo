@@ -4,7 +4,7 @@
   import type { Studio } from '../../lib/agents/studio.svelte.ts';
   import type { Agent } from '../../lib/backend/agents.ts';
   import { strings } from '../../lib/strings.ts';
-  import Icon from '../Icon.svelte';
+  import Icon, { type IconName, toneOf } from '../Icon.svelte';
 
   /** The question, an agent or a tool: a square with its picture, its name below, and what one can do with it above. */
   let { data }: { data: { node: GraphNode; agent?: Agent; marks: Map<string, Mark>; studio: Studio; fixed: boolean; root: boolean; onpart: (id: string) => void; onopen: (id: string) => void } } = $props();
@@ -18,6 +18,7 @@
   const below = $derived(
     mark && mark.state !== 'done' && node.kind !== 'start' ? text.states[mark.state] : node.off ? text.isOff : use ? (use.from === 'skill' ? (data.agent?.tools.filter((t) => t.from === 'skill' && !t.off).length === 1 ? text.skillAlways : '') : use.pinned !== undefined ? text.pinned : use.ask ? text.asks : '')
     : node.kind === 'start' ? text.startFrom : data.agent?.kind === 'model' ? model : text.kinds[data.agent?.kind ?? 'model']);
+  const icon = $derived<IconName>(use ? iconOf(use) : node.kind === 'start' ? 'chat' : iconOfAgent(data.agent!));
   const removable = $derived(!data.fixed && node.kind !== 'start' && !data.root);
   function key(event: KeyboardEvent) {
     if (event.key !== 'Enter' || event.ctrlKey) return;
@@ -36,8 +37,8 @@
       {/if}
     </div>
   {/if}
-  <button class="square" aria-label={name} title={use ? studio.infoOf(use)?.description : data.agent?.description} style:--size="{use ? 56 : SQUARE}px" onclick={() => data.onpart(node.id)} ondblclick={() => data.onopen(node.id)} onkeydown={key}>
-    <Icon name={use ? iconOf(use) : node.kind === 'start' ? 'chat' : iconOfAgent(data.agent!)} />
+  <button class="square" aria-label={name} title={use ? studio.infoOf(use)?.description : data.agent?.description} style:--size="{use ? 56 : SQUARE}px" style:--tone={toneOf(icon)} onclick={() => data.onpart(node.id)} ondblclick={() => data.onopen(node.id)} onkeydown={key}>
+    <Icon name={icon} vivid />
     {#if mark && node.kind !== 'start'}<span class="count">{mark.state === 'waiting' ? '?' : mark.state === 'failed' || mark.state === 'refused' ? '!' : mark.count}</span>{/if}
   </button>
   <span class="name">{name}</span>
@@ -58,7 +59,7 @@
 
 <style>
   .part { position: relative; display: grid; justify-items: center; text-align: center; color: var(--text); }
-  .square { position: relative; display: grid; place-items: center; width: var(--size); height: var(--size); padding: 0; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 6px; cursor: pointer; }
+  .square { position: relative; display: grid; place-items: center; width: var(--size); height: var(--size); padding: 0; background: color-mix(in srgb, var(--tone) 14%, var(--panel)); border: 1px solid color-mix(in srgb, var(--tone) 60%, var(--panel)); border-radius: 6px; cursor: pointer; }
   .square > :global(svg) { width: 32px; height: 32px; }
   .tool .square > :global(svg) { width: 22px; height: 22px; }
   .selected .square { outline: 2px solid var(--text); outline-offset: 2px; }

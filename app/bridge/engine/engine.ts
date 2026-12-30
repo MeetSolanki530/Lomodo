@@ -5,7 +5,8 @@ import { constants, cpus, freemem, setPriority, totalmem } from 'node:os';
 import { join, relative } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
-import type { ApiRequest, Decisions, Embeddings, Settings, Status } from '../../src/lib/backend/types.ts';
+import type { ApiRequest, Decisions, Embeddings, LogLine, Settings, Status } from '../../src/lib/backend/types.ts';
+import { engineLines } from '../log.ts';
 import { WORKING_ROOM, fitOf, memoryGb } from '../../src/lib/format.ts';
 import { RESERVE, roomFor } from '../../src/lib/room.ts';
 import { type Gateway, why } from '../api/gateway.ts';
@@ -53,6 +54,9 @@ export class Engine {
   /** Answers being written now. */
   active = 0;
   readonly #pidFile: string;
+
+  /** Hears each line that the engine writes. */
+  said: (text: string, level: LogLine['level']) => void = () => {};
 
   constructor(readonly root: () => string, dataFolder: string, readonly logFile: string, readonly settings: () => Settings, readonly gateway: Gateway, readonly changed: () => void) {
     this.#pidFile = join(dataFolder, 'engine.pid');
@@ -281,7 +285,8 @@ export class Engine {
     }
     const log: string[] = [];
     const file = createWriteStream(this.logFile);
-    const keep = (data: Buffer) => { file.write(data); log.push(...data.toString().split(/\r?\n/).filter(Boolean)); log.splice(0, log.length - 60); };
+    const say = engineLines((text, level) => this.said(text, level));
+    const keep = (data: Buffer) => { file.write(data); say(data.toString()); log.push(...data.toString().split(/\r?\n/).filter(Boolean)); log.splice(0, log.length - 60); };
     child.stdout!.on('data', keep);
     child.stderr!.on('data', keep);
     const ended = new Promise<never>((_, reject) => {
@@ -366,6 +371,12 @@ export class Engine {
     await this.gateway.listen(port, network);
   }
 
+  /** Other apps are refused, and learn why. */
+  pause(on: boolean) {
+    this.gateway.paused = on;
+    this.#set({ paused: on });
+  }
+
   settingsChanged() {
     const now = this.settings();
     this.#set({ address: this.address(), stale: this.#launched !== null && launchKeys.some((k) => this.#launched![k] !== now[k]) });
@@ -399,15 +410,15 @@ export class Engine {
   }
 
   /** Speech for the app itself, with the voice chosen in the settings. */
-  async speak(input: string, signal: AbortSignal) {
+  /** 'live' is raw sound that comes while it is made, 16 bits and one channel. */
+  async speak(input: string, signal: AbortSignal, { voice = this.settings().voice, live = false } = {}) {
     await this.#wake();
     const inner = this.gateway.target;
     if (!inner) throw new Error('Load a model first.');
-    const { voice } = this.settings();
     const lang = languageOf(input);
     return fetch(`${inner.url}/v1/audio/speech`, {
       method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${inner.key}` },
-      body: JSON.stringify({ input: spoken(input), ...(lang ? { lang } : {}), ...(inner.voices.includes(voice) ? { voice } : {}) }),
+      body: JSON.stringify({ input: spoken(input), ...(lang ? { lang } : {}), ...(inner.voices.includes(voice) ? { voice } : {}), ...(live ? { response_format: 'pcm', stream_format: 'audio' } : {}) }),
     });
   }
 

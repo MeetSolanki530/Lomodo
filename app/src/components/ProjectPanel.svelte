@@ -2,6 +2,7 @@
   import type { App } from '../lib/app.svelte.ts';
   import type { Project } from '../lib/backend/types.ts';
   import { accept, readText, roomFor } from '../lib/reading.ts';
+  import { edge } from '../lib/edge.ts';
   import { strings } from '../lib/strings.ts';
   import Icon from './Icon.svelte';
   import SkillChips from './SkillChips.svelte';
@@ -27,7 +28,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (the button does the same) -->
-<aside class={['scroll', { over }]} aria-label={text.details} ondragover={(e) => { e.preventDefault(); over = true; }} ondragleave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) over = false; }} ondrop={(e) => { e.preventDefault(); void add(e.dataTransfer?.files ?? []); }}>
+<aside class={['scroll', { over }]} aria-label={text.details} ondragover={(e) => { e.preventDefault(); over = true; }} ondragleave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) over = false; }} ondrop={(e) => { e.preventDefault(); void add(e.dataTransfer?.files ?? []); }} {@attach edge('project', { side: 'left', least: 260 })}>
   <section>
     <div class="top"><h2>{text.instructions}</h2><button class="plain icon" aria-label={text.write} title={text.write} onclick={onedit}><Icon name="edit" /></button></div>
     {#if project.instructions}<p class="said" data-content>{project.instructions}</p>{:else}<p class="muted">{text.noInstructions}</p>{/if}

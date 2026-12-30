@@ -51,12 +51,15 @@ export class Store implements ResponseLog, NameBook, SkillMemory {
     if (!columns.includes('project')) this.#db.exec('ALTER TABLE chats ADD COLUMN project TEXT REFERENCES projects(id) ON DELETE SET NULL');
     if (!columns.includes('character')) this.#db.exec('ALTER TABLE chats ADD COLUMN character TEXT REFERENCES characters(id) ON DELETE SET NULL');
     if (!columns.includes('skills')) this.#db.exec('ALTER TABLE chats ADD COLUMN skills TEXT');
+    if (!columns.includes('branch')) this.#db.exec('ALTER TABLE chats ADD COLUMN branch TEXT');
     this.#db.prepare('DELETE FROM responses WHERE created < ?').run(Date.now() - RESPONSE_DAYS * 86_400_000);
     const initial: Settings = {
-      port: 8080, network: false, key: createKey(), context: 8192, idleMinutes: 5, thinkTokens: 1024, efforts: {}, hearing: 'normal', microphone: '', thinkingSound: 'voice', callThinks: false, callMusic: true, captions: true, callPace: 1, windowsVoice: '', voice: '', readAloud: false, theme: 'system', accent: 'green', iconAccent: '', cliAccent: '', tint: 'normal', textSize: 'medium', chatWidth: 'narrow', font: 'atkinson', contrast: false, messageStyle: 'standard', times: false, startModel: '', sidebar: true, dictation: false, dictationKeys: 'ctrl+win', dictationModel: '', dictationLanguage: '', startup: false, autoLoad: true, tray: false, learn: true, updates: true, ...defaults,
+      port: 8080, network: false, key: createKey(), context: 8192, idleMinutes: 5, thinkTokens: 1024, efforts: {}, hearing: 'normal', microphone: '', thinkingSound: 'voice', callThinks: false, callMusic: true, captions: true, callPace: 1, windowsVoice: '', voice: '', readAloud: false, theme: 'system', accent: 'green', iconAccent: '', cliAccent: '', tint: 'normal', textSize: 'medium', chatWidth: 'narrow', font: 'atkinson', contrast: false, messageStyle: 'standard', times: false, startModel: '', sidebar: false, dictation: false, dictationKeys: 'ctrl+win', dictationModel: '', dictationLanguage: '', startup: false, autoLoad: true, tray: false, learn: true, updates: true, ...defaults,
     };
     // Up to 1.4 the first value was 10 minutes. Whoever chose another one keeps it.
     if (!this.#db.prepare('PRAGMA user_version').get()!.user_version) this.#db.exec("UPDATE settings SET value = '5' WHERE name = 'idleMinutes' AND value = '10'; PRAGMA user_version = 1;");
+    // The menu begins folded, also once for those who had the app before. Whoever opens it keeps it open.
+    if (Number(this.#db.prepare('PRAGMA user_version').get()!.user_version) < 2) this.#db.exec("DELETE FROM settings WHERE name = 'sidebar'; PRAGMA user_version = 2;");
     const add = this.#db.prepare('INSERT OR IGNORE INTO settings VALUES (?, ?)');
     for (const [name, value] of Object.entries(initial)) add.run(name, JSON.stringify(value));
   }
@@ -66,18 +69,18 @@ export class Store implements ResponseLog, NameBook, SkillMemory {
   }
 
   chat(id: string): Chat | null {
-    const row = this.#db.prepare('SELECT id, title, updated, call, project, character, skills FROM chats WHERE id = ?').get(id);
+    const row = this.#db.prepare('SELECT id, title, updated, call, project, character, skills, branch FROM chats WHERE id = ?').get(id);
     if (!row) return null;
     const messages = this.#db.prepare('SELECT body FROM messages WHERE chat_id = ? ORDER BY position').all(id);
-    const { skills, ...rest } = row;
-    return { ...summary(rest), ...(skills ? { skills: JSON.parse(String(skills)) as string[] } : {}), messages: messages.map((m) => JSON.parse(m.body as string) as Message) };
+    const { skills, branch, ...rest } = row;
+    return { ...summary(rest), ...(skills ? { skills: JSON.parse(String(skills)) as string[] } : {}), ...(branch ? { branch: JSON.parse(String(branch)) as Chat['branch'] } : {}), messages: messages.map((m) => JSON.parse(m.body as string) as Message) };
   }
 
   saveChat(chat: Chat) {
     this.#transaction(() => {
-      this.#db.prepare(`INSERT INTO chats (id, title, updated, call, skills, project, character) VALUES (?, ?, ?, ?, ?, (SELECT id FROM projects WHERE id = ?), (SELECT id FROM characters WHERE id = ?))
-        ON CONFLICT(id) DO UPDATE SET title = excluded.title, updated = excluded.updated, call = excluded.call, skills = excluded.skills, project = excluded.project, character = excluded.character`)
-        .run(chat.id, chat.title, chat.updated, chat.call ? JSON.stringify(chat.call) : null, chat.skills?.length ? JSON.stringify(chat.skills) : null, chat.project ?? null, chat.character ?? null);
+      this.#db.prepare(`INSERT INTO chats (id, title, updated, call, skills, branch, project, character) VALUES (?, ?, ?, ?, ?, ?, (SELECT id FROM projects WHERE id = ?), (SELECT id FROM characters WHERE id = ?))
+        ON CONFLICT(id) DO UPDATE SET title = excluded.title, updated = excluded.updated, call = excluded.call, skills = excluded.skills, branch = excluded.branch, project = excluded.project, character = excluded.character`)
+        .run(chat.id, chat.title, chat.updated, chat.call ? JSON.stringify(chat.call) : null, chat.skills?.length ? JSON.stringify(chat.skills) : null, chat.branch ? JSON.stringify(chat.branch) : null, chat.project ?? null, chat.character ?? null);
       this.#db.prepare('DELETE FROM messages WHERE chat_id = ?').run(chat.id);
       const add = this.#db.prepare('INSERT INTO messages VALUES (?, ?, ?)');
       chat.messages.forEach((message, i) => add.run(chat.id, i, JSON.stringify(message)));

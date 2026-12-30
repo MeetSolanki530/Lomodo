@@ -3,6 +3,7 @@
   import type { Studio } from '../../lib/agents/studio.svelte.ts';
   import type { Agent, RunSummary } from '../../lib/backend/agents.ts';
   import { date } from '../../lib/format.ts';
+  import { edge } from '../../lib/edge.ts';
   import { strings } from '../../lib/strings.ts';
   import Formatted from '../Formatted.svelte';
   import Icon from '../Icon.svelte';
@@ -25,7 +26,7 @@
 </script>
 
 <div class="work">
-  <section class="list" aria-label={text.allRuns}>
+  <section class="list" aria-label={text.allRuns} {@attach edge('runs')}>
     <div class="top"><h2>{text.allRuns}</h2>
       <select aria-label={text.filter} bind:value={wanted}><option value="all">{text.everyResult}</option>{#each ['done', 'failed', 'stopped', 'waiting', 'running'] as const as state}<option value={state}>{text.states[state]}</option>{/each}</select></div>
     <div class="scroll rows" data-content>

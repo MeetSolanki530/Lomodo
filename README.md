@@ -23,7 +23,7 @@ New versions: Lomodo looks for them on GitHub when it opens and once a day. It d
 
 1. Open Lomodo from the Start menu.
 2. Go to **Find models**, search for a model, choose a size and click **Download**.
-3. Open **Chat**, click **Choose a model** next to the message box and pick it. When it has loaded, start chatting. What you downloaded is under **My models**. There you can also choose a model that loads by itself when Lomodo starts.
+3. Open **Chat**, click **Choose a model** at the top left and pick it. When it has loaded, start chatting. What you downloaded is under **My models**. There you can also choose a model that loads by itself when Lomodo starts.
 
 **Playground** in the menu holds the other tools as tabs: **Characters**, **Agents**, **Skills**, **Transcribe**, **Find by meaning**, **Sort texts** and **API**.
 
@@ -71,7 +71,7 @@ A project keeps chats together with instructions, files and skills that count fo
 
 ### Talk to a model
 
-Call a model on the **Call** page and speak with it. It answers about a second after your last word, and you can interrupt it by speaking. The call fills the window, with captions, a box to type names or numbers, and the response time. In the settings of the call you choose the voice and how fast it speaks. On another page, or over other programs, the call goes on in a small window. Every call is kept with its sound, and you can go on in writing.
+Call a model on the **Call** page and speak with it. It answers about a second after your last word, and you can interrupt it by speaking. The call fills the window, with captions, a box to type names or numbers, and the response time. In the settings of the call you choose the voice and how fast it speaks, also while you talk. On another page, or over other programs, the call goes on in a small window. Every call is kept with its sound, and you can go on in writing.
 
 LFM3 Omni answers with its own voice, in 18 languages such as English, Spanish and Arabic. For models that only hear, such as Gemma 4, Windows reads the answers aloud. These can also think before they answer.
 
@@ -90,6 +90,14 @@ Press **Run agent** and watch what it does. **Logs** shows what the model was as
 - Tools that write, run or send something ask you first. You can turn that off for each tool.
 
 Small models make mistakes, such as a wrong number in a file. Look at the steps before you rely on a result.
+
+### The icon next to the clock
+
+Right-click it to load or unload a model, to pause the server for other apps, to copy its base URL and key, or to open the logs.
+
+### Logs
+
+**Settings**, **Logs** shows what the app, the API and the engine do, while it happens. You can show only problems, or search. Your key and the texts of your chats are not written there. The files are in `%USERPROFILE%\.lomodo\logs`.
 
 ### Write in any program by speaking
 
@@ -127,13 +135,13 @@ On **Sort texts**, ask a yes or no question, let the model pick one of several a
 
 ### Test the API inside the app
 
-The **API** page is a playground. Choose a model, instructions, functions or a JSON schema, chat with it, and press **Code** for the same request in Python, JavaScript or curl. It can send as OpenAI Responses, OpenAI Chat or Anthropic Messages. **Full API list** lists the whole API with its fields.
+The **API** tab lists every call of the API with its fields. Change a request, send it, and see the answer beside the same request in Python, JavaScript or curl.
 
 ![Trying the OpenAI Responses API on a local model](docs/api.png)
 
 ## API
 
-Lomodo runs a local server at `http://127.0.0.1:8080/v1` that works with the official OpenAI and Anthropic packages. Your key is on the **API** page under **Address and key**, or type `lomodo key`.
+Lomodo runs a local server at `http://127.0.0.1:8080/v1` that works with the official OpenAI and Anthropic packages. The base URL and your key are at the top of the **API** tab in the **Playground**, or type `lomodo key`.
 
 | Call | What works |
 | --- | --- |
@@ -464,7 +472,7 @@ Answers are shown with colours, tables and highlighted code. If a program reads 
 
 **Can an agent damage something?** File tools only open the folder you choose. Writing files, PowerShell, web pages and MCP tools ask you first, unless you turn that off. MCP servers and PowerShell are not limited to a folder, so read what they want to do before you allow it.
 
-**Can other devices use the API?** Yes, if you allow it on the **API** page. They need your key.
+**Can other devices use the API?** Yes, if you allow it on the **API** tab under **More settings**. They need your key.
 
 **Can I open Lomodo in a browser?** No. Its chats and settings only open in its own window. Browsers and other programs on your PC can use the API, and need your key.
 

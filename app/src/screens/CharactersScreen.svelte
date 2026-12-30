@@ -4,8 +4,10 @@
   import CharacterPage from '../components/CharacterPage.svelte';
   import Face from '../components/Face.svelte';
   import Icon from '../components/Icon.svelte';
+  import Sign from '../components/Sign.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import { type Draft, isPng, readCard } from '../lib/cards.ts';
+  import { edge } from '../lib/edge.ts';
   import { strings } from '../lib/strings.ts';
 
   /** All characters, and the one that is open. */
@@ -44,11 +46,11 @@
 {#if app.persona === '' || open}{#key app.persona}<CharacterPage {app} character={open} />{/key}
 {:else if !app.characters.length}
   <!-- svelte-ignore a11y_no_static_element_interactions (the button does the same) -->
-  <section class="centre" ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); void look(e.dataTransfer?.files[0]); }}><Icon name="characters" /><h1>{text.firstOne}</h1><p class="muted">{text.what}</p><div class="two"><button class="primary opener" onclick={() => (app.persona = '')}><Icon name="plus" />{text.create}</button>{@render card()}</div></section>
+  <section class="centre" ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); void look(e.dataTransfer?.files[0]); }}><Sign of="characters" size={44} /><h1>{text.firstOne}</h1><p class="muted">{text.what}</p><div class="two"><button class="primary opener" onclick={() => (app.persona = '')}><Icon name="plus" />{text.create}</button>{@render card()}</div></section>
 {:else}
   <!-- svelte-ignore a11y_no_static_element_interactions (the button does the same) -->
   <section class={{ hidden, talks: app.character }} ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); void look(e.dataTransfer?.files[0]); }}>
-    <aside aria-label={text.list}>
+    <aside aria-label={text.list} {@attach edge('characters', { least: 170 })}>
       <header><h2>{text.list}</h2><button class="plain icon" aria-label={text.create} title={text.create} onclick={() => (app.persona = '')}><Icon name="plus" /></button><button class="plain icon hide" aria-label={text.hideList} title={text.hideList} onclick={() => hide(true)}><Icon name="side" /></button></header>
       <ul class="scroll" data-content>
         {#each app.characters as one (one.id)}

@@ -19,17 +19,20 @@ export async function openPage(page: Page, screen: string) {
   }
   await nav.getByRole('button', { name, exact: true }).first().click();
 }
-/** Opens a tab of the API page. */
-export async function openTab(page: Page, name: string) {
-  const tab = page.getByRole('tab', { name, exact: true });
-  if (await tab.isVisible()) return tab.click();
-  await page.locator('main').getByRole('button', { name: 'Other', exact: true }).click();
-  await page.locator('#more-tabs').getByRole('button', { name, exact: true }).click();
+/** Opens a topic of Settings. */
+export async function openPart(page: Page, part: 'Running a model' | 'Sound' | 'Dictation' | 'Learning from ratings' | 'Other apps and closing' | 'Appearance' | 'Updates' | 'Logs') {
+  await openPage(page, 'Settings');
+  await page.locator('main').getByRole('button', { name: part, exact: true }).click();
+}
+/** Chooses the model at the top left of the chat or of the call page. */
+export async function pickModel(page: Page, name: string, of: 'chat' | 'talk' = 'chat') {
+  await page.locator(`[popovertarget=${of}-model-menu]`).click();
+  await page.locator(`#${of}-model-menu`).getByRole('button', { name: new RegExp(`^Load ${name}`) }).click();
 }
 const project = resolve(import.meta.dirname, '../..');
 
 /** Each test gets the real service, with its own folder, a small engine and a small model site. */
-export const test = base.extend<{ models: string[]; refusals: boolean; engine: 'ready' | 'missing'; idle: number; newest: string; app: string }>({
+export const test = base.extend<{ models: string[]; refusals: boolean; engine: 'ready' | 'missing'; idle: number; newest: string; menu: boolean; app: string }>({
   models: [['Alpha 1B'], { option: true }],
   /** The browser logs each refused request as an error. Set this where a refusal is part of the test. */
   refusals: [false, { option: true }],
@@ -39,7 +42,9 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
   idle: [5, { option: true }],
   /** The version of the app that its site offers. */
   newest: ['', { option: true }],
-  app: [async ({ page, models, refusals, engine, idle, newest }, use, info) => {
+  /** The menu is open, with the names of the pages and the chats. At first it is folded. */
+  menu: [true, { option: true }],
+  app: [async ({ page, models, refusals, engine, idle, newest, menu }, use, info) => {
     const home = mkdtempSync(join(tmpdir(), 'app-ui-'));
     const port = 5200 + info.parallelIndex;
     for (const name of models) {
@@ -53,7 +58,7 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
     }
     mkdirSync(join(home, 'data'), { recursive: true });
     const store = new Store(join(home, 'data', 'app.db'), { folder: join(home, 'models') });
-    store.saveSettings({ ...store.settings(), port: 5300 + info.parallelIndex, idleMinutes: idle });
+    store.saveSettings({ ...store.settings(), port: 5300 + info.parallelIndex, idleMinutes: idle, sidebar: menu });
     store.close();
     const hub = await startHub('maker/Beta-2B-GGUF', [
       { path: 'Beta-2B-Q4_K_M.gguf', data: testModel('Beta 2B', 14_000_000) },

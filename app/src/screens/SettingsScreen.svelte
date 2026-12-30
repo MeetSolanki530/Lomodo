@@ -5,10 +5,13 @@
   import Choice from '../components/Choice.svelte';
   import Progress from '../components/Progress.svelte';
   import Colours from '../components/Colours.svelte';
-  import type { App } from '../lib/app.svelte.ts';
+  import Logs from '../components/Logs.svelte';
+  import Icon from '../components/Icon.svelte';
+  import Sign from '../components/Sign.svelte';
+  import { type App, PARTS } from '../lib/app.svelte.ts';
   import type { Settings } from '../lib/backend/types.ts';
   import { gigabytes, thousands } from '../lib/format.ts';
-  import { releases, version } from '../lib/releases.ts';
+  import { release, version } from '../lib/releases.ts';
   import { strings } from '../lib/strings.ts';
 
   let { app }: { app: App } = $props();
@@ -30,7 +33,6 @@
     : update.state === 'found' ? news.found(update.version!, gigabytes(update.total!)) : update.state === 'downloading' ? news.loading(update.version!)
     : update.state === 'ready' ? news.ready(update.version!) : update.state === 'failed' ? update.error! : '');
   const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long' });
-  const [newest, ...older] = releases;
   const idle = $derived([...new Set([1, 2, 5, 10, 15, 30, 60, ...(s?.idleMinutes ? [s.idleMinutes] : [])])].sort((a, b) => a - b));
 </script>
 
@@ -46,24 +48,28 @@
 {/snippet}
 
 {#if s}
-  <div class="scroll"><div class="page">
-    <section>
-      <h1>{text.groups.models}</h1>
+  {#if !app.part}
+    <div class="scroll"><ul class="parts" aria-label={strings.nav.settings}>
+      {#each PARTS as one, i (one)}<li><button class="plain" aria-label={text.parts[one]} aria-describedby={`about-${one}`} onclick={() => (app.part = one)}><Sign of={`settings/${one}`} wait={i * 60} /><span class="name">{text.parts[one]}<span class="muted" id={`about-${one}`}>{text.about[one]}</span></span><Icon name="right" /></button></li>{/each}
+    </ul></div>
+  {:else}<div class="topic">
+  <header><button class="plain icon" aria-label={text.back} title={text.back} onclick={() => (app.part = '')}><Icon name="back" /></button><Sign of={`settings/${app.part}`} /><h1>{text.parts[app.part]}</h1></header>
+  {#if app.part === 'logs'}<Logs {app} />
+  {:else}{#key app.part}<div class="scroll"><div class="page">
+    {#if app.part === 'models'}<section>
       {@render row(text.context, 'context', text.contextHelp, context)}
       {@render row(text.think, 'think', text.thinkHelp, think)}
       {@render row(text.idle, 'idle', text.idleHelp, unload)}
       {@render row(text.folder, 'folder', '', folder, true)}
     </section>
-    <section>
-      <h1>{text.groups.sound}</h1>
+    {:else if app.part === 'sound'}<section>
       {@render row(strings.talk.hearing, '', strings.talk.hearingHelp[s.hearing], hearing)}
       {#if app.status?.voices.length}
         {@render row(text.voice, 'voice', '', voice)}
         {@render row(text.readAloud, 'aloud', '', aloud)}
       {/if}
     </section>
-    <section>
-      <h1>{speak.name}</h1>
+    {:else if app.part === 'dictation'}<section>
       {@render row(speak.on, 'dictation', speak.onHelp, dictation)}
       {#if s.dictation}
         {@render row(speak.keys, 'dictation-keys', '', keys)}
@@ -71,19 +77,16 @@
         {@render row(speak.language, 'dictation-language', '', spoken)}
       {/if}
     </section>
-    <section>
-      <h1>{strings.ratings.heading}</h1>
+    {:else if app.part === 'ratings'}<section>
       {@render row(strings.ratings.learn, 'learn', strings.ratings.learnHelp, learn)}
       {#if rated}{@render row(strings.ratings.export, '', saved ? strings.ratings.exported(saved) : strings.ratings.exportHelp, training)}{/if}
     </section>
-    <section>
-      <h1>{text.groups.apps}</h1>
+    {:else if app.part === 'apps'}<section>
       {@render row(text.auto, 'auto', s.autoLoad ? text.autoLoadHelp : text.autoRefuseHelp, auto)}
       {@render row(text.closing, 'closing', s.tray || s.dictation ? text.stayHelp : text.stopHelp, closing)}
       {@render row(speak.startup, 'startup', speak.startupHelp, startup)}
     </section>
-    <section>
-      <h1>{text.groups.look}</h1>
+    {:else if app.part === 'look'}<section>
       {@render row(text.theme, '', '', theme)}
       {@render row(text.accent, '', '', colour)}
       {@render row(text.tint, '', '', tint)}
@@ -96,8 +99,7 @@
       {@render row(text.iconAccent, '', text.iconHelp, iconColour)}
       {@render row(text.cliAccent, '', '', cliColour)}
     </section>
-    <section id="updates">
-      <h1>{news.name}</h1>
+    {:else}<section>
       <div class="row">
         <div class="about" role="status">
           <span data-content>Lomodo {version}</span>
@@ -118,18 +120,11 @@
     </section>
     <section>
       <h1>{text.changes}</h1>
-      <p class="muted facts" data-content>{day.format(new Date(newest!.date))}. {app.status?.engine || text.missing}</p>
-      <ul data-content>{#each newest!.changes as change}<li>{change}</li>{/each}</ul>
-      <div data-content>
-        {#each older as release (release.version)}
-          <details>
-            <summary>{release.version}, {day.format(new Date(release.date))}</summary>
-            <ul>{#each release.changes as change}<li>{change}</li>{/each}</ul>
-          </details>
-        {/each}
-      </div>
-    </section>
-  </div></div>
+      <p class="muted facts" data-content>{day.format(new Date(release.date))}. {app.status?.engine || text.missing}</p>
+      <ul data-content>{#each release.changes as change}<li>{change}</li>{/each}</ul>
+    </section>{/if}
+  </div></div>{/key}{/if}
+  </div>{/if}
 {/if}
 
 {#snippet context()}
@@ -197,7 +192,21 @@
 
 <style>
   .scroll { flex: 1; min-width: 0; }
-  .page { max-width: 820px; margin: 0 auto; padding: 28px 32px 48px; container-type: inline-size; }
+  /* All topics, in the middle. */
+  .parts { user-select: none; list-style: none; max-width: 680px; margin: 0 auto; padding: 28px 24px 40px; }
+  .parts li { margin: 0; }
+  .parts li + li { border-top: 1px solid var(--line); }
+  .parts button { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 62px; padding: 8px 12px; border: 0; text-align: left; white-space: normal; }
+  .parts button:focus-visible { outline-offset: -2px; }
+  .parts .name { flex: 1; min-width: 0; font-weight: 600; }
+  .parts .muted { display: block; font-size: 13px; font-weight: 400; }
+  .parts button > :global(svg) { flex: none; color: var(--muted); }
+  /* One topic, with the way back above it. */
+  .topic { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  header { flex: none; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px 0 8px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 16px; }
+  .page { max-width: 820px; margin: 0 auto; padding: 12px 32px 48px; container-type: inline-size; }
+  section > .row:first-child { border-top: 0; }
   section + section { margin-top: 36px; }
   h1 { margin-bottom: 8px; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px 32px; min-height: 60px; padding: 12px 0; border-top: 1px solid var(--line); }
@@ -215,6 +224,5 @@
   .facts { padding-top: 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
   ul { margin: 10px 0 18px; padding-left: 20px; }
   li { margin-bottom: 5px; }
-  summary { width: fit-content; padding: 4px 0; cursor: pointer; }
   @container (max-width: 520px) { .row { flex-direction: column; align-items: stretch; } .about, .wide .about { flex: none; } }
 </style>

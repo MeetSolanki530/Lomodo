@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount } from 'svelte';
   import CallPop from './components/call/CallPop.svelte';
   import Icon from './components/Icon.svelte';
   import Sidebar from './components/Sidebar.svelte';
@@ -8,7 +8,7 @@
   import Progress from './components/Progress.svelte';
   import UpdateBox from './components/UpdateBox.svelte';
   import Tip from './components/Tip.svelte';
-  import { App, inPlay } from './lib/app.svelte.ts';
+  import { App, PARTS, inPlay } from './lib/app.svelte.ts';
   import { createBackend } from './lib/backend/index.ts';
   import { shareCall } from './lib/call/window.svelte.ts';
   import RightClick from './components/RightClick.svelte';
@@ -34,11 +34,12 @@
   const fromAddress = () => {
     const [, project] = /^\/project\/([\w-]+)$/.exec(location.pathname) ?? [];
     if (project) app.projectId = project;
-    app.screen = project ? 'project' : screens.find((name) => location.pathname === `/${name}`) ?? 'chat';
+    app.part = PARTS.find((name) => location.pathname === `/settings/${name}`) ?? '';
+    app.screen = project ? 'project' : screens.find((name) => location.pathname.split('/')[1] === name) ?? 'chat';
   };
   fromAddress();
   $effect(() => {
-    const path = app.screen === 'chat' ? '/' : app.screen === 'project' ? `/project/${app.projectId}` : `/${app.screen}`;
+    const path = app.screen === 'chat' ? '/' : app.screen === 'project' ? `/project/${app.projectId}` : app.screen === 'settings' && app.part ? `/settings/${app.part}` : `/${app.screen}`;
     if (location.pathname !== path) history.pushState(null, '', path);
   });
   onMount(() => {
@@ -117,10 +118,8 @@
   /** On its way, or ready to install. */
   const coming = $derived(app.screen !== 'settings' && !app.talking && (['downloading', 'verifying'].includes(app.update.state) || (app.update.state === 'ready' && `${app.update.version} ready` !== seen)));
   const putAside = (what: string) => { seen = what; localStorage.setItem('update-seen', what); };
-  async function showUpdate() {
-    app.screen = 'settings';
-    await tick();
-    document.getElementById('updates')?.scrollIntoView();
+  function showUpdate() {
+    app.show('settings/updates');
   }
   const failed = $derived(app.status?.state === 'failed');
   /** Why a model failed was read, or stood there long enough. */

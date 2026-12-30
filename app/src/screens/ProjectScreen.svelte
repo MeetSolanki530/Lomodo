@@ -1,7 +1,7 @@
 <script lang="ts">
   import Composer from '../components/Composer.svelte';
   import Icon from '../components/Icon.svelte';
-  import ModelChoice from '../components/ModelChoice.svelte';
+  import ModelMenu from '../components/ModelMenu.svelte';
   import ProjectForm from '../components/ProjectForm.svelte';
   import Sheet from '../components/Sheet.svelte';
   import ProjectPanel from '../components/ProjectPanel.svelte';
@@ -23,6 +23,7 @@
 
 <section>
   <header>
+    <ModelMenu {app} of="chat" />
     <span class="sign" style:--of={project.colour}><Icon name="project" /></span><h1 data-content>{project.name}</h1>
     <button class="plain icon" aria-label={text.edit} title={text.edit} onclick={() => (editing = true)}><Icon name="edit" /></button>
     <button class="plain icon" aria-label={text.remove} title={text.remove} onclick={() => { keep = 'keep'; asking = true; }}><Icon name="remove" /></button>
@@ -30,8 +31,7 @@
   <div class="work">
     <div class="main scroll">
       <div class="column">
-        {#if app.canChat || app.loading}<Composer {app} hint={text.ask(project.name)} />
-        {:else if chatty.length}<ModelChoice {app} models={chatty} label={strings.chat.load} hint={strings.chat.pick} onpick={(id) => app.load(id)} />
+        {#if chatty.length}<Composer {app} hint={text.ask(project.name)} />
         {:else}<p>{strings.chat.none}</p><button class="primary" onclick={() => (app.screen = 'models')}>{strings.chat.find}</button>{/if}
         <ul>
           {#each chats as chat (chat.id)}<li><button class="plain" onclick={() => app.openChat(chat.id)}><span class="title" data-content>{chat.title || strings.chats.untitled}</span><span class="muted" data-content>{when(chat.updated)}</span></button></li>

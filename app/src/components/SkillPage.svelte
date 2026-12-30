@@ -2,6 +2,7 @@
   import type { App } from '../lib/app.svelte.ts';
   import type { Skill } from '../lib/backend/types.ts';
   import { tokensIn } from '../lib/format.ts';
+  import { edge } from '../lib/edge.ts';
   import { strings } from '../lib/strings.ts';
   import Icon from './Icon.svelte';
 
@@ -56,7 +57,7 @@
       <label class="long"><span class="line">{text.text}<span class={{ error: tokens > 5000 }}>{text.tokens(tokens)}</span></span><textarea class="scroll" bind:value={body} readonly={!mine} placeholder={text.textHint}></textarea></label>
     </div>
     {#if skill}
-      <aside class="scroll">
+      <aside class="scroll" {@attach edge('skill', { side: 'left', least: 260 })}>
         <section>
           <label class="line">{text.enabled}<input type="checkbox" role="switch" checked={skill.on} disabled={skill.problem !== undefined} onchange={(e) => set({ on: e.currentTarget.checked })} /></label>
           <label class="line">{text.auto}<input type="checkbox" role="switch" checked={skill.auto} disabled={!skill.on} onchange={(e) => set({ auto: e.currentTarget.checked })} /></label><p class="muted">{text.autoHelp}</p>

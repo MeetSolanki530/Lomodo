@@ -14,12 +14,12 @@
   /** Just put away, so they do not come back and cover the page before the mouse has gone down from them. */
   let away = $state(false);
   const gone = (event: PointerEvent) => { if (away && event.clientY > row!.offsetHeight + 8) away = false; };
-  function putAway(event: MouseEvent, hide = false) {
+  function putAway(event: MouseEvent) {
     app.tabsOpen = false;
     if (keep) return;
     // After a choice with the keyboard the focus stays, and with it the tabs.
-    if (!event.detail && !hide) return;
-    away = event.detail > 0;
+    if (!event.detail) return;
+    away = true;
     (document.activeElement as HTMLElement | null)?.blur();
   }
   function pin(now: boolean) { keep = now; localStorage.setItem('play-tabs', keep ? 'keep' : 'hide'); }
@@ -41,8 +41,7 @@
   {#each PLAY as one, i (one)}<button class="plain" role="tab" aria-selected={app.screen === one} tabindex={app.screen === one ? 0 : -1} onclick={(e) => { app.visit(one); putAway(e); }}><Sign of={one} on={app.screen === one} wait={i * 90} />{strings.nav[one]}</button>{/each}
 </div>
 <span class="turn">
-  <button class="plain icon" aria-label={keep ? strings.nav.unpinTabs : strings.nav.pinTabs} title={keep ? strings.nav.unpinTabs : strings.nav.pinTabs} aria-pressed={keep} onclick={() => { pin(!keep); app.tabsOpen = true; }}><Icon name={keep ? 'pinned' : 'pin'} /></button>
-  <button class="plain icon" aria-label={strings.nav.hideTabs} title={strings.nav.hideTabs} onclick={(e) => { pin(false); putAway(e, true); }}><Icon name="up" /></button>
+  <button class="plain icon" aria-label={keep ? strings.nav.unpinTabs : strings.nav.pinTabs} title={keep ? strings.nav.unpinTabs : strings.nav.pinTabs} aria-pressed={keep} onclick={(e) => { pin(!keep); app.tabsOpen = false; if (e.detail) e.currentTarget.blur(); }}><Icon name={keep ? 'pinned' : 'pin'} /></button>
 </span>
 </div>
 
@@ -57,8 +56,8 @@
   .edge .turn { position: absolute; top: 7px; right: 10px; display: flex; color: var(--muted); background: var(--ground); opacity: 0; transform: translateY(-140%); transition: transform 180ms ease-out, opacity 120ms; }
   .edge:is(.open, :hover, :focus-within) .turn { opacity: 1; transform: none; }
   .turn [aria-pressed='true'] { color: var(--action); }
-  .play { user-select: none; flex: none; display: flex; padding: 0 86px 0 10px; overflow-x: auto; scrollbar-width: none; background: var(--ground); border-bottom: 1px solid var(--line); }
+  .play { user-select: none; flex: none; display: flex; padding: 0 50px 0 10px; overflow-x: auto; scrollbar-width: none; background: var(--ground); border-bottom: 1px solid var(--line); }
   .play button { flex: none; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 13px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); }
   .play button:focus-visible { outline-offset: -3px; }
-  [aria-selected='true'] { color: var(--text); font-weight: 600; border-bottom-color: var(--action); }
+  .play [aria-selected='true'], .play [aria-selected='true']:hover:not(:disabled) { color: var(--text); font-weight: 600; background: var(--selected); border-bottom-color: var(--action); }
 </style>

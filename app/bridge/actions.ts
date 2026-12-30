@@ -6,7 +6,7 @@ import type { Calls, Character, Download, Skill, Status } from '../src/lib/backe
 import { accents, isOwn } from '../src/lib/accent.ts';
 import { strings } from '../src/lib/strings.ts';
 import { Answer } from '../src/lib/answer.ts';
-import { httpChat, readEvents } from '../src/lib/backend/sse.ts';
+import { httpChat, httpVoice, readEvents } from '../src/lib/backend/sse.ts';
 import { gigabytes } from '../src/lib/format.ts';
 import { AgentBook } from './agents/book.ts';
 import { NOT_RUNNING, agentsText, charactersText, pickCharacter, skillsText, exactModel, modelDetails, modelList, onCpu, pageOf, pickAgent, pickFile, pickModel, statusText } from './command.ts';
@@ -248,7 +248,7 @@ export async function talk(wanted: string | undefined, open: () => Promise<Opene
     // Only this command needs the code of calls.
     const { talk: begin } = await import('./talk.ts');
     await begin({
-      model, context: status.context || settings.context, settings, voices: status.voices, streamChat: httpChat('/app/chat', at.ask),
+      model, context: status.context || settings.context, settings, voices: status.voices, streamChat: httpChat('/app/chat', at.ask), speakLive: httpVoice('/app/speech', at.ask),
       openLine(onEvent, onLost) {
         const Socket = WebSocket as unknown as new (url: string, options: { headers: Record<string, string> }) => WebSocket;
         const line = new Socket(`ws://127.0.0.1:${settings.port}/v1/realtime?model=${encodeURIComponent(model.short)}`, { headers: { Authorization: `Bearer ${settings.key}` } });

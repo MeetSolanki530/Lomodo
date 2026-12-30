@@ -5,6 +5,7 @@
   import { cardOf, withCard } from '../lib/cards.ts';
   import { colours, lettersOf, spokenTo } from '../lib/faces.ts';
   import { tokensIn } from '../lib/format.ts';
+  import { edge } from '../lib/edge.ts';
   import { strings } from '../lib/strings.ts';
   import Face from './Face.svelte';
   import FacePicker from './FacePicker.svelte';
@@ -100,7 +101,7 @@
       {#if character}<div class="end">{#if asking}<p>{text.sure}</p><button type="button" class="danger" onclick={async () => { if (await app.removeCharacter(character.id)) app.persona = null; }}>{text.remove}</button><button type="button" onclick={() => (asking = false)}>{text.keep}</button>
         {:else}<button type="button" onclick={card}>{text.saveCard}</button><button type="button" class="danger" onclick={() => (asking = true)}>{text.remove}</button>{/if}{#if place}<p class="muted help" role="status">{strings.chat.savedAt(place)}</p>{/if}</div>{/if}
     </div>
-    <aside aria-label={text.tryIt}>
+    <aside aria-label={text.tryIt} {@attach edge('character', { side: 'left', share: true })}>
       <div class="bar"><h2>{text.tryIt}</h2>{#if talk.length}<button type="button" class="plain opener" onclick={() => { running?.abort(); talk = []; }}><Icon name="retry" />{text.again}</button>{/if}</div>
       <div class="log scroll" bind:this={log} role="log" aria-label={strings.chat.transcript} data-content>
         {#if c.first}<div class="said"><Face character={c} size={28} /><Formatted source={spokenTo(c.first, c.name)} /></div>{/if}

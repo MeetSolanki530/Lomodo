@@ -73,6 +73,13 @@ export class Gateway {
   /** Characters, which are asked like a model. */
   characters: CharacterApi | null = null;
 
+  /** Refuses other apps. The app itself sends 'inside' with its own requests, for its agents and the dictation. */
+  paused = false;
+  readonly inside = randomBytes(16).toString('hex');
+  /** Hears of each request when it is over: never what was in it. */
+  noted: (what: { method: string; path: string; status: number; ms: number; model: string; error: string }) => void = () => {};
+  readonly #facts = new WeakMap<ServerResponse, { model?: string; error?: string }>();
+
   /** 'loader' gives nothing while requests may not change the model. */
   constructor(readonly log: ResponseLog, readonly key: () => string, readonly installed: () => Named[] = () => [], readonly loader: () => Loader | null = () => null, readonly files: Files | null = null) {}
 
@@ -93,7 +100,7 @@ export class Gateway {
     const old = this.#server;
     const samePort = this.#at.endsWith(`:${port}`);
     if (samePort) await this.#shut(old);
-    const server = createServer((request, response) => void this.#handle(request, response));
+    const server = createServer((request, response) => { this.#note(request, response); void this.#handle(request, response); });
     server.on('upgrade', (request, socket, head) => void this.#upgrade(request, socket, head));
     await new Promise<void>((resolve, reject) => {
       server.once('error', (error: NodeJS.ErrnoException) => reject(
@@ -121,6 +128,21 @@ export class Gateway {
     await closed;
   }
 
+  #note(request: IncomingMessage, response: ServerResponse) {
+    const began = Date.now();
+    const facts: { model?: string; error?: string } = {};
+    this.#facts.set(response, facts);
+    response.once('close', () => this.noted({
+      method: request.method ?? '', path: (request.url ?? '').split('?')[0]!, ms: Date.now() - began, model: facts.model ?? '',
+      status: response.headersSent ? response.statusCode : 0, error: facts.error ?? (response.writableFinished ? '' : 'The other app hung up.'),
+    }));
+  }
+
+  /** Refuses while the API is paused, but not the app itself. */
+  #open(headers: IncomingMessage['headers']) {
+    if (this.paused && headers['x-lomodo-inside'] !== this.inside) throw new ApiError(503, 'server_paused', 'The API is paused in Lomodo. It goes on with the icon next to the clock, or on the API page.');
+  }
+
   #allowed(headers: IncomingMessage['headers']) {
     const given = Buffer.from(String(headers['x-api-key'] ?? headers.authorization?.replace(/^Bearer\s+/i, '') ?? ''));
     const right = Buffer.from(this.key());
@@ -144,6 +166,7 @@ export class Gateway {
       }
       if (!pathname.startsWith('/v1/')) throw new ApiError(404, 'not_found', `There is nothing at ${pathname}. Addresses start with /v1/.`);
       if (!this.#allowed(request.headers)) throw new ApiError(401, 'invalid_api_key', 'The API key is missing or wrong.');
+      this.#open(request.headers);
       const id = /^\/v1\/responses\/([\w-]+)$/.exec(pathname)?.[1];
       if (id) return this.#saved(request.method, id, response);
       if (pathname.startsWith('/v1/models') && request.method === 'GET') return await this.#models(pathname, response);
@@ -154,6 +177,7 @@ export class Gateway {
       // A character is the persona and a usual model, so the request goes on with both.
       if (request.method === 'POST' && this.characters) await this.characters.play(request, pathname);
       const wanted = await wantedModel(request);
+      this.#facts.get(response)!.model = wanted;
       // An agent brings its own model, so nothing is loaded for this request itself.
       if (wanted?.startsWith('agent/') && this.agents && await this.agents.asModel(request, response, pathname)) return;
       await this.#bring(wanted, response);
@@ -176,6 +200,8 @@ export class Gateway {
       await this.#pass(request, response, pathname);
     } catch (caught) {
       const error = await this.#cause(caught);
+      const facts = this.#facts.get(response);
+      if (facts) facts.error = error.message;
       if (response.headersSent) return void response.destroy();
       if (forAnthropic(request)) {
         const type = ANTHROPIC_ERRORS[error.status] ?? (error.status < 500 ? 'invalid_request_error' : 'api_error');
@@ -476,6 +502,7 @@ export class Gateway {
     if (origin && !localPage.test(origin)) return refuse(socket, '403 Forbidden');
     if (!request.url?.startsWith('/v1/realtime')) return refuse(socket, '404 Not Found');
     if (!this.#allowed(request.headers)) return refuse(socket, '401 Unauthorized');
+    if (this.paused) return refuse(socket, '503 Service Unavailable');
     // Loads the named model like any other request. A model that is on this PC only under another name is no reason to refuse.
     const wanted = new URL(request.url, 'http://gateway').searchParams.get('model') ?? undefined;
     const ready = await this.turns.enter(async (alone) => {

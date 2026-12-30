@@ -1,7 +1,7 @@
 // Skills through agents, the terminal and the code that the API page shows, with a real model.
 // node tests/real/hard_doors.mjs <page> <address with /v1> <key> <model> <folder with @anthropic-ai/sdk> <python with openai> <service.mjs> <home>
 import { execFile } from 'node:child_process'; import { createHash } from 'node:crypto'; import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { promisify } from 'node:util';
-import { example } from '../../src/lib/examples.ts'; import { bodyFor, said, setup } from '../../src/lib/playground.ts'; import { readZip } from '../../src/lib/zip.ts';
+import { example } from '../../src/lib/examples.ts'; import { readZip } from '../../src/lib/zip.ts';
 const [page, api, key, model, sdk, python, service, home] = process.argv.slice(2); const run = promisify(execFile); let bad = 0; const CODE = createHash('md5').update('lighthouse-harbour').digest('hex').slice(0, 8).toUpperCase();
 const call = async (name, ...args) => { const { result, error } = await (await fetch(`${page}/app/call/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args) })).json(); if (error) throw new Error(error.message); return result; };
 const post = async (path, body) => (await fetch(api + path, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
@@ -29,14 +29,20 @@ try {
     await test('terminal: lomodo skills', async () => { const { stdout } = await cli('skills'); return [/hd-tide/.test(stdout) && /hd-knot/.test(stdout), stdout]; });
     await test('terminal: a skill with its file', async () => { const { stdout } = await cli('run', model, '/hd-tide When is high water on Monday?'); return [/04:17/.test(stdout), stdout]; });
   }
-  const skills = ['hd-tide']; const address = api.replace(/\/v1$/, '');
+  const skills = ['hd-tide'];
+  const ask = [{ role: 'user', content: 'When is high water on Wednesday?' }]; const flow = (stream) => (stream ? { stream: true } : {});
+  /** The same question with skills, in the form of each maker. */
+  const withSkills = (form, stream) => ({ id: form, body: form === 'chat' ? { model, messages: ask, chat_template_kwargs: { enable_thinking: false }, max_tokens: 400, skills, ...flow(stream) }
+    : form === 'responses' ? { model, input: ask[0].content, reasoning: { effort: 'none' }, max_output_tokens: 400, tools: [{ type: 'shell', environment: { type: 'container_auto', skills: skills.map((skill_id) => ({ type: 'skill_reference', skill_id })) } }], ...flow(stream) }
+      : { model, max_tokens: 400, messages: ask, container: { skills: skills.map((skill_id) => ({ type: 'custom', skill_id, version: 'latest' })) }, tools: [{ type: 'code_execution_20260521', name: 'code_execution' }], ...flow(stream) } });
+   const address = api.replace(/\/v1$/, '');
   for (const form of ['responses', 'messages', 'chat']) for (const stream of [false, true]) {
-    const { id, body } = bodyFor({ ...setup(), model, form, stream, skills, longest: 400, effort: 'off' }, [said('When is high water on Wednesday?')]);
+    const { id, body } = withSkills(form, stream);
     const js = join(form === 'messages' ? sdk : join(import.meta.dirname, '../..'), `hd-${form}-${stream}.mjs`);
     await test(`code of the API page, JavaScript, ${form}${stream ? ', word by word' : ''}`, async () => { writeFileSync(js, example('JavaScript', id, address, key, '', body)); try { const { stdout } = await run(process.execPath, [js], { timeout: 60_000 }); return [/05:52/.test(stdout), stdout]; } finally { rmSync(js, { force: true }); } });
     if (form !== 'messages' && python) await test(`code of the API page, Python, ${form}${stream ? ', word by word' : ''}`, async () => { const py = join(folder, 'x.py'); writeFileSync(py, example('Python', id, address, key, '', body)); const { stdout } = await run(python, ['-X', 'utf8', py], { timeout: 60_000 }); return [/05:52/.test(stdout), stdout]; });
   }
-  await test('code of the API page, curl in PowerShell', async () => { const { id, body } = bodyFor({ ...setup(), model, form: 'messages', stream: false, skills, longest: 400, effort: 'off' }, [said('When is high water on Wednesday?')]); const ps = join(folder, 'x.ps1'); writeFileSync(ps, `\ufeff${example('curl', id, address, key, '', body)}`); const { stdout } = await run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps], { timeout: 60_000 }); return [/05:52/.test(stdout), stdout]; });
+  await test('code of the API page, curl in PowerShell', async () => { const { id, body } = withSkills('messages', false); const ps = join(folder, 'x.ps1'); writeFileSync(ps, `\ufeff${example('curl', id, address, key, '', body)}`); const { stdout } = await run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps], { timeout: 60_000 }); return [/05:52/.test(stdout), stdout]; });
   await test('Save as ZIP and Save for training', async () => { const zip = await call('exportSkill', 'hd-tide'); const inside = (await readZip(new Uint8Array(readFileSync(zip)), { files: 9, bytes: 9999 })).map((f) => f.path); rmSync(zip); const id = 'hd-chat'; await call('saveChat', { id, title: 'x', updated: 1, messages: [] }); await call('rate', { id: 'hd-r', chat: id, question: 'Größe?', answer: 'नमस्ते\n"x"', good: true, reasons: [], note: '', all: false }); const file = await call('exportRatings'); const line = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((l) => l.prompt[0].content === 'Größe?'); rmSync(file); await call('removeChat', id); return [inside.includes('hd-tide/references/times.md') && line?.completion[0].content === 'नमस्ते\n"x"' && line.label === true && !existsSync(file), JSON.stringify([inside, line])]; });
 } finally { await clean(); rmSync(folder, { recursive: true, force: true }); }
 console.log(bad ? `${bad} wrong` : 'all good');

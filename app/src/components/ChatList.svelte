@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { App } from '../lib/app.svelte.ts';
+  import type { ChatSummary } from '../lib/backend/types.ts';
   import { age, type Age } from '../lib/format.ts';
   import { strings } from '../lib/strings.ts';
   import ChatRow from './ChatRow.svelte';
@@ -10,6 +11,11 @@
   const ages: Age[] = ['today', 'yesterday', 'older'];
   let wanted = $state('');
   let searching = $state(false);
+  /** So many of each day are shown at first, and with each click more. */
+  const STEP = 6;
+  let shown = $state<Record<Age, number>>({ today: STEP, yesterday: STEP, older: STEP });
+  /** The open chat is always among them. */
+  const cut = (name: Age, chats: ChatSummary[]) => { const at = chats.findIndex((c) => c.id === app.chat?.id); return chats.slice(0, Math.max(shown[name], at + 1)); };
   const found = $derived(app.chats.filter((c) => !c.call && (!c.project || wanted.trim() !== '') && c.title.toLowerCase().includes(wanted.trim().toLowerCase())));
   const groups = $derived(
     ages.map((name) => ({ name, chats: found.filter((c) => age(c.updated) === name) })).filter((g) => g.chats.length),
@@ -34,10 +40,11 @@
   {#each groups as group (group.name)}
     <h3>{text[group.name]}</h3>
     <ul>
-      {#each group.chats as chat (chat.id)}
+      {#each wanted.trim() ? group.chats : cut(group.name, group.chats) as chat (chat.id)}
         <ChatRow {app} {chat} {onopen} />
       {/each}
     </ul>
+    {#if !wanted.trim() && cut(group.name, group.chats).length < group.chats.length}<button class="plain more" onclick={() => (shown[group.name] = cut(group.name, group.chats).length + STEP)}>{text.more}</button>{/if}
   {/each}
 </section>
 
@@ -49,4 +56,5 @@
   .none { padding: 12px 10px; }
   h3 { font-size: 13px; font-weight: 400; color: var(--muted); padding: 8px 11px 4px; }
   ul { list-style: none; margin: 0; padding: 0; }
+  .more { width: 100%; min-height: 30px; padding: 0 11px; border: 0; text-align: left; font-size: 13px; color: var(--action); }
 </style>

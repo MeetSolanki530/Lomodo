@@ -5,18 +5,18 @@ use std::{
     env,
     error::Error,
     fs::{self, File},
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Write},
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     thread,
     time::{Duration, Instant},
 };
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 const NO_WINDOW: u32 = 0x0800_0000;
 
@@ -67,6 +67,9 @@ impl Service {
                 if let Some(choice) = line.strip_prefix("tray ") {
                     crate::tray::show(&app, choice == "on");
                 }
+                if let Some(menu) = line.strip_prefix("menu ") {
+                    crate::tray::say(&app, menu);
+                }
                 if let Some(colour) = line.strip_prefix("colour ") {
                     crate::look::choose(&app, colour);
                 }
@@ -100,6 +103,16 @@ impl Service {
             thread::sleep(Duration::from_millis(30));
         }
         let _ = self.child.kill();
+    }
+}
+
+/// One line for the service, such as what was clicked in the menu next to the clock.
+pub fn tell(app: &AppHandle, line: &str) {
+    if let Some(state) = app.try_state::<Mutex<Option<Service>>>()
+        && let Some(service) = state.lock().unwrap().as_mut()
+        && let Some(input) = service.child.stdin.as_mut()
+    {
+        let _ = writeln!(input, "{line}").and_then(|()| input.flush());
     }
 }
 
