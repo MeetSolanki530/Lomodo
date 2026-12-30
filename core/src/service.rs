@@ -79,6 +79,9 @@ impl Service {
                 if let Some(what) = line.strip_prefix("call ") {
                     crate::call::tell(&app, what);
                 }
+                if line == "folder" {
+                    crate::folder::ask(&app);
+                }
                 if let Some(file) = line.strip_prefix("install ") {
                     crate::update::install(&app, file);
                 }

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { join, resolve } from 'node:path';
+import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OpenAI from 'openai';
 import { Turns } from '../../bridge/api/turns.ts';
@@ -81,6 +82,27 @@ describe('a request that names a model', () => {
     await service.ready;
     await pause(200);
     expect(service.status()).toMatchObject({ state: 'stopped', modelId: null, resting: null });
+  });
+
+  it('asks the window for the folder of a skill', async () => {
+    const pick = async (from: Service) => {
+      const answer = { text: '', headersSent: false, writeHead() { return this; }, end(text: string) { this.text = text; } };
+      const request = Object.assign(Readable.from([Buffer.from('[]')]), { url: '/call/pickSkill', method: 'POST', headers: { host: '127.0.0.1:1', 'content-type': 'application/json' } });
+      await from.handle(request as never, answer as never);
+      return JSON.parse(answer.text);
+    };
+    await start({});
+    expect(await pick(service)).toEqual({ result: 'browser' });
+    service.close();
+    const folder = join(home, 'boat-check');
+    mkdirSync(folder);
+    writeFileSync(join(folder, 'SKILL.md'), '---\nname: boat-check\ndescription: Checks boats.\n---\nLook.');
+    const answers = [folder, '', '?'];
+    service = createService({ onFolder: () => setTimeout(() => service.chosen(answers.shift()!), 5) });
+    await service.ready;
+    expect(await pick(service)).toMatchObject({ result: { name: 'boat-check' } });
+    expect(await pick(service)).toEqual({ result: null });
+    expect(await pick(service)).toEqual({ result: 'browser' });
   });
 
   it('wakes a model that nobody used for a while', async () => {

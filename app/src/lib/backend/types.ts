@@ -556,6 +556,8 @@ export interface Calls extends AgentCalls {
   removeSkill(name: string): Promise<void>;
   /** Looks into a ZIP file, a SKILL.md or the files of a folder. Nothing is kept yet. */
   lookAtSkill(files: SkillUpload[]): Promise<SkillDraft>;
+  /** Lets a person choose the folder of a skill. Null when they chose none, and 'browser' when only the browser can ask. */
+  pickSkill(): Promise<SkillDraft | null | 'browser'>;
   addSkill(draft: string, on: boolean): Promise<string>;
   addSkillFile(name: string, file: SkillUpload): Promise<void>;
   removeSkillFile(name: string, path: string): Promise<void>;

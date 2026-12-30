@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeZip } from '../../src/lib/zip.ts';
 import { expect, openPage, openPart, pickModel, test } from './app.ts';
@@ -60,6 +60,19 @@ for (const theme of ['light', 'dark'] as const) test(`skills: write one, try it 
   await open(page, 'Chat');
   await page.getByLabel('Message').fill('/');
   await expect(page.getByRole('option')).toHaveCount(1);
+});
+
+test('skills: without the window of the app, the browser asks for a folder', async ({ page, app }) => {
+  // The service of the installer always has a window, so the answer comes from here.
+  await page.route('**/app/call/pickSkill', (route) => route.fulfill({ json: { result: 'browser' } }));
+  await open(page, 'Skills');
+  const folder = join(app, 'boat-check');
+  mkdirSync(folder);
+  writeFileSync(join(folder, 'SKILL.md'), '---\nname: boat-check\ndescription: Checks boats.\n---\nLook.');
+  const chooser = page.waitForEvent('filechooser');
+  await button(page, 'Add a folder').click();
+  await (await chooser).setFiles(folder);
+  await expect(page.getByRole('dialog', { name: 'Add this skill?' })).toContainText('boat-check');
 });
 
 test('skills: / searches, the keys choose, and a whole line works at once', async ({ page }) => {

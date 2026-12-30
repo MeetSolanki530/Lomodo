@@ -6,7 +6,7 @@ import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SkillApi } from '../../bridge/api/skills.ts';
 import { briefed } from '../../bridge/briefing.ts';
-import { Skills, readHead, startOf, withPlaces } from '../../bridge/skills.ts';
+import { Skills, filesIn, readHead, startOf, withPlaces } from '../../bridge/skills.ts';
 import { Store } from '../../bridge/store.ts';
 import type { SkillUpload } from '../../src/lib/backend/types.ts';
 import { readZip, writeZip } from '../../src/lib/zip.ts';
@@ -37,6 +37,25 @@ describe('ZIP files', () => {
     await expect(readZip(zip, { files: 5, bytes: 15 })).rejects.toThrow('more than');
     await expect(readZip(bytes('no zip at all, only words'), { files: 5, bytes: 15 })).rejects.toThrow('no ZIP');
     await expect(readZip(zip.slice(20), { files: 5, bytes: 100 })).rejects.toThrow();
+  });
+});
+
+describe('a chosen folder', () => {
+  it('is read with its name, without what belongs to other tools', async () => {
+    const folder = join(home, 'Größe & more');
+    mkdirSync(join(folder, 'refs'), { recursive: true });
+    mkdirSync(join(folder, '.git'));
+    writeFileSync(join(folder, 'SKILL.md'), main('sizes'));
+    writeFileSync(join(folder, 'refs', 'a.txt'), 'ä');
+    writeFileSync(join(folder, '.git', 'config'), 'secret');
+    expect(filesIn(folder).map((f) => f.path).sort()).toEqual(['Größe & more/SKILL.md', 'Größe & more/refs/a.txt']);
+    expect(await skills.look(filesIn(folder))).toMatchObject({ name: 'sizes', files: [{ path: 'refs/a.txt', bytes: 2 }] });
+  });
+  it('is not read to its end when it is the wrong one', () => {
+    const folder = join(home, 'many');
+    mkdirSync(folder);
+    for (let i = 0; i < 501; i++) writeFileSync(join(folder, String(i)), '');
+    expect(() => filesIn(folder)).toThrow('500 files');
   });
 });
 

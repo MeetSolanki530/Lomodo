@@ -25,7 +25,7 @@ import { strings } from '../src/lib/strings.ts';
 import { write } from './api/whisper.ts';
 import { Dictation } from './dictation.ts';
 import { Store, checkSettings, createKey } from './store.ts';
-import { Skills } from './skills.ts';
+import { Skills, filesIn } from './skills.ts';
 import { SkillApi } from './api/skills.ts';
 import { CharacterApi } from './api/characters.ts';
 import { checkCharacter, shortFrom } from './characters.ts';
@@ -79,6 +79,8 @@ export interface Service {
   load(id: string): Promise<void>;
   /** Something was clicked in the menu next to the clock. */
   tray(id: string): Promise<void>;
+  /** The folder that was chosen in the window. Empty when nothing was, and '?' when Windows could not ask. */
+  chosen(folder: string): void;
   log: Log;
 }
 export interface Listeners {
@@ -94,10 +96,12 @@ export interface Listeners {
   onCall?(what: 'on' | 'off' | 'show'): void;
   /** Closes the app and runs this installer. Only the window can do that. */
   onInstall?(file: string): void;
+  /** Asks for a folder, in the usual window of Windows. The answer comes with 'chosen'. */
+  onFolder?(): void;
 }
 
 /** Everything behind the page: models, engine, API, chats and settings. */
-export function createService({ onStatus, onSettings, onCall, onInstall, onMenu, window = false, keys }: Listeners = {}): Service {
+export function createService({ onStatus, onSettings, onCall, onInstall, onFolder, onMenu, window = false, keys }: Listeners = {}): Service {
   const home = folders();
   const store = new Store(join(home.data, 'app.db'), { folder: home.models });
   const listeners = new Set<ServerResponse>();
@@ -158,6 +162,8 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onMenu,
   const updater = new Updater(join(homeFolder(), 'updates'), () => send('update'), onInstall);
   if (onInstall) updater.watch(() => store.settings().updates);
   let built = false;
+  let picking: Promise<string> | undefined;
+  let chosen = (_folder: string) => {};
   let dictation: Dictation | undefined;
   const gateway = new Gateway(store, () => store.settings().key, () => library.models(), () => (store.settings().autoLoad ? (id) => load(id, 'bring') : null), new Files(join(home.data, 'files')));
   const engine: Engine = new Engine(() => setup.root, home.data, join(home.logs, 'engine.log'), () => store.settings(), gateway, () => { send('status'); if (built) { tell(); menu(); onStatus?.(engine.status); dictation?.tell(); } });
@@ -278,6 +284,12 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onMenu,
       renamed(name, null);
     },
     lookAtSkill: (files) => skills.look(files),
+    async pickSkill() {
+      if (!onFolder) return 'browser';
+      picking ??= new Promise<string>((resolve) => { chosen = (folder) => { picking = undefined; resolve(folder); }; onFolder(); });
+      const folder = await picking;
+      return folder === '?' ? 'browser' : folder ? skills.look(filesIn(folder)) : null;
+    },
     addSkill: (draft, on) => skills.add(draft, on),
     addSkillFile: (name, { path, data }) => skills.addFile(name, path, Buffer.from(data, 'base64')),
     removeSkillFile: (name, path) => skills.removeFile(name, path),
@@ -485,7 +497,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onMenu,
     void gateway.call(request, socket, head);
   };
   return {
-    handle, upgrade, ready, tray, log, close() { log.add('app', 'Lomodo ended'); log.close(); built = false; stop(); agents.book.close(); store.close(); },
+    handle, upgrade, ready, tray, chosen: (folder) => chosen(folder), log, close() { log.add('app', 'Lomodo ended'); log.close(); built = false; stop(); agents.book.close(); store.close(); },
     status: () => engine.status, settings: () => store.settings(), models: () => library.models(), load,
   };
 }

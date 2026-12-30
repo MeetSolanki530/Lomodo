@@ -2,6 +2,8 @@
 //! The window of the app. Everything else is done by the service it starts.
 
 mod call;
+mod farewell;
+mod folder;
 mod job;
 mod look;
 mod service;
@@ -50,6 +52,11 @@ fn main() {
     app.run(|app, event| match event {
         // No code means that the last window was closed. "Quit" gives one.
         RunEvent::ExitRequested { code: None, api, .. } if tray::is_on() => api.prevent_exit(),
+        RunEvent::WindowEvent { label, event: WindowEvent::CloseRequested { api, .. }, .. } if label == "main" => {
+            if farewell::play(app, |app| drop(app.get_webview_window("main").map(|w| w.destroy()))) {
+                api.prevent_close();
+            }
+        }
         RunEvent::WindowEvent { event: WindowEvent::Focused(_), .. } => call::follow(app),
         // Without its page the call is over, and the small window must not keep the app alive.
         RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == "main" => call::tell(app, "off"),

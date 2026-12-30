@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import type { NewSkill, Skill, SkillDraft, SkillFile, SkillUpload } from '../src/lib/backend/types.ts';
 import { tokensIn } from '../src/lib/format.ts';
 import { type Entry, readZip, writeZip } from '../src/lib/zip.ts';
@@ -323,6 +323,27 @@ function clean(path: string): string {
   const parts = path.replaceAll('\\', '/').split('/').filter((p) => p && p !== '.');
   if (!parts.length || /^([a-z]:|\/)/i.test(path) || path.startsWith('\\') || parts.some((p) => p === '..' || NO_FILE.test(p))) wrong(`'${path}' is not possible as the place of a file.`);
   return parts.join('/');
+}
+
+/** Everything in a folder that a person chose. It stops at the limits, because it may be the wrong folder, or a whole disk. */
+export function filesIn(folder: string): SkillUpload[] {
+  const found: SkillUpload[] = [];
+  let bytes = 0;
+  const visit = (at: string, path: string) => {
+    for (const entry of readdirSync(at, { withFileTypes: true })) {
+      if (SKIP.has(entry.name)) continue;
+      const file = join(at, entry.name);
+      const inside = path ? `${path}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) visit(file, inside);
+      else if (entry.isFile()) {
+        if (found.length === LIMITS.files) wrong(`${LIMITS.files} files are possible.`);
+        if ((bytes += statSync(file).size) > LIMITS.bytes) wrong('A skill can have 30 MB.');
+        found.push({ path: inside, data: readFileSync(file, 'base64') });
+      }
+    }
+  };
+  visit(folder, basename(folder));
+  return found;
 }
 
 /** Files of one skill, wherever it lies in a ZIP file or folder. */

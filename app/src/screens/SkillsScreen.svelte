@@ -23,6 +23,12 @@
     if (!all.length) return;
     await app.attempt(async () => { draft = await app.backend.lookAtSkill(await Promise.all(all.map(async (f) => ({ path: f.webkitRelativePath || f.name, data: await read(f) })))); });
   }
+  /** Windows asks for the folder. The browser would ask once more, in its own look, so it is only used without the window of the app. */
+  const pick = () => app.attempt(async () => {
+    const found = await app.backend.pickSkill();
+    if (found === 'browser') folder!.click();
+    else if (found) draft = found;
+  });
 </script>
 
 {#if app.skill === '' || open}
@@ -33,7 +39,7 @@
     <header>
       {#if app.skills.length}<input type="search" aria-label={text.search} placeholder={text.search} bind:value={wanted} />{/if}
       <span></span>
-      <button class="opener" onclick={() => folder!.click()}><Icon name="folder" />{text.addFolder}</button>
+      <button class="opener" onclick={pick}><Icon name="folder" />{text.addFolder}</button>
       <button class="opener" onclick={() => file!.click()}><Icon name="file" />{text.add}</button>
       {#if app.skills.length}<button class="primary opener" onclick={() => (app.skill = '')}><Icon name="plus" />{text.create}</button>{/if}
     </header>

@@ -215,11 +215,14 @@ async function main() {
   // The window reads these lines (core/src/service.rs). The first one must be the address.
   let told = false;
   let drawn: Menu | undefined;
-  const { service, address } = await open({ window: true, onSettings: tray, onCall: (what) => console.log(`call ${what}`), onInstall: (file) => console.log(`install ${file}`), onMenu: (menu) => { drawn = menu; if (told) console.log(`menu ${JSON.stringify(menu)}`); } });
+  const { service, address } = await open({ window: true, onSettings: tray, onCall: (what) => console.log(`call ${what}`), onInstall: (file) => console.log(`install ${file}`), onFolder: () => console.log('folder'), onMenu: (menu) => { drawn = menu; if (told) console.log(`menu ${JSON.stringify(menu)}`); } });
   seat.tell(address);
   untilClosed(() => { service.close(); process.exit(0); });
-  // The window writes back what was clicked in the menu next to the clock (core/src/tray.rs).
-  createInterface({ input: process.stdin }).on('line', (line) => { if (line.startsWith('tray ')) void service.tray(line.slice(5)); });
+  // The window writes back what was clicked in the menu next to the clock (core/src/tray.rs), and which folder was chosen (core/src/folder.rs).
+  createInterface({ input: process.stdin }).on('line', (line) => {
+    if (line.startsWith('tray ')) void service.tray(line.slice(5));
+    if (line.startsWith('folder ')) service.chosen(line.slice(7));
+  });
   // The reason of a crash is in the log too, and not only in service.log.
   process.on('uncaughtExceptionMonitor', (error) => { service.log.add('app', `Crash: ${error.stack ?? error}`, 'error'); service.log.flush(); });
   console.log(`ready ${address}`);

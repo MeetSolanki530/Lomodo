@@ -34,6 +34,8 @@
   /** The logo comes together once for each window, and never for somebody who wants no movement. */
   let opening = $state(!sessionStorage.getItem('opened') && !matchMedia('(prefers-reduced-motion: reduce)').matches);
   sessionStorage.setItem('opened', 'yes');
+  /** The window says so before it closes. It asks Windows itself whether movement is wanted. */
+  let closing = $state(false);
   // Each screen has its own address, so reload, Back and Forward work.
   const fromAddress = () => {
     const [, project] = /^\/project\/([\w-]+)$/.exec(location.pathname) ?? [];
@@ -48,7 +50,9 @@
   });
   onMount(() => {
     app.start();
-    return () => app.close();
+    const leave = () => (closing = true);
+    addEventListener('lomodo-closing', leave);
+    return () => { removeEventListener('lomodo-closing', leave); app.close(); };
   });
 
   $effect(() => {
@@ -140,7 +144,8 @@
 
 <svelte:head><title>{identity.name}</title></svelte:head>
 <svelte:window onkeydown={shortcut} onpopstate={fromAddress} />
-{#if opening}<Opening ready={app.settings !== null} ondone={() => (opening = false)} />{/if}
+{#if closing}<Opening closing ready ondone={() => (closing = false)} />
+{:else if opening}<Opening ready={app.settings !== null} ondone={() => (opening = false)} />{/if}
 
 <div class="frame">
  <div class="middle">

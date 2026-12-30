@@ -134,6 +134,17 @@ test('appearance: every font of the list is really used', async ({ page }) => {
   expect(seen.size).toBe(6);
 });
 
+test('closing: the logo comes back, and leaves before the window does', async ({ page }) => {
+  await start(page);
+  await page.evaluate(() => dispatchEvent(new Event('lomodo-closing')));
+  const logo = page.locator('.opening.closing .ground');
+  await expect(logo).toBeVisible();
+  // The window waits 520 ms (core/src/farewell.rs). By then the logo has to be gone.
+  const length = await page.evaluate(() => Math.max(...document.getAnimations().map((a) => Number(a.effect!.getComputedTiming().endTime))));
+  expect(length).toBeLessThanOrEqual(500);
+  await expect(logo).toHaveCSS('opacity', '0');
+});
+
 test('appearance: the widest font and the largest text fit a small window on every page', async ({ page }) => {
   await page.setViewportSize({ width: 620, height: 700 });
   await start(page);

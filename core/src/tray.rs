@@ -91,7 +91,11 @@ fn chosen(app: &AppHandle, id: &str) {
     match id {
         "" => {}
         "open" => crate::show(app),
-        "quit" => app.exit(0),
+        "quit" => {
+            if !crate::farewell::play(app, |app| app.exit(0)) {
+                app.exit(0);
+            }
+        }
         _ => {
             // The service opens the page in the window, also in one that is only being made.
             crate::service::tell(app, &format!("tray {id}"));

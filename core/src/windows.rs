@@ -13,7 +13,7 @@ use windows_sys::{
             Shell::{DefSubclassProc, SetWindowSubclass, ShellExecuteW},
             WindowsAndMessaging::{
                 CreateIcon, DestroyIcon, EnumThreadWindows, GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, HICON, ICON_BIG, IDRETRY, IDYES, MB_ICONERROR, MB_ICONWARNING, MB_RETRYCANCEL, MB_YESNO, MessageBoxW,
-                SW_SHOWNORMAL, SendMessageW, WM_CLOSE, WM_SETICON,
+                SPI_GETCLIENTAREAANIMATION, SW_SHOWNORMAL, SendMessageW, SystemParametersInfoW, WM_CLOSE, WM_SETICON,
             },
         },
     },
@@ -96,6 +96,14 @@ pub fn is_ours_in_front() -> bool {
         GetWindowThreadProcessId(GetForegroundWindow(), &mut process);
         process == GetCurrentProcessId()
     }
+}
+
+/// Whether Windows shows animations. The page follows the same setting.
+pub fn shows_movement() -> bool {
+    let mut on: BOOL = 1;
+    // SAFETY: Windows writes one BOOL, and it lives during the call.
+    unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) };
+    on != 0
 }
 
 pub fn tell(title: &str, text: &str) {

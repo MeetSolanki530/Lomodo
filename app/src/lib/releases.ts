@@ -11,7 +11,8 @@ export const release: { version: string; date: string; changes: string[] } = {
     'Drag the border between two areas to make one wider.',
     'Chats with characters stand in the menu, chats get their name after one or two messages, and a branched chat says where it came from.',
     'The API page is one compact list, with the base URL and the key at the top.',
-    'New icons in colour that move, and a logo that comes together when the app opens.',
+    'New icons in colour that move, and a logo that comes together when the app opens and leaves when it closes.',
+    'Adding the folder of a skill opens the usual window of Windows, without a second question.',
   ],
 };
 export const version = release.version;
