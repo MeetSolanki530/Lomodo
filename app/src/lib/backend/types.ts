@@ -346,7 +346,7 @@ export interface Settings {
   textSize: 'small' | 'medium' | 'large' | 'largest';
   chatWidth: 'narrow' | 'wide' | 'full';
   font: 'atkinson' | 'windows' | 'calibri' | 'verdana' | 'georgia' | 'dyslexic';
-  /** Black on white or white on black, with lines that stand out. */
+  /** Text that stands out more. The ground stays as it is. */
   contrast: boolean;
   messageStyle: 'standard' | 'bubbles' | 'plain';
   /** Shows when a message was sent, and how long an answer took. */

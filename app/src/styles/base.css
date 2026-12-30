@@ -118,8 +118,9 @@ option[data-font='dyslexic'] { font-family: 'OpenDyslexic'; }
 /* Its small letters are taller. This way they are as tall as those of the usual font, and the same sizes fit. */
 :root[data-font='dyslexic'] { --font: 'OpenDyslexic', 'Atkinson Hyperlegible Next Variable', 'Segoe UI', sans-serif; font-size-adjust: 0.5; }
 :root[data-font] :is(code, pre) { font-size-adjust: none; }
-:root[data-accent][data-contrast='high'] { --surface: #ffffff; --panel: #ffffff; --code: #ffffff; --text: #000000; --muted: #2c2f2c; --line: #7f837f; --line-strong: #3a3d3a; }
-:root[data-accent][data-contrast='high'][data-theme='dark'] { --surface: #0c0d0c; --ground: #000000; --panel: #141514; --code: #000000; --text: #ffffff; --muted: #dde0dd; --line: #7f847f; --line-strong: #b9bdb9; }
+/* Only the letters stand out more. Every ground keeps its colour. */
+:root[data-accent][data-contrast='high'] { --text: #000000; --muted: #1f221f; }
+:root[data-accent][data-contrast='high'][data-theme='dark'] { --text: #ffffff; --muted: #eceeec; }
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
 /* Windows pulls a page along at its end, like rubber. The window of a program stands still. */

@@ -35,9 +35,9 @@
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .name { font-weight: 600; }
   .warn { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
-  /* Amber stands for the processor, red for what does not work. */
-  .warn::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 2px; background: var(--spill); }
-  .warn.none::before { background: var(--danger); }
+  /* A tortoise for the processor, a stop sign for what does not work. The words beside it say the same. */
+  .warn::before { content: '🐢' / ''; margin-right: 6px; font-family: 'Segoe UI Emoji', sans-serif; font-size: 12px; }
+  .warn.none::before { content: '⛔' / ''; }
   p.warn { margin-top: 10px; }
   .load { color: var(--action); font-weight: 600; }
   .size { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }

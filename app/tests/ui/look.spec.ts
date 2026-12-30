@@ -80,8 +80,11 @@ for (const theme of ['Light', 'Dark']) test(`appearance: bubbles, like a page, t
   expect(await page.evaluate(() => { const row = document.querySelector('footer .facts')!.getBoundingClientRect(); return [...document.querySelectorAll('footer .facts div')].map((e) => e.getBoundingClientRect()).filter((b) => b.top < row.bottom - 2 && b.right > row.right + 1).length; })).toBe(0);
   await page.screenshot({ path: `shots/look-page-${theme.toLowerCase()}.png` });
   await openPage(page, 'Settings');
+  const grounds = () => page.evaluate(() => ['--surface', '--ground', '--panel', '--code', '--line'].map((name) => getComputedStyle(document.documentElement).getPropertyValue(name)).join());
+  const before = await grounds();
   await page.getByLabel('Higher contrast').check();
   await expect(page.locator('html')).toHaveAttribute('data-contrast', 'high');
+  expect(await grounds()).toBe(before);
   expect(await colour('body', 'color')).toBe(theme === 'Light' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)');
   await page.getByRole('radiogroup', { name: 'Messages' }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: `shots/look-settings-${theme.toLowerCase()}.png` });
