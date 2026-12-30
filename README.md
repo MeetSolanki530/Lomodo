@@ -49,6 +49,8 @@ Thinking is set in the menu of the model: on or off, or low, medium and high for
 
 Under **Settings > Appearance** you write the first name for the greeting, and choose the theme, the colour, the text size and width of chats, one of six fonts, and higher contrast. Drag the border between two areas to make one wider. Messages can stand in bubbles, like in a messenger, or like a page with the questions as headings. If you want, each one shows its time and how long the answer took.
 
+![The same chat in six colours, dark and light](docs/colours.png)
+
 ### Skills
 
 A skill is a page of instructions for one kind of work, such as "turn a receipt into a table". It is a folder with a `SKILL.md`, the [open format](https://agentskills.io) that other tools use too. Write your own under **Skills**, or add one from a file or folder. You see everything in it before it is switched on.
@@ -97,9 +99,13 @@ Small models make mistakes, such as a wrong number in a file. Look at the steps 
 
 Right-click it to load or unload a model, to pause the server for other apps, to copy its base URL and key, or to open the logs.
 
+![The menu of the icon next to the clock, with models and the server](docs/tray.png)
+
 ### Logs
 
 **Settings**, **Logs** shows what the app, the API and the engine do, while it happens. You can show only problems, or search. Your key and the texts of your chats are not written there. The files are in `%USERPROFILE%\.lomodo\logs`.
+
+![Requests of other apps to the local API, with status and time](docs/logs.png)
 
 ### Write in any program by speaking
 
