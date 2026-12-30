@@ -92,6 +92,29 @@ for (const theme of ['Light', 'Dark']) test(`appearance: bubbles, like a page, t
   await page.screenshot({ path: `shots/look-contrast-${theme.toLowerCase()}.png` });
 });
 
+test('the greeting uses the first name, which can be changed or left out', async ({ page }) => {
+  const greeting = page.locator('h1.ask');
+  await expect(greeting).toContainText('User');
+  await openPart(page, 'Appearance');
+  const name = page.getByLabel('Your first name');
+  await expect(name).toHaveValue('User');
+  await name.fill('Priya Sharma');
+  await name.press('Tab');
+  // Only the first one is kept.
+  await expect(name).toHaveValue('Priya');
+  await openPage(page, 'Chat');
+  await expect(greeting).toContainText('Priya');
+  await expect(greeting).not.toContainText('Sharma');
+  await page.screenshot({ path: 'shots/greeting-name.png' });
+  await page.reload();
+  await expect(greeting).toContainText('Priya');
+  await openPart(page, 'Appearance');
+  await name.fill('');
+  await name.press('Tab');
+  await openPage(page, 'Chat');
+  await expect(greeting).not.toContainText(/Priya|User| ,/);
+});
+
 test('appearance: every font of the list is really used', async ({ page }) => {
   await openPart(page, 'Appearance');
   const list = page.getByLabel('Font', { exact: true });

@@ -47,7 +47,7 @@ Thinking is set in the menu of the model: on or off, or low, medium and high for
 
 ### Make it look the way you like
 
-Under **Settings > Appearance** you choose the theme, the colour, the text size and width of chats, one of six fonts, and higher contrast. Drag the border between two areas to make one wider. Messages can stand in bubbles, like in a messenger, or like a page with the questions as headings. If you want, each one shows its time and how long the answer took.
+Under **Settings > Appearance** you write the first name for the greeting, and choose the theme, the colour, the text size and width of chats, one of six fonts, and higher contrast. Drag the border between two areas to make one wider. Messages can stand in bubbles, like in a messenger, or like a page with the questions as headings. If you want, each one shows its time and how long the answer took.
 
 ### Skills
 

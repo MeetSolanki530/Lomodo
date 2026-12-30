@@ -30,8 +30,8 @@
   const ended = $derived(app.call?.state === 'ended' ? app.call : null);
   /** Could be called again, after its model is loaded. */
   const again = $derived(app.canTalk || (ended !== null && own.some((m) => m.id === ended.model.id)));
-  const greetings = strings.greetings(new Date().getHours());
-  const greeting = greetings[Math.floor(Math.random() * greetings.length)];
+  const any = Math.random();
+  const greeting = $derived.by(() => { const all = strings.greetings(new Date().getHours(), app.settings?.userName); return all[Math.floor(any * all.length)]; });
   const loads = $derived(app.loading !== null && own.some((m) => m.id === app.loading!.id));
   /** Without a model the button opens the list of them, at the top of the page. */
   function begin() {

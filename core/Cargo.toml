@@ -3,7 +3,7 @@ members = ["cli"]
 
 [package]
 name = "core"
-version = "1.7.1"
+version = "1.7.2"
 license = "MIT"
 edition = "2024"
 rust-version = "1.90"

@@ -87,6 +87,7 @@
       {@render row(speak.startup, 'startup', speak.startupHelp, startup)}
     </section>
     {:else if app.part === 'look'}<section>
+      {@render row(text.userName, 'user-name', text.userNameHelp, userName)}
       {@render row(text.theme, '', '', theme)}
       {@render row(text.accent, '', '', colour)}
       {@render row(text.tint, '', '', tint)}
@@ -188,6 +189,7 @@
     <option value="tray">{text.stay}</option>
   </select>
 {/snippet}
+{#snippet userName()}<input id="user-name" aria-describedby="user-name-help" maxlength="40" autocomplete="off" spellcheck="false" value={s!.userName} onchange={(e) => { const name = e.currentTarget.value.trim().split(/\s+/)[0]!; e.currentTarget.value = name; void app.change({ userName: name }); }} />{/snippet}
 {#snippet theme()}<Choice label={text.theme} options={['system', 'light', 'dark']} names={text.themes} value={s!.theme} onpick={(name) => app.change({ theme: name })} />{/snippet}
 
 <style>
@@ -213,7 +215,7 @@
   .about { flex: 1 1 260px; min-width: 0; }
   .about p { margin-top: 2px; font-size: 13px; }
   .control { flex: none; display: flex; align-items: center; gap: 8px; }
-  .control select { width: 210px; }
+  .control select, #user-name { width: 210px; }
   :global(:root[data-font='dyslexic']) .control select { width: 270px; }
   .about a { font-size: 13px; color: var(--action); }
   .amount { font-size: 13px; font-variant-numeric: tabular-nums; }

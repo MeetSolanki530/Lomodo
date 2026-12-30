@@ -358,6 +358,8 @@ export interface Settings {
   messageStyle: 'standard' | 'bubbles' | 'plain';
   /** Shows when a message was sent, and how long an answer took. */
   times: boolean;
+  /** The first name of the person, for the greeting. Empty is a greeting without a name. */
+  userName: string;
   /** The model that is loaded when the app starts, so that the chat need not ask. Empty is none. */
   startModel: string;
   /** The list of chats is shown beside the chat. */

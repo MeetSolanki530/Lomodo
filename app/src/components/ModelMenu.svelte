@@ -65,6 +65,7 @@
   /* A tortoise for the processor, a stop sign for what does not work. The words beside it say the same. */
   .warn::before { content: '🐢' / ''; margin-right: 6px; font-family: 'Segoe UI Emoji', sans-serif; font-size: 11px; }
   .warn.none::before { content: '⛔' / ''; }
+  .row:has(.warn) { padding-top: 5px; }
   .none { padding: 8px 10px; }
   /* It lies over the row of the model in use, because a button cannot hold another one. */
   .room { width: 62px; flex: none; }

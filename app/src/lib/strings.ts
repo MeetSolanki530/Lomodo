@@ -78,10 +78,15 @@ export const strings = {
   },
   edge: { name: 'Width of this part', help: 'Drag to make it wider or narrower. A double click brings the usual width back.' },
   /** At the start of a chat or a call. One of them is shown. */
-  greetings: (hour: number) => [
-    hour < 5 ? 'Still awake? Let us think it through together.' : hour < 12 ? 'Good morning. What are we starting with today?' : hour < 18 ? 'Good afternoon. What are you working on?' : 'Good evening. What is still on your mind?',
-    'Hello, how are you today?', 'What would you like to think through together?', 'Hey, how is it going? What can we work on?', 'What have you been wondering about lately?', 'Where would you like to begin?',
-  ],
+  greetings: (hour: number, name = '') => {
+    // Only the first name, and without one the sentences stand alone.
+    const first = name.trim().split(/\s+/)[0]!;
+    const [after, end] = first ? [` ${first}`, `, ${first}`] : ['', ''];
+    return [
+      hour < 5 ? `Still awake${end}? Let us think it through together.` : hour < 12 ? `Good morning${end}. What are we starting with today?` : hour < 18 ? `Good afternoon${end}. What are you working on?` : `Good evening${end}. What is still on your mind?`,
+      `Hello${after}, how are you today?`, `What would you like to think through${end || ' together'}?`, `Hey${after}, how is it going? What can we work on?`, `What have you been wondering about lately${end}?`, `Where would you like to begin${end}?`,
+    ];
+  },
   chat: {
     noVoice: 'Windows has no voice. Add one in the Windows settings under Time & language, Speech.',
     input: 'Message', hint: 'Ask a question',
@@ -359,7 +364,7 @@ export const strings = {
   settings: {
     back: 'Back to all settings',
     parts: { models: 'Running a model', sound: 'Sound', dictation: 'Dictation', ratings: 'Learning from ratings', apps: 'Other apps and closing', look: 'Appearance', updates: 'Updates', logs: 'Logs' },
-    about: { models: 'Context length, thinking, memory and the model folder', sound: 'Microphone, voice and reading aloud', dictation: 'Write in any program by speaking', ratings: 'Follow your ratings, or save them as a file', apps: 'Models that apps ask for, closing the window, starting with Windows', look: 'Theme, colours, font, text size and messages', updates: 'New versions, and what is new in this one', logs: 'What the app, the API and the engine do, while it happens' },
+    about: { models: 'Context length, thinking, memory and the model folder', sound: 'Microphone, voice and reading aloud', dictation: 'Write in any program by speaking', ratings: 'Follow your ratings, or save them as a file', apps: 'Models that apps ask for, closing the window, starting with Windows', look: 'Your name, theme, colours, font and messages', updates: 'New versions, and what is new in this one', logs: 'What the app, the API and the engine do, while it happens' },
     folder: 'Model folder', open: 'Open', context: 'Context length', contextHelp: 'How much of a chat the model can see. Longer uses more memory.',
     tokens: (n: string) => `${n} tokens`, idle: 'Unload when not used', idleHelp: 'Frees the memory. The next message or request loads the model again.', never: 'Never', minutes: (n: number) => (n === 1 ? 'After 1 minute' : n === 60 ? 'After 1 hour' : `After ${n} minutes`),
     think: 'Longest thinking', thinkHelp: 'After this the model must start its answer.', noLimit: 'No limit',
@@ -368,6 +373,7 @@ export const strings = {
     autoLoadHelp: 'The model in use finishes its answers first. The app waits until the new one is ready.', autoRefuseHelp: 'Only you choose the model.',
     closing: 'Closing the window', stopAll: 'Stops everything', stay: 'Keeps the API running',
     stopHelp: 'The model is unloaded and other apps lose the API.', stayHelp: 'Open or quit Lomodo with its icon next to the clock.',
+    userName: 'Your first name', userNameHelp: 'For the greeting in chats and calls. It stays on this PC, and the model does not get it.',
     theme: 'Theme', themes: { system: 'Same as Windows', light: 'Light', dark: 'Dark' }, accent: 'Colour', iconAccent: 'Logo and taskbar icon', iconHelp: 'Also for the shortcuts. An icon pinned to the taskbar changes when you sign in to Windows again.', cliAccent: 'Text in a terminal', sameColour: 'Same as the app', accents: { green: 'Green', olive: 'Olive', teal: 'Teal', blue: 'Blue', indigo: 'Indigo', purple: 'Purple', pink: 'Pink', brown: 'Brown', grey: 'Grey' }, anyColour: 'Any other colour', tint: 'Colour in the window', tints: { little: 'A little', normal: 'Some', medium: 'A lot' },
     textSize: 'Text size', textSizeHelp: 'In chats and the message box.', textSizes: { small: 'Small', medium: 'Medium', large: 'Large', largest: 'Largest' }, chatWidth: 'Chat width', chatWidths: { narrow: 'Narrow', wide: 'Wide', full: 'Full window' },
     font: 'Font', fontHelp: 'OpenDyslexic is made for people with dyslexia.', fonts: { atkinson: 'Atkinson Hyperlegible', windows: 'Segoe UI, as in Windows', calibri: 'Calibri', verdana: 'Verdana', georgia: 'Georgia, as in books', dyslexic: 'OpenDyslexic' },

@@ -1306,8 +1306,8 @@ test('settings stay after a restart of the page', async ({ page }) => {
   await openPart(page, 'Updates');
   await expect(page.getByText('llama.cpp 9.9.9 (b999)')).toBeVisible();
   // Only what is new in this version.
-  await expect(page.getByText(/^Dictation is quicker/)).toBeVisible();
-  await expect(page.getByText(/^1\.7\.0/)).toHaveCount(0);
+  await expect(page.getByText(/^A shorter menu/)).toBeVisible();
+  await expect(page.getByText(/^1\.7\.[01]/)).toHaveCount(0);
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await openPart(page, 'Running a model');
@@ -1381,6 +1381,27 @@ test.describe('at the first start', () => {
     await page.reload();
     await expect(nav.getByText('My models')).toBeVisible();
   });
+});
+
+test('the logo comes together once when the window opens, and leaves nothing behind', async ({ page, context }) => {
+  const fresh = await context.newPage();
+  await fresh.goto(page.url(), { waitUntil: 'commit' });
+  const logo = fresh.locator('.opening');
+  await expect(logo).toBeAttached();
+  // Nobody waits for it: the page below can be used at once.
+  expect(await logo.evaluate((e) => getComputedStyle(e).pointerEvents)).toBe('none');
+  await expect(logo).toHaveCount(0, { timeout: 5000 });
+  // The signs of the menu come to rest too. Then nothing moves any more.
+  await expect.poll(() => fresh.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length), { timeout: 8000 }).toBe(0);
+  await fresh.reload();
+  await expect(fresh.getByRole('navigation')).toBeVisible();
+  await expect(logo).toHaveCount(0);
+  await fresh.emulateMedia({ reducedMotion: 'reduce' });
+  await fresh.evaluate(() => sessionStorage.clear());
+  await fresh.reload();
+  await expect(fresh.getByRole('navigation')).toBeVisible();
+  await expect(logo).toHaveCount(0);
+  await fresh.close();
 });
 
 test('the borders between two areas can be dragged, and stay where they were left', async ({ page }) => {

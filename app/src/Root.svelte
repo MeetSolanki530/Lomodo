@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import CallPop from './components/call/CallPop.svelte';
   import Icon from './components/Icon.svelte';
+  import Opening from './components/Opening.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import StatusBar from './components/StatusBar.svelte';
   import PlayTabs from './components/PlayTabs.svelte';
@@ -30,6 +31,9 @@
 
   const screens = ['chat', 'talk', 'downloads', 'models', 'characters', 'agents', 'skills', 'transcribe', 'embeddings', 'decisions', 'api', 'settings'] as const;
   const app = new App(createBackend());
+  /** The logo comes together once for each window, and never for somebody who wants no movement. */
+  let opening = $state(!sessionStorage.getItem('opened') && !matchMedia('(prefers-reduced-motion: reduce)').matches);
+  sessionStorage.setItem('opened', 'yes');
   // Each screen has its own address, so reload, Back and Forward work.
   const fromAddress = () => {
     const [, project] = /^\/project\/([\w-]+)$/.exec(location.pathname) ?? [];
@@ -136,6 +140,7 @@
 
 <svelte:head><title>{identity.name}</title></svelte:head>
 <svelte:window onkeydown={shortcut} onpopstate={fromAddress} />
+{#if opening}<Opening ready={app.settings !== null} ondone={() => (opening = false)} />{/if}
 
 <div class="frame">
  <div class="middle">

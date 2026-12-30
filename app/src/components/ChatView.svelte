@@ -15,7 +15,7 @@
   const chatty = $derived(app.models.filter((m) => m.chats));
   const messages = $derived(app.chat?.messages ?? []);
   /** Another one for each new chat. */
-  const greeting = $derived.by(() => { void app.chat?.id; const all = strings.greetings(new Date().getHours()); return all[Math.floor(Math.random() * all.length)]; });
+  const greeting = $derived.by(() => { void app.chat?.id; const all = strings.greetings(new Date().getHours(), app.settings?.userName); return all[Math.floor(Math.random() * all.length)]; });
 
   /** Pictures and long answers change the height later than the text. */
   function watchHeight(column: HTMLElement) {

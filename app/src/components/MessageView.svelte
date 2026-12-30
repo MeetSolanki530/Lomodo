@@ -158,7 +158,7 @@
   form p { font-size: 13px; }
   .choices { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
   .bubble { padding: 10px 16px; background: var(--hover); border-radius: 8px; font-size: calc(16px * var(--scale, 1)); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-  img { display: block; max-width: 100%; max-height: 180px; border-radius: 4px; }
+  img { display: block; max-width: 100%; max-height: 180px; border: 1px solid var(--line); border-radius: 4px; }
   .answer { min-width: 0; padding-top: 16px; }
   .played { position: relative; margin-top: 12px; padding-top: 5px; padding-left: 46px; }
   .of { position: absolute; top: 0; left: 0; }
