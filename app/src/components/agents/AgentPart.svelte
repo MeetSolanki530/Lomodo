@@ -58,6 +58,6 @@
   .tabs [aria-selected='true'] { color: var(--text); font-weight: 600; border-bottom-color: var(--action); }
   .field { display: grid; gap: 6px; }
   .field > span { font-size: 13px; color: var(--muted); }
-  .said { --text: 15px; }
+  .said { --size: 15px; }
   .facts { font-size: 13px; }
 </style>

@@ -1,6 +1,21 @@
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { accents, brandOf, contrast, isOwn, shadesOf } from '../../src/lib/accent.ts';
+import { accents, brandOf, contrast, dress, isOwn, shadesOf } from '../../src/lib/accent.ts';
+import { sentAt } from '../../src/lib/format.ts';
+
+it('sets the look of texts, and falls back when a value is unknown', () => {
+  const { dataset } = document.documentElement;
+  dress({ textSize: 'large', chatWidth: 'wide', font: 'dyslexic', messageStyle: 'bubbles', contrast: true });
+  expect({ ...dataset }).toMatchObject({ size: 'large', width: 'wide', font: 'dyslexic', messages: 'bubbles', contrast: 'high' });
+  expect(JSON.parse(localStorage.getItem('look')!)).toEqual({ font: 'dyslexic', contrast: true });
+  dress({ textSize: 'huge' as 'large', font: undefined });
+  expect({ ...dataset }).toMatchObject({ size: 'medium', width: 'narrow', font: 'atkinson', messages: 'standard', contrast: 'normal' });
+});
+
+it('names the day of a message only when it was not today', () => {
+  const now = new Date(2026, 11, 30, 14, 5).getTime();
+  expect([sentAt(now - 60_000, now), sentAt(now - 86_400_000, now)]).toEqual(['14:04', '29 Dec 2026, 14:05']);
+});
 
 it('makes any picked colour readable, and leaves a good one as it is', () => {
   for (const picked of ['#ffffff', '#000000', '#ffe600', '#00ff00', '#101040', '#ff0000', '#8080ff', '#c2571a']) {

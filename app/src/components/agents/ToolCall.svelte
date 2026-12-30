@@ -74,7 +74,7 @@
   :is(.failed, .refused) .state { color: var(--danger); }
   .inside { display: grid; gap: 6px; padding: 2px 10px 10px; }
   .inside :is(label, .label) { font-size: 13px; color: var(--muted); }
-  .said { --text: 14px; }
+  .said { --size: 14px; }
   textarea { width: 100%; min-height: 60px; max-height: 260px; field-sizing: content; padding: 8px 10px; resize: vertical; background: var(--code); border: 1px solid var(--line-strong); border-radius: 4px; font: 12px/1.5 var(--mono); }
   .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
   .buttons .plain { padding: 4px 8px; }

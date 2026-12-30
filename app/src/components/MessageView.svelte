@@ -3,7 +3,7 @@
   import Face from './Face.svelte';
   import MadeFile from './MadeFile.svelte';
   import Rate from './Rate.svelte';
-  import { seconds } from '../lib/format.ts';
+  import { seconds, sentAt } from '../lib/format.ts';
   import { strings } from '../lib/strings.ts';
   import Formatted from './Formatted.svelte';
   import Icon from './Icon.svelte';
@@ -12,8 +12,8 @@
 
   interface Props { message: Message; live?: boolean; last?: boolean; canSpeak?: boolean; speaking?: boolean; onretry: () => void; onspeak: () => void; waiting?: string;
     /** Something was said after the answer to this question. */ later?: boolean; canAsk?: boolean; onask: (words: string, apart: boolean) => void; onbranch: () => void;
-    /** Who answers. */ character?: Character | null; /** Letters of a file that is being written. */ writing?: number; onrate?: (good: boolean | null, why?: { reasons: Complaint[]; note: string; all: boolean }) => void; onsave?: (file: { name: string; text: string }) => Promise<string | null> }
-  let { message, live = false, last = false, canSpeak = false, speaking = false, onretry, onspeak, waiting, later = false, canAsk = false, onask, onbranch, character = null, writing = 0, onrate, onsave }: Props = $props();
+    /** Shows when it was sent. */ times?: boolean; /** Who answers. */ character?: Character | null; /** Letters of a file that is being written. */ writing?: number; onrate?: (good: boolean | null, why?: { reasons: Complaint[]; note: string; all: boolean }) => void; onsave?: (file: { name: string; text: string }) => Promise<string | null> }
+  let { message, live = false, last = false, canSpeak = false, speaking = false, onretry, onspeak, waiting, later = false, canAsk = false, onask, onbranch, times = false, character = null, writing = 0, onrate, onsave }: Props = $props();
   const text = strings.chat;
   let copied = $state(false);
   /** The question while it is being changed. */
@@ -95,7 +95,12 @@
       </form>
     {:else}
       {#if message.text}<p class="bubble">{message.text}</p>{/if}
-      {#if canAsk}<button class="plain icon change" aria-label={text.edit} title={text.edit} onclick={() => (words = message.text)}><Icon name="edit" /></button>{/if}
+      {#if canAsk || (times && message.at)}
+        <div class="under">
+          {#if canAsk}<button class="plain icon change" aria-label={text.edit} title={text.edit} onclick={() => (words = message.text)}><Icon name="edit" /></button>{/if}
+          {#if times && message.at}<time datetime={new Date(message.at).toISOString()}>{sentAt(message.at)}</time>{/if}
+        </div>
+      {/if}
     {/if}
   </div>
 {:else}
@@ -109,6 +114,12 @@
         <div class="thought scroll" bind:this={panel} onwheel={(e) => { if (e.deltaY < 0) follows = false; }} onscroll={scrolled}>{#if thinks && !whole}<p>{flowing}</p>{:else}<Formatted source={message.thinking} {live} />{/if}</div>
       </details>
     {:else if live && !message.text}<p class="muted waits"><Mark size={20} does="thinks" />{waiting ?? text.reading}</p>{/if}
+    {#each message.steps ?? [] as step}
+      <details class="step">
+        <summary><Icon name="right" /><span>{text.usedTool(step.tool, seconds(step.ms))}</span></summary>
+        <div class="call"><p>{text.toolSent}</p><pre class="scroll">{step.input}</pre><p class={{ error: !step.file }}>{step.file ? text.toolMade(step.file.name, step.file.lines) : text.toolFailed}</p></div>
+      </details>
+    {/each}
     <Formatted source={message.text} {live} />
     {#each message.made ?? [] as file}<MadeFile {file} onsave={onsave!} />{/each}
     {#if writing}<p class="muted waits" role="status"><Mark size={20} does="thinks" />{text.writingFile(writing)}</p>{/if}
@@ -123,7 +134,12 @@
         {#if last && !live}<button class="plain icon" aria-label={text.retry} title={text.retry} onclick={onretry}><Icon name="retry" /></button>{/if}
         {#if message.text && canAsk}<button class="plain icon" aria-label={text.branch} title={text.branch} onclick={onbranch}><Icon name="branch" /></button>{/if}
         {#if message.end === 'stopped'}<span>{text.stopped}</span>{/if}
-        {#if message.stats}<span class="speed"><span>{text.speed(message.stats.perSecond.toFixed(1))}</span>, <span>{text.tokens(message.stats.tokens)}</span></span>{/if}
+        {#if message.stats || (times && message.at)}
+          <span class="speed">
+            {#if times && message.at}<time datetime={new Date(message.at).toISOString()}>{sentAt(message.at)}</time>{#if message.tookMs !== undefined}<span>{text.took(seconds(message.tookMs))}</span>{/if}{/if}
+            {#if message.stats}<span>{text.speed(message.stats.perSecond.toFixed(1))}</span><span>{text.tokens(message.stats.tokens)}</span>{/if}
+          </span>
+        {/if}
       </div>
     {/if}
   </div>
@@ -133,14 +149,15 @@
   .question { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; width: fit-content; max-width: 80%; margin: 32px 0 0 auto; }
   .question:first-child { margin-top: 0; }
   .question.editing { width: 100%; }
-  .change { margin: -4px 0 -10px; color: var(--muted); }
+  .under { display: flex; align-items: center; gap: 4px; margin: -4px 0 -10px; font-size: 13px; color: var(--muted); }
+  .under time { min-height: 32px; line-height: 32px; font-variant-numeric: tabular-nums; }
   @media (hover: hover) { .change { opacity: 0; } .question:hover .change, .change:focus-visible { opacity: 1; } }
   form { display: grid; gap: 10px; width: 100%; padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); }
   form:focus-within { border-color: var(--action); }
-  textarea { width: 100%; padding: 0; border: 0; background: none; resize: none; outline: none; field-sizing: content; max-height: 300px; font-size: 16px; line-height: 1.5; }
+  textarea { width: 100%; padding: 0; border: 0; background: none; resize: none; outline: none; field-sizing: content; max-height: 300px; font-size: calc(16px * var(--scale, 1)); line-height: 1.5; }
   form p { font-size: 13px; }
   .choices { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-  .bubble { padding: 10px 16px; background: var(--hover); border-radius: 8px; font-size: 16px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .bubble { padding: 10px 16px; background: var(--hover); border-radius: 8px; font-size: calc(16px * var(--scale, 1)); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
   img { display: block; max-width: 100%; max-height: 180px; border-radius: 4px; }
   .answer { min-width: 0; padding-top: 16px; }
   .played { position: relative; margin-top: 12px; padding-top: 5px; padding-left: 46px; }
@@ -155,6 +172,8 @@
   summary { display: flex; align-items: center; gap: 8px; width: fit-content; padding: 4px 0; list-style: none; cursor: pointer; }
   summary :global(svg) { transition: transform 120ms; }
   details[open]:not(.thinks) summary :global(svg) { transform: rotate(90deg); }
+  .call { display: grid; gap: 6px; padding: 2px 0 4px 24px; font-size: 13px; }
+  .call pre { max-height: 260px; margin: 0; padding: 10px 12px; background: var(--code); border: 1px solid var(--line); border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
   .time { font-variant-numeric: tabular-nums; }
   .waits { display: flex; align-items: center; gap: 10px; min-height: 28px; }
   /* It folds up smoothly once the answer begins. */
@@ -167,8 +186,18 @@
   .all { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; color: var(--action); }
   summary .all :global(svg) { transition: none; }
   details:not(.passes) .all :global(svg) { transform: rotate(180deg); }
-  .thought { max-height: min(420px, 50vh); --text: 15px; padding: 2px 0 4px 24px; }
+  .thought { max-height: min(420px, 50vh); --size: 15px; padding: 2px 0 4px 24px; }
   .after { display: flex; align-items: center; gap: 2px; min-height: 34px; margin: 10px 0 0 -8px; font-size: 13px; color: var(--muted); }
   .note { font-size: 13px; margin-top: 8px; }
-  .speed { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .speed { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 0.4em; margin-left: auto; font-variant-numeric: tabular-nums; }
+  .speed > :not(:last-child)::after { content: ','; }
+  /* Like a messenger: the person in the colour of the app, the answer on a grey ground. */
+  :global(:root[data-messages='bubbles']) .bubble { background: var(--action); color: var(--on-action); border-radius: 16px 16px 4px 16px; }
+  :global(:root[data-messages='bubbles']) .bubble::selection { background: var(--on-action); color: var(--action); }
+  :global(:root[data-messages='bubbles']) .answer > :global(.body:not(:empty)) { width: fit-content; max-width: 100%; padding: 12px 16px; background: var(--hover); border-radius: 16px 16px 16px 4px; }
+  /* Like a page: questions stand as headings above their answers. */
+  :global(:root[data-messages='plain']) .question { align-items: flex-start; width: 100%; max-width: 100%; margin: 28px 0 0; padding-top: 24px; border-top: 1px solid var(--line); }
+  :global(:root[data-messages='plain']) .question:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+  :global(:root[data-messages='plain']) .bubble { padding: 0; background: none; border-radius: 0; font-weight: 650; }
+  :global(:root[data-messages='plain']) .under { flex-direction: row-reverse; margin-left: 0; }
 </style>

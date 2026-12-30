@@ -130,6 +130,10 @@ export interface Message {
   text: string;
   thinking?: string;
   thinkingMs?: number;
+  /** When it was sent, or when the answer began. Since 1.7.1. */
+  at?: number;
+  /** How long the whole answer took. */
+  tookMs?: number;
   /** Files as data addresses. Sound is WAV. */
   images?: string[];
   audio?: string[];
@@ -147,10 +151,21 @@ export interface Message {
   files?: { name: string; text: string }[];
   /** Files that the model made with this answer. */
   made?: { name: string; text: string }[];
+  /** Tools that the model called for it. */
+  steps?: Step[];
   /** How many files of its project the model read for it. */
   read?: number;
   /** What the person thought of this answer. */
   rated?: 'good' | 'bad';
+}
+/** One call of a tool in a chat: what the model sent, and what the app made of it. */
+export interface Step {
+  tool: string;
+  /** As the model wrote it. Long texts are shortened. */
+  input: string;
+  /** Missing when it did not work. */
+  file?: { name: string; lines: number };
+  ms: number;
 }
 /** How something was said in a call. */
 export interface Spoken {
@@ -327,6 +342,15 @@ export interface Settings {
   cliAccent: string;
   /** How much of its colour the window shows. */
   tint: 'little' | 'normal' | 'medium';
+  /** Of chats and the message box. */
+  textSize: 'small' | 'medium' | 'large' | 'largest';
+  chatWidth: 'narrow' | 'wide' | 'full';
+  font: 'atkinson' | 'windows' | 'calibri' | 'verdana' | 'georgia' | 'dyslexic';
+  /** Black on white or white on black, with lines that stand out. */
+  contrast: boolean;
+  messageStyle: 'standard' | 'bubbles' | 'plain';
+  /** Shows when a message was sent, and how long an answer took. */
+  times: boolean;
   /** Pages that stand in the menu beside the usual ones. The others are under More. */
   pinned: string[];
   /** The list of chats is shown beside the chat. */
@@ -432,6 +456,7 @@ export type Delta =
   /** The model writes a file, which is not shown until it is done. */
   | { type: 'writing'; letters: number }
   | { type: 'file'; file: { name: string; text: string } }
+  | { type: 'step'; step: Step }
   /** The model chose a skill, and answers with it. */
   | { type: 'skill'; name: string }
   | { type: 'shortened' }

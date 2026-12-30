@@ -35,13 +35,17 @@ You can change a question and ask it again, or go on from any earlier answer in 
 
 Add text, Markdown, code, PDF and Word files with **+**. They may fill half of the context, and the app says so when a file is too long. Scanned pages have no text, so they can't be read yet.
 
-Ask for a file, such as "make a CSV of these prices", and the model writes one that you can look at and save.
+Ask for a file, such as "make a CSV of these prices", and the model writes one that you can look at and save. The answer shows the tool it used, what it sent, and what the app made of it.
 
-Rate an answer with a thumb up or down. You can say what should be different, for all answers or only for questions like this one. Your wishes go into later questions on your PC. The model file itself doesn't change. You can see and delete them in **Settings**, or save them for training a model with other tools.
+Rate an answer with a thumb up or down. You can say what should be different, for all answers or only for questions like this one. Your wishes go into later questions on your PC. The model file itself doesn't change. Take a rating back at the answer itself. In **Settings** you can switch this off, or save your ratings for training a model with other tools.
 
 Thinking is set in the menu of the model: on or off, or low, medium and high for models with levels.
 
 ![Reading a receipt from a photo with a local vision model](docs/picture.png)
+
+### Make it look the way you like
+
+Under **Settings > Appearance** you choose the theme, the colour, the text size and width of chats, one of six fonts, and higher contrast. Messages can stand in bubbles, like in a messenger, or like a page with the questions as headings. If you want, each one shows its time and how long the answer took.
 
 ### Skills
 
@@ -50,6 +54,14 @@ A skill is a page of instructions for one kind of work, such as "turn a receipt 
 Type `/` in a chat to pick one. An agent can have skills beside its tools. Skills in `.agents\skills` in your user folder are found too, and stay off until you switch them on.
 
 A program that comes with a skill never runs in a chat or through the API. Only an agent with PowerShell can run it, and it asks you first.
+
+### Characters
+
+A character is somebody to chat with: a teacher who only speaks German, a ship's captain, a job interviewer. On the **Characters** page you say who it is, how it speaks and what it never does, and try it beside the form while you write. A few examples of its answers help most.
+
+Give it an emoji, a picture or letters as its face. Character cards from apps such as SillyTavern can be opened (PNG or JSON, versions 1 to 3), and yours can be saved as one. Lorebooks are not supported.
+
+Other apps can chat with it too: send `character/` and its name as the model, in the form of OpenAI or Anthropic.
 
 ### Projects
 
@@ -137,6 +149,8 @@ Lomodo runs a local server at `http://127.0.0.1:8080/v1` that works with the off
 | `GET`, `POST /v1/agents` | List, create, change and delete agents. Changing them only works from this PC |
 | `POST /v1/agents/{name}/runs` | Run an agent. The answer has every step, also streamed or in the background |
 | `GET /v1/runs/{id}`, `POST /v1/runs/{id}/approve` | A run with its steps, and your yes or no to a tool that asks |
+| `GET`, `POST`, `DELETE /v1/characters` | Your characters. To chat with one, send `character/` and its name as the model |
+| `GET`, `POST`, `DELETE /v1/skills` | Your skills, in the forms of both packages. Requests use them with `container.skills` (Anthropic) or a shell tool with `skill_reference` (OpenAI Responses). Only their text is used, no code runs |
 | `GET /v1/models` | The models on your PC, and which one is loaded |
 
 Put the short name of a model in `model`; `lomodo list` shows the names. If that model isn't loaded, Lomodo loads it first. You can turn this off in Settings.
@@ -424,6 +438,8 @@ The setup adds the `lomodo` command.
 | `lomodo talk lfm3-omni` | Call a model with your microphone |
 | `lomodo agents` | Your agents |
 | `lomodo run agent/boat-keeper` | Chat with an agent. It shows the tools it uses, and asks before some of them |
+| `lomodo characters`, `lomodo run character/captain-ada` | Your characters, and a chat with one |
+| `lomodo skills`, `lomodo run gemma-4 "/short-mail ..."` | Your skills, and a question with one |
 | `lomodo serve` | Run the API without a window |
 | `lomodo load gemma-4`, `lomodo unload` | Load a model, or free the memory |
 | `lomodo status` | What is loaded, and the memory in use |

@@ -288,6 +288,11 @@ const textOf = (data: Uint8Array) => { if (data.subarray(0, 4096).includes(0)) t
  * Skills name their programs by a short path, such as scripts/check.py. Here it gets its whole address, so that it runs from any folder,
  * and so that a person sees what will run before agreeing. Windows blocks .ps1 files at first, so those get the switch for this one run.
  */
+/** How a program is started. Models copy this, so it must fit the program that is really there. */
+export function startOf(path: string): string {
+  const by = { py: 'python', js: 'node', mjs: 'node', cjs: 'node', ps1: 'powershell -File', sh: 'bash' }[path.split('.').at(-1)!.toLowerCase()];
+  return by ? `${by} ${path}` : `./${path}`;
+}
 export function withPlaces(command: string, folder: string, files: Pick<SkillFile, 'path'>[]): string {
   let next = command;
   for (const { path } of files) {

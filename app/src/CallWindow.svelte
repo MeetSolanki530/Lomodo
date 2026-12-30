@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { paint } from './lib/accent.ts';
+  import { dress, paint } from './lib/accent.ts';
   import CallCard from './components/call/CallCard.svelte';
   import { FarCall } from './lib/call/window.svelte.ts';
   import { strings } from './lib/strings.ts';
@@ -11,6 +11,7 @@
   const theme = new URLSearchParams(location.search).get('theme') ?? localStorage.getItem('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
   paint(localStorage.getItem('accent') ?? 'green', localStorage.getItem('tint') ?? 'normal');
+  try { dress(JSON.parse(localStorage.getItem('look') ?? '{}')); } catch { dress({}); }
 </script>
 
 <svelte:head><title>{strings.talk.pop}</title></svelte:head>

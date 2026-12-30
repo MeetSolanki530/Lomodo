@@ -31,6 +31,23 @@ const deep: Record<string, string> = { green: '#1b6242', olive: '#596212', teal:
 /** The colour of the logo, for the icons of the window and in a terminal. */
 export const brandOf = (accent: string) => hex(towards(rgb(isOwn(accent) ? shadesOf(accent).light : (deep[accent] ?? deep.green!)), 0, 0.2));
 
+/** How texts and messages look. The styles are in base.css and MessageView. */
+export const looks = {
+  textSize: ['small', 'medium', 'large', 'largest'], chatWidth: ['narrow', 'wide', 'full'], font: ['atkinson', 'windows', 'calibri', 'verdana', 'georgia', 'dyslexic'], messageStyle: ['standard', 'bubbles', 'plain'],
+} as const satisfies { [K in 'textSize' | 'chatWidth' | 'font' | 'messageStyle']: readonly Settings[K][] };
+type Look = Pick<Settings, keyof typeof looks | 'contrast'>;
+/** A value that this version does not know counts as the first one it had. */
+export function dress(look: Partial<Look>) {
+  const { dataset } = document.documentElement;
+  const known = <K extends keyof typeof looks>(name: K, usual: string) => ((looks[name] as readonly string[]).includes(String(look[name])) ? String(look[name]) : usual);
+  dataset.size = known('textSize', 'medium');
+  dataset.width = known('chatWidth', 'narrow');
+  dataset.font = known('font', 'atkinson');
+  dataset.messages = known('messageStyle', 'standard');
+  dataset.contrast = look.contrast ? 'high' : 'normal';
+  localStorage.setItem('look', JSON.stringify({ font: dataset.font, contrast: look.contrast === true }));
+}
+
 /** Kept on this PC for the small window of a call and the next start. */
 export function paint(accent: string, tint: string, icon = '') {
   const { dataset, style } = document.documentElement;

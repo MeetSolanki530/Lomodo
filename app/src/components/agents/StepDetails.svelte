@@ -97,7 +97,7 @@
   .messages li { display: grid; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); }
   .role { font-size: 13px; color: var(--muted); }
   .plain-text { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .said { --text: 14px; }
+  .said { --size: 14px; }
   code { font-size: 12px; overflow-wrap: anywhere; }
   summary { width: fit-content; padding: 4px 0; font-size: 13px; color: var(--muted); cursor: pointer; }
   textarea { width: 100%; min-height: 56px; max-height: 260px; field-sizing: content; padding: 8px 10px; resize: vertical; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 4px; font-size: 14px; }

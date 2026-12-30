@@ -1455,9 +1455,9 @@ for (const theme of ['Light', 'Dark']) for (const part of [0, 1]) test(`colours 
     const own = name.startsWith('#');
     if (own) await app.getByLabel('Any other colour').fill(name); else await app.getByRole('radio', { name, exact: true }).click();
     await expect(root).toHaveAttribute('data-accent', own ? 'own' : name.toLowerCase());
-    for (const tint of ['A little', 'More', 'Some']) {
+    for (const tint of ['A little', 'A lot', 'Some']) {
       await page.getByRole('radio', { name: tint, exact: true }).click();
-      await expect(root).toHaveAttribute('data-tint', { 'A little': 'little', More: 'medium', Some: 'normal' }[tint]!);
+      await expect(root).toHaveAttribute('data-tint', { 'A little': 'little', 'A lot': 'medium', Some: 'normal' }[tint]!);
       for (const [one, two] of [['--on-action', '--action'], ['--on-action', '--action-hover'], ['--action', '--surface'], ['--action', '--ground'], ['--text', '--selected'], ['--muted', '--ground'], ['--muted', '--hover'], ['--muted', '--selected']] as const) {
         expect.soft(await contrast(one, two), `${theme} ${name} ${tint}: ${one} on ${two}`).toBeGreaterThan(4.5);
       }

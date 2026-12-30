@@ -7,7 +7,7 @@ import { needs, partOf, refsIn, stow } from './media.ts';
 import { askModel } from './model.ts';
 import { ownTools, useOwn } from './own.ts';
 import { sendRequest } from './web.ts';
-import { type Skills, chooserOf, withPlaces } from '../skills.ts';
+import { type Skills, chooserOf, startOf, withPlaces } from '../skills.ts';
 
 type Message = Record<string, unknown>;
 export interface Deps {
@@ -247,7 +247,8 @@ export class Runner {
     const skill = this.deps.skills!.use(name);
     const runs = agent.tools.some((t) => t.from === 'own' && t.name === 'run_command' && !t.off);
     const files = skill.files.length ? `Files of this skill, which read_skill_file opens: ${skill.files.slice(0, 60).map((f) => f.path).join(', ')}.` : '';
-    const programs = skill.files.some((f) => f.program) ? (runs ? 'To run a program of it, use run_command with its path as it is written here, such as: python scripts/name.py' : 'You have no tool that runs its programs. Do the work yourself, and say so when that is not possible.') : '';
+    const first = skill.files.find((f) => f.program);
+    const programs = first ? (runs ? `To run a program of it, use run_command with its path as it is written here, such as: ${startOf(first.path)}` : 'You have no tool that runs its programs. Do the work yourself, and say so when that is not possible.') : '';
     return `<skill name="${name}">\n${[skill.text, files, programs].filter(Boolean).join('\n\n')}\n</skill>`;
   }
 

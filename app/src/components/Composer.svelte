@@ -199,7 +199,7 @@
   form:focus-within { border-color: var(--action); }
   textarea {
     flex: 1; width: 0; min-width: 90px; padding: 0 6px; border: 0; background: none; resize: none; outline: none;
-    field-sizing: content; max-height: 220px; font-size: 16px; line-height: 24px;
+    field-sizing: content; max-height: 220px; font-size: calc(16px * var(--scale, 1)); line-height: 1.5;
   }
   .row, .tools { display: flex; align-items: center; gap: 2px; }
   .row { padding: 7px 8px; }

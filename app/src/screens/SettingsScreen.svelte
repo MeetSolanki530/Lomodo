@@ -1,10 +1,9 @@
 <script lang="ts">
-  import { tints } from '../lib/accent.ts';
+  import { looks, tints } from '../lib/accent.ts';
   import { languageName } from '../lib/call/languages.ts';
-  import type { Snippet } from 'svelte';
+  import { type Snippet, onMount } from 'svelte';
   import Choice from '../components/Choice.svelte';
   import Progress from '../components/Progress.svelte';
-  import Ratings from '../components/Ratings.svelte';
   import Colours from '../components/Colours.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import type { Settings } from '../lib/backend/types.ts';
@@ -14,6 +13,10 @@
 
   let { app }: { app: App } = $props();
   const text = strings.settings;
+  /** Something was rated, so there is something to save. */
+  let rated = $state(false);
+  let saved = $state('');
+  onMount(() => void app.attempt(async () => { rated = (await app.backend.ratings()).length > 0; }));
   const s = $derived(app.settings);
   const speak = strings.dictation;
   const writers = $derived(app.models.filter((m) => m.transcribes));
@@ -71,7 +74,7 @@
     <section>
       <h1>{strings.ratings.heading}</h1>
       {@render row(strings.ratings.learn, 'learn', strings.ratings.learnHelp, learn)}
-      <Ratings {app} />
+      {#if rated}{@render row(strings.ratings.export, '', saved ? strings.ratings.exported(saved) : strings.ratings.exportHelp, training)}{/if}
     </section>
     <section>
       <h1>{text.groups.apps}</h1>
@@ -84,6 +87,12 @@
       {@render row(text.theme, '', '', theme)}
       {@render row(text.accent, '', '', colour)}
       {@render row(text.tint, '', '', tint)}
+      {@render row(text.contrast, 'contrast', text.contrastHelp, contrast)}
+      {@render row(text.font, 'font', text.fontHelp, font)}
+      {@render row(text.textSize, '', text.textSizeHelp, textSize)}
+      {@render row(text.chatWidth, '', '', chatWidth)}
+      {@render row(text.messageStyle, '', '', messageStyle)}
+      {@render row(text.times, 'times', text.timesHelp, times)}
       {@render row(text.iconAccent, '', text.iconHelp, iconColour)}
       {@render row(text.cliAccent, '', '', cliColour)}
     </section>
@@ -159,6 +168,7 @@
 {/snippet}
 {#snippet spoken()}<select id="dictation-language" value={s!.dictationLanguage} onchange={(e) => app.change({ dictationLanguage: e.currentTarget.value })}><option value="">{speak.anyLanguage}</option>{#each spokenOnes as code (code)}<option value={code}>{languageName(code)}</option>{/each}</select>{/snippet}
 {#snippet learn()}<input id="learn" type="checkbox" role="switch" aria-describedby="learn-help" checked={s!.learn} onchange={(e) => app.change({ learn: e.currentTarget.checked })} />{/snippet}
+{#snippet training()}<button onclick={() => app.attempt(async () => { saved = await app.backend.exportRatings(); })}>{strings.ratings.exportNow}</button>{/snippet}
 {#snippet startup()}<input id="startup" type="checkbox" role="switch" aria-describedby="startup-help" checked={s!.startup} onchange={(e) => app.change({ startup: e.currentTarget.checked })} />{/snippet}
 {#snippet auto()}
   <select id="auto" aria-describedby="auto-help" value={s!.autoLoad ? 'load' : 'refuse'} onchange={(e) => app.change({ autoLoad: e.currentTarget.value === 'load' })}>
@@ -170,6 +180,12 @@
 {#snippet cliColour()}<Colours same label={text.cliAccent} value={s!.cliAccent} onpick={(cliAccent) => app.change({ cliAccent })} />{/snippet}
 {#snippet colour()}<Colours label={text.accent} value={s!.accent} onpick={(accent) => app.change({ accent })} />{/snippet}
 {#snippet tint()}<Choice label={text.tint} options={tints} names={text.tints} value={s!.tint} onpick={(tint) => app.change({ tint })} />{/snippet}
+{#snippet contrast()}<input id="contrast" type="checkbox" role="switch" aria-describedby="contrast-help" checked={s!.contrast} onchange={(e) => app.change({ contrast: e.currentTarget.checked })} />{/snippet}
+{#snippet font()}<select id="font" aria-describedby="font-help" value={s!.font} onchange={(e) => app.change({ font: e.currentTarget.value as Settings['font'] })}>{#each looks.font as one (one)}<option value={one} data-font={one}>{text.fonts[one]}</option>{/each}</select>{/snippet}
+{#snippet textSize()}<Choice label={text.textSize} options={looks.textSize} names={text.textSizes} value={s!.textSize} onpick={(textSize) => app.change({ textSize })} />{/snippet}
+{#snippet chatWidth()}<Choice label={text.chatWidth} options={looks.chatWidth} names={text.chatWidths} value={s!.chatWidth} onpick={(chatWidth) => app.change({ chatWidth })} />{/snippet}
+{#snippet messageStyle()}<Choice label={text.messageStyle} options={looks.messageStyle} names={text.messageStyles} value={s!.messageStyle} onpick={(messageStyle) => app.change({ messageStyle })} />{/snippet}
+{#snippet times()}<input id="times" type="checkbox" role="switch" aria-describedby="times-help" checked={s!.times} onchange={(e) => app.change({ times: e.currentTarget.checked })} />{/snippet}
 {#snippet look()}<input id="look" type="checkbox" aria-describedby="look-help" checked={s!.updates} onchange={(e) => app.change({ updates: e.currentTarget.checked })} />{/snippet}
 {#snippet closing()}
   <select id="closing" aria-describedby="closing-help" disabled={s!.dictation} value={s!.tray || s!.dictation ? 'tray' : 'stop'} onchange={(e) => app.change({ tray: e.currentTarget.value === 'tray' })}>
@@ -189,6 +205,7 @@
   .about p { margin-top: 2px; font-size: 13px; }
   .control { flex: none; display: flex; align-items: center; gap: 8px; }
   .control select { width: 210px; }
+  :global(:root[data-font='dyslexic']) .control select { width: 270px; }
   .about a { font-size: 13px; color: var(--action); }
   .amount { font-size: 13px; font-variant-numeric: tabular-nums; }
   .control .slot { width: 140px; }
@@ -199,5 +216,5 @@
   ul { margin: 10px 0 18px; padding-left: 20px; }
   li { margin-bottom: 5px; }
   summary { width: fit-content; padding: 4px 0; cursor: pointer; }
-  @container (max-width: 520px) { .row { flex-direction: column; align-items: stretch; } .about { flex: none; } }
+  @container (max-width: 520px) { .row { flex-direction: column; align-items: stretch; } .about, .wide .about { flex: none; } }
 </style>

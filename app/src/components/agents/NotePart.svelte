@@ -36,7 +36,7 @@
 <style>
   .note { position: relative; width: 100%; height: 100%; padding: 10px 12px; overflow: hidden; background: color-mix(in srgb, var(--spill) 14%, var(--ground)); color: var(--text); border: 1px solid color-mix(in srgb, var(--spill) 30%, var(--ground)); border-radius: 4px; text-align: left; }
   .chosen { border-color: var(--action); }
-  .said { --text: 14px; }
+  .said { --size: 14px; }
   textarea { width: 100%; height: 100%; padding: 0; border: 0; background: none; resize: none; outline: none; font-size: 14px; line-height: 1.5; }
   .tools { position: absolute; top: 4px; right: 4px; display: none; }
   .note:is(:hover, :focus-within) .tools { display: flex; }

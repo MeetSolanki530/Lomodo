@@ -36,6 +36,9 @@
   const bar = $derived(tabs.filter((one, i) => i < FIRST_TABS || one === tab));
   let more = $state<HTMLElement>();
   function open(next: Tab) { more?.hidePopover(); once.close(); single = null; chosen = next; }
+  /** In a small window the row of tabs scrolls, and the open one is always seen. */
+  let row = $state<HTMLElement>();
+  $effect(() => { void tab; void tick().then(() => row?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); });
   /** The arrows move between the tabs. */
   function move(event: KeyboardEvent) {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
@@ -49,7 +52,7 @@
 {#if app.settings}
   <div class="api">
     <header>
-      <div class="tabs" role="tablist" aria-label={text.play.tabsLabel} tabindex="-1" onkeydown={move}>{#each bar as one (one)}<button class="plain" role="tab" aria-selected={tab === one} tabindex={tab === one ? 0 : -1} onclick={() => open(one)}>{text.play.tabs[one]}</button>{/each}</div>
+      <div class="tabs" bind:this={row} role="tablist" aria-label={text.play.tabsLabel} tabindex="-1" onkeydown={move}>{#each bar as one (one)}<button class="plain" role="tab" aria-selected={tab === one} tabindex={tab === one ? 0 : -1} onclick={() => open(one)}>{text.play.tabs[one]}</button>{/each}</div>
       <button class="plain opener more" popovertarget="more-tabs">{text.play.moreTabs}<Icon name="down" /></button>
       <div id="more-tabs" class="menu" popover bind:this={more} aria-label={text.play.moreTabs}>{#each tabs.filter((one) => !bar.includes(one)) as one (one)}<button class="plain row" onclick={() => open(one)}>{text.play.tabs[one]}</button>{/each}</div>
       <span class="gap"></span>
@@ -98,6 +101,9 @@
   .work :global(.send button) { min-width: 84px; font-size: 15px; }
   .work :global(.own .segments) { width: fit-content; }
   @media (max-width: 860px) {
+    /* What does not fit beside the tabs goes below them. */
+    header { flex-wrap: wrap; row-gap: 0; }
+    header > :global(.opener) { margin: 8px 0; }
     .work { flex-direction: column; overflow-y: auto; }
     .work > :global(.settings) { width: 100%; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
     .work > :global(.main) { flex: none; min-height: 420px; }

@@ -411,7 +411,7 @@ export class App {
       this.screen = 'chat';
     }
     const chat = this.chat;
-    chat.messages.push({ id: crypto.randomUUID(), role: 'user', text: text.trim(), ...(images.length ? { images } : {}), ...(audio.length ? { audio } : {}), ...(files.length ? { files } : {}) });
+    chat.messages.push({ id: crypto.randomUUID(), role: 'user', text: text.trim(), at: Date.now(), ...(images.length ? { images } : {}), ...(audio.length ? { audio } : {}), ...(files.length ? { files } : {}) });
     await this.#answer(chat);
   }
 
@@ -506,9 +506,10 @@ export class App {
     };
     // Saved before the answer starts, so a crash does not lose the question.
     await this.attempt(() => this.#save(chat));
-    chat.messages.push({ id: crypto.randomUUID(), role: 'assistant', text: '', ...(used.length ? { skills: used } : {}), ...(read && !history.some((m) => m.read) ? { read } : {}) });
+    chat.messages.push({ id: crypto.randomUUID(), role: 'assistant', text: '', at: Date.now(), ...(used.length ? { skills: used } : {}), ...(read && !history.some((m) => m.read) ? { read } : {}) });
     const reply = chat.messages.at(-1)!;
-    let began = performance.now();
+    const asked = performance.now();
+    let began = asked;
     let asleep = !this.ready;
     try {
       for await (const delta of this.backend.streamChat(request, control.signal)) {
@@ -519,6 +520,7 @@ export class App {
         else if (delta.type === 'stats') { reply.stats = delta.stats; this.speed = { modelId: request.modelId, perSecond: delta.stats.perSecond }; }
         else if (delta.type === 'writing') this.writing = delta.letters;
         else if (delta.type === 'file') { this.writing = 0; reply.made = [...reply.made ?? [], delta.file]; }
+        else if (delta.type === 'step') { this.writing = 0; reply.steps = [...reply.steps ?? [], delta.step]; }
         else if (delta.type === 'skill') { reply.skills = [...reply.skills ?? [], delta.name]; chat.skills = [...chat.skills ?? [], delta.name]; }
         else if (delta.type === 'shortened') reply.shortened = true;
         else if (delta.type === 'full') reply.end = 'full';
@@ -532,6 +534,7 @@ export class App {
       if (reply.end === 'failed') reply.error = reason(error);
     } finally {
       this.writing = 0;
+      reply.tookMs = performance.now() - asked;
       if (reply.thinking) reply.thinkingMs ??= performance.now() - began;
       // A chat that began with only a sound or picture gets its name from the answer.
       chat.title ||= titleFrom(reply.text.replace(/[*#`_]/g, ''));
@@ -541,7 +544,7 @@ export class App {
       }
       if (this.chats.some((c) => c.id === chat.id)) await this.attempt(() => this.#save(chat));
     }
-    if (reply.end || !reply.text) return;
+    if (reply.end || !(reply.text || reply.made)) return;
     const aloud = this.settings?.readAloud && this.model?.audioOut && this.chat === chat ? this.speak(reply) : null;
     // The voice comes first, the name of the chat can wait.
     void Promise.resolve(aloud).then(() => this.#nameChat(chat));

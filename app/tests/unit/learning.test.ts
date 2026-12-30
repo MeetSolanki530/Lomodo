@@ -11,7 +11,7 @@ describe('ratings', () => {
   it('for all answers become wishes, and the newest of two opposites counts', () => {
     expect(wishes([])).toEqual([]);
     expect(wishes([rated({ all: true, reasons: ['short'] }), rated({ all: true, reasons: ['long', 'hard'], note: 'Use kilograms.' }), rated({ reasons: ['hard'], note: 'Only here' }), rated({ good: true, all: true, note: 'x' })]))
-      .toEqual(['Answer with more detail than you usually would.', 'Use simple words and short sentences.', 'Use kilograms.']);
+      .toEqual(['Use kilograms.', 'Answer with more detail than you usually would.', 'Use simple words and short sentences.']);
     expect(learned([rated({ all: true, note: 'Use kilograms.' })], ask('Hello there'), 800)[0]!.content).toBe('Hello there\n\nMy wishes for this answer:\n- Use kilograms.');
   });
   it('find questions like the new one', () => {

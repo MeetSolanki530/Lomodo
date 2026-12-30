@@ -42,7 +42,7 @@ export function briefed(from: { store: Store; skills: Skills }, body: string, co
   if (character) {
     const voice = voiceOf(character);
     // The word about the skill comes last, or the manner of the character hides it.
-    const messages = reminded(played(voice, asked, text), here?.instructions.trim() ?? '', notes);
+    const messages = reminded(played(voice, asked, text, here?.files.some((f) => f.used)), here?.instructions.trim() ?? '', notes);
     // The files of a project stand after the examples, where the conversation begins.
     const at = 1 + voice.examples.length;
     return JSON.stringify({ ...request, ...tools, messages: [...messages.slice(0, at), ...filesOf(from.store, project), ...messages.slice(at)], stop: voice.stop, ...(character.temperature === null ? {} : { temperature: character.temperature }) });

@@ -11,7 +11,7 @@
   import { createBackend } from './lib/backend/index.ts';
   import { shareCall } from './lib/call/window.svelte.ts';
   import RightClick from './components/RightClick.svelte';
-  import { paint } from './lib/accent.ts';
+  import { dress, paint } from './lib/accent.ts';
   import { identity } from './lib/identity.ts';
   import { strings } from './lib/strings.ts';
   import ApiScreen from './screens/ApiScreen.svelte';
@@ -60,6 +60,7 @@
   });
 
   $effect(() => { if (app.settings) paint(app.settings.accent, app.settings.tint, app.settings.iconAccent); });
+  $effect(() => { if (app.settings) dress(app.settings); });
 
   function shortcut(event: KeyboardEvent) {
     if (!event.ctrlKey || event.altKey || event.shiftKey) return;

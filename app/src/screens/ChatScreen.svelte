@@ -53,7 +53,7 @@
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (Enter on a summary is a click too) -->
       <div class="column" role="log" aria-label={text.transcript} {@attach watchHeight} onclick={reading}>
         {#each messages as message, i (message.id)}
-          <MessageView {message} character={app.character} waiting={!app.ready && app.model ? strings.memory.loading(app.model.name) : undefined} last={message === messages.at(-1)} live={app.replying && message === messages.at(-1)} onretry={() => app.retry()}
+          <MessageView {message} times={app.settings?.times} character={app.character} waiting={!app.ready && app.model ? strings.memory.loading(app.model.name) : undefined} last={message === messages.at(-1)} live={app.replying && message === messages.at(-1)} onretry={() => app.retry()}
             later={i < messages.length - 2} canAsk={app.canChat && !app.replying} onask={(words, apart) => app.ask(message.id, words, apart)} onbranch={() => app.branch(message.id)}
             canSpeak={app.model?.audioOut} speaking={app.speaking === message.id} onspeak={() => (app.speaking === message.id ? app.silence() : app.speak(message))}
             writing={message === messages.at(-1) ? app.writing : 0} onrate={i ? (good, why) => app.rate(message, good, why) : undefined} onsave={(file) => app.saveFile(file)} />
@@ -107,11 +107,11 @@
   .starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
   .starters button { white-space: normal; min-height: 38px; }
   .work { flex: 1; min-height: 0; display: flex; }
-  section { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  section { --scale: var(--chat-scale); flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .view { flex: 1; }
-  .column { max-width: 768px; margin: 0 auto; padding: 28px 24px; }
+  .column { max-width: var(--chat-width); margin: 0 auto; padding: 28px 24px; }
   .empty { height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 14px; }
-  .bottom { width: 100%; max-width: 768px; margin: 0 auto; padding: 0 24px 16px; }
+  .bottom { width: 100%; max-width: var(--chat-width); margin: 0 auto; padding: 0 24px 16px; }
   .start { justify-content: center; }
   .start .view { flex: none; overflow: visible; }
   .start .bottom { padding-bottom: 0; }

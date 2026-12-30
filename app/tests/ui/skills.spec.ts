@@ -203,6 +203,13 @@ test('files that the model makes: shown, opened, and saved under a safe name', a
   await load(page);
   await ask(page, 'Make a file: call create_file {"name":"../../list.csv","text":"item,price"}');
   await expect(page.getByText('list.csv', { exact: true })).toBeVisible();
+  // The tool stays to be seen: what the model sent, and what the app did.
+  await page.getByText(/^Used create_file, (under 1|\d+) s$/).click();
+  await expect(page.locator('.call pre')).toContainText('text: item,price');
+  await expect(page.getByText(/^The app made list\.csv from it, with 1 line\./)).toBeVisible();
+  await page.screenshot({ path: 'shots/tool-step.png' });
+  // The thoughts about it are folded up, until somebody opens them.
+  await expect(page.locator('.answer details:has(.thought)')).not.toHaveAttribute('open');
   await button(page, 'Show list.csv').click();
   await expect(page.locator('.made pre')).toHaveText('item,price');
   await button(page, 'Save list.csv').click();
@@ -211,7 +218,7 @@ test('files that the model makes: shown, opened, and saved under a safe name', a
   await page.screenshot({ path: 'shots/made-file.png' });
 });
 
-test('ratings: up, down with a reason, seen and forgotten in Settings', async ({ page }) => {
+test('ratings: up, down with a reason, saved for training, and taken back', async ({ page }) => {
   await load(page);
   await ask(page, 'Write a mail about the boiler');
   await button(page, 'Good answer').click();
@@ -232,12 +239,20 @@ test('ratings: up, down with a reason, seen and forgotten in Settings', async ({
   await button(page, 'Write a mail about the boiler').click();
   await expect(button(page, 'Take back the rating')).toBeVisible();
   await open(page, 'Settings');
-  await page.getByText('1 rating').click();
-  await expect(page.getByText('All answers: Too long. Use kilograms.')).toBeVisible();
-  await page.getByText('1 rating').scrollIntoViewIfNeeded();
+  // No numbers and no list, only the switch and the file.
+  await expect(page.getByText(/\d+ ratings?/)).toHaveCount(0);
+  await button(page, 'Save file').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'shots/ratings.png' });
-  await button(page, 'Forget the rating of: Write a mail about the boiler').click();
-  await expect(page.getByText('Rate an answer in a chat')).toBeVisible();
+  await button(page, 'Save file').click();
+  const said = await page.getByText(/^Saved as .*lomodo-ratings.*\.jsonl$/).innerText();
+  const file = said.replace('Saved as ', '');
+  expect(JSON.parse(readFileSync(file, 'utf8').trim())).toMatchObject({ prompt: [{ content: 'Write a mail about the boiler' }], label: false, reasons: ['long'], note: 'Use kilograms.' });
+  // Taken back where it was given. Then there is nothing to save.
+  await button(page, 'Write a mail about the boiler').click();
+  await button(page, 'Take back the rating').click();
+  await open(page, 'Settings');
+  await expect(page.getByLabel('Follow my ratings')).toBeVisible();
+  await expect(button(page, 'Save file')).toHaveCount(0);
 });
 
 test('agents and the API page use skills', async ({ page }) => {

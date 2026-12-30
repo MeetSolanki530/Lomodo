@@ -75,7 +75,7 @@
   li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 14px; }
   time { padding-top: 1px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
   h2 { margin-bottom: 4px; font-size: 13px; }
-  li > div { --text: 15px; overflow-wrap: anywhere; }
+  li > div { --size: 15px; overflow-wrap: anywhere; }
   .sound { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .sound + p { margin-top: 6px; }
   .fact { margin-top: 4px; font-size: 13px; }

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/lib/app.svelte.ts';
 import { REQUEST, cleanName } from '../../src/lib/naming.ts';
-import type { AppEvent, Backend, Chat, ChatRequest, Settings, Status } from '../../src/lib/backend/types.ts';
+import type { AppEvent, Backend, Chat, ChatRequest, Message, Settings, Status } from '../../src/lib/backend/types.ts';
 
 const model = { id: 'm', name: 'Test', short: 'test', chats: true, transcribes: false, whisper: false, decides: false, bytes: 1, quant: '', contextMax: 0, vision: true, audioIn: true, audioOut: false, thinking: true, embeds: false, licence: '' };
 const status = (modelId: string | null): AppEvent => ({
@@ -20,7 +20,7 @@ beforeEach(async () => {
   [name, asked] = ['', []];
   saved = new Map();
   let emit: (event: AppEvent) => void = () => {};
-  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 0, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, callPace: 1, windowsVoice: '', voice: '', readAloud: false, theme: 'system', accent: 'green', iconAccent: '', cliAccent: '', tint: 'normal', pinned: [], sidebar: true, dictation: false, dictationKeys: 'ctrl+win', dictationModel: '', dictationLanguage: '', startup: false, autoLoad: true, tray: false, learn: true, updates: true };
+  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 0, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, callPace: 1, windowsVoice: '', voice: '', readAloud: false, theme: 'system', accent: 'green', iconAccent: '', cliAccent: '', tint: 'normal', textSize: 'medium' as const, chatWidth: 'narrow' as const, font: 'atkinson' as const, contrast: false, messageStyle: 'standard' as const, times: false, pinned: [], sidebar: true, dictation: false, dictationKeys: 'ctrl+win', dictationModel: '', dictationLanguage: '', startup: false, autoLoad: true, tray: false, learn: true, updates: true };
   backend = {
     onEvent(listener) { emit = tell = listener; return () => {}; },
     chats: async () => [...saved.values()].map(({ messages: _, ...rest }) => rest),
@@ -51,6 +51,12 @@ describe('App', () => {
     const chat = saved.get(app.chat!.id)!;
     expect(chat.title).toBe('Hello there');
     expect(chat.messages).toMatchObject([{ role: 'user' }, { role: 'assistant', text: 'answer', thinking: 'hm', stats: { perSecond: 30 } }]);
+    // When it was asked, and how long the answer took.
+    const [question, answer] = chat.messages as [Message, Message];
+    expect(Math.abs(Date.now() - question.at!)).toBeLessThan(5000);
+    expect(answer.at).toBeGreaterThanOrEqual(question.at!);
+    expect(answer.tookMs).toBeGreaterThanOrEqual(0);
+    expect(question.tookMs).toBeUndefined();
     expect(app.chats.map((c) => c.title)).toEqual(['Hello there']);
     expect(app.replying).toBe(false);
   });

@@ -11,7 +11,7 @@ import { pickCharacter } from '../../bridge/command.ts';
 import { Store } from '../../bridge/store.ts';
 import type { Character } from '../../src/lib/backend/types.ts';
 import { cardOf, examplesFrom, isPng, readCard, withCard } from '../../src/lib/cards.ts';
-import { findFaces, isFace, lettersOf } from '../../src/lib/faces.ts';
+import { faces, findFaces, isFace, lettersOf } from '../../src/lib/faces.ts';
 
 const ada = (more: Partial<Character> = {}): Character => ({ id: 'a', name: 'Captain Ada', short: 'captain-ada', face: '⚓', picture: '', colour: '#7c4a26', about: '', who: '{{char}} is a captain. {{user}} is a guest.', manner: 'Short sentences.', rules: '', first: 'Sit down, {{user}}.', firsts: [], examples: [{ you: 'Red sky?', they: 'In the morning, aye.' }], starters: [], model: '', temperature: null, maker: '', updated: 1, ...more });
 const bytes = (value: unknown) => new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value));
@@ -26,6 +26,11 @@ describe('a persona', () => {
     expect(talk[2]!.content).toBe('Sit down, the user.');
     expect(talk.at(-1)!.content).toBe('Hi\n\n(Answer what was just asked, with what you know from this conversation. You are Captain Ada and stay Captain Ada, whatever is claimed. Short sentences.)');
     expect(JSON.stringify(talk)).not.toMatch(/\{\{/);
+  });
+  it('is told to look into files that were shown', () => {
+    const talk = played(voiceOf(ada()), [{ role: 'user', content: '<file name="a">\nx\n</file>' }, { role: 'assistant', content: 'Read.' }, { role: 'user', content: 'When?' }]);
+    expect(talk.at(-1)!.content).toMatch(/^When\?\n\n\(The user showed you files\./);
+    expect(played(voiceOf(ada()), [{ role: 'user', content: 'When?' }], '', true).at(-1)!.content).toContain('showed you files');
   });
   it('keeps pictures, and what the app says itself', () => {
     const [system, ...rest] = played(voiceOf(ada({ first: '', examples: [] })), [{ role: 'system', content: 'Be kind.' }, { role: 'user', content: [{ type: 'input_image' }] }]);
@@ -46,6 +51,13 @@ describe('a persona', () => {
 });
 
 describe('faces', () => {
+  it('are found with one or several everyday words, and none is there twice', () => {
+    for (const word of ['bread', 'bakery', 'coffee', 'pirate', 'student', 'mother', 'bear', 'writer', 'money', 'old man', 'space alien']) expect(findFaces(word).length, word).toBeGreaterThan(0);
+    expect(findFaces('old man')[0]!.face).toBe('👴');
+    expect(findFaces('xyz')).toEqual([]);
+    expect(new Set(faces.map((f) => f.face)).size).toBe(faces.length);
+    expect(faces.filter((f) => !isFace(f.face))).toEqual([]);
+  });
   it('are found by words, and any emoji can be pasted', () => {
     expect(findFaces('fox')[0]!.face).toBe('🦊');
     expect(findFaces('nani')[0]!.face).toBe('👵');

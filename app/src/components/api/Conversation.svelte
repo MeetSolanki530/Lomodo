@@ -112,8 +112,8 @@
   .turn { display: grid; gap: 10px; min-width: 0; }
   .turn > :global(*) { min-width: 0; }
   summary { width: fit-content; font-size: 13px; color: var(--muted); cursor: pointer; }
-  .thought { --text: 14px; margin-top: 6px; }
-  .said { --text: 15px; overflow-wrap: anywhere; }
+  .thought { --size: 14px; margin-top: 6px; }
+  .said { --size: 15px; overflow-wrap: anywhere; }
   pre { margin: 0; padding: 12px 14px; background: var(--code); border: 1px solid var(--line); border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
   .raw { max-height: 360px; font-size: 12px; }
   .function { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; }

@@ -6,7 +6,7 @@ import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SkillApi } from '../../bridge/api/skills.ts';
 import { briefed } from '../../bridge/briefing.ts';
-import { Skills, readHead, withPlaces } from '../../bridge/skills.ts';
+import { Skills, readHead, startOf, withPlaces } from '../../bridge/skills.ts';
 import { Store } from '../../bridge/store.ts';
 import type { SkillUpload } from '../../src/lib/backend/types.ts';
 import { readZip, writeZip } from '../../src/lib/zip.ts';
@@ -110,6 +110,10 @@ describe('skills', () => {
 
 describe('programs of a skill', () => {
   const at = 'C:\\Users\\A B\\skills\\x';
+  it('names a start that fits the program, and that finds it', () => {
+    expect(['scripts/a.py', 'scripts/go.ps1', 'scripts/x.mjs', 'run'].map(startOf)).toEqual(['python scripts/a.py', 'powershell -File scripts/go.ps1', 'node scripts/x.mjs', './run']);
+    for (const path of ['scripts/a.py', 'scripts/go.ps1', 'run']) expect(withPlaces(startOf(path), 'C:\\s', [{ path }])).toContain(`C:\\s\\${path.replace('/', '\\')}`);
+  });
   const run = (command: string) => withPlaces(command, at, [{ path: 'scripts/a.py' }, { path: 'scripts/go.ps1' }, { path: 'run' }]);
   it('get their whole address, however a model writes the path', () => {
     const a = `${at}\\scripts\\a.py`;

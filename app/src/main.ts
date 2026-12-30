@@ -1,4 +1,7 @@
 import '@fontsource-variable/atkinson-hyperlegible-next/wght.css';
+// Loaded only when somebody chooses it.
+import '@fontsource/opendyslexic/400.css';
+import '@fontsource/opendyslexic/700.css';
 import { mount } from 'svelte';
 import './styles/base.css';
 

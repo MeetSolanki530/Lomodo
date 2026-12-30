@@ -143,7 +143,7 @@
   .end p { width: 100%; overflow-wrap: anywhere; }
   aside { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--ground); border-left: 1px solid var(--line); }
   .bar { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 8px 0 18px; border-bottom: 1px solid var(--line); }
-  .log { flex: 1; display: flex; flex-direction: column; gap: 16px; padding: 18px; --text: 15px; }
+  .log { flex: 1; display: flex; flex-direction: column; gap: 16px; padding: 18px; --size: 15px; }
   .said { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; align-items: start; }
   .asked { align-self: flex-end; max-width: 85%; padding: 8px 13px; background: var(--hover); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .write { flex: none; display: flex; align-items: flex-end; gap: 8px; margin: 0 14px 14px; padding: 6px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; }

@@ -62,6 +62,8 @@
   /* What does not fit goes to a second line, which nobody sees. */
   .facts { flex: 1; min-width: 0; flex-wrap: wrap; align-content: flex-start; gap: 0 28px; height: 30px; margin: 0 0 0 12px; overflow: hidden; }
   .facts div { height: 30px; }
+  /* Without this the first one would stay in the first line and be cut. */
+  .facts::before { content: ''; width: 0; height: 30px; margin-right: -28px; }
   div { display: flex; align-items: center; gap: 8px; }
   dt { color: var(--muted); }
   dd { margin: 0; font-variant-numeric: tabular-nums; }

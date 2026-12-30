@@ -96,6 +96,30 @@
 :root[data-accent='pink'][data-theme='dark'] { --tone: #9c2f6c; --action: #e394be; --action-hover: #ebadce; --on-action: #2a0a1b; }
 :root[data-accent='grey'] { --action: #454b47; --action-hover: #313632; }
 :root[data-accent='grey'][data-theme='dark'] { --tone: #454b47; --action: #c3c8c4; --action-hover: #d8dcd9; --on-action: #141614; }
+/* What the person chose under Appearance. */
+:root[data-size='small'] { --chat-scale: 0.875; }
+:root[data-size='large'] { --chat-scale: 1.15; }
+:root[data-size='largest'] { --chat-scale: 1.35; }
+:root { --chat-width: 768px; }
+:root[data-width='wide'] { --chat-width: 1080px; }
+:root[data-width='full'] { --chat-width: 100%; }
+/* Fonts of Windows. The letters of all are about as tall, so the same sizes fit. */
+:root[data-font='calibri'] { --font: Calibri, 'Segoe UI', sans-serif; font-size-adjust: 0.5; }
+:root[data-font='verdana'] { --font: Verdana, 'Segoe UI', sans-serif; font-size-adjust: 0.5; }
+:root[data-font='georgia'] { --font: Georgia, Cambria, serif; font-size-adjust: 0.5; }
+/* Each name in the list is written in its own font. */
+option[data-font='atkinson'] { font-family: 'Atkinson Hyperlegible Next Variable'; }
+option[data-font='windows'] { font-family: 'Segoe UI'; }
+option[data-font='calibri'] { font-family: Calibri; }
+option[data-font='verdana'] { font-family: Verdana; }
+option[data-font='georgia'] { font-family: Georgia; }
+option[data-font='dyslexic'] { font-family: 'OpenDyslexic'; }
+:root[data-font='windows'] { --font: 'Segoe UI Variable Text', 'Segoe UI', sans-serif; }
+/* Its small letters are taller. This way they are as tall as those of the usual font, and the same sizes fit. */
+:root[data-font='dyslexic'] { --font: 'OpenDyslexic', 'Atkinson Hyperlegible Next Variable', 'Segoe UI', sans-serif; font-size-adjust: 0.5; }
+:root[data-font] :is(code, pre) { font-size-adjust: none; }
+:root[data-accent][data-contrast='high'] { --surface: #ffffff; --panel: #ffffff; --code: #ffffff; --text: #000000; --muted: #2c2f2c; --line: #7f837f; --line-strong: #3a3d3a; }
+:root[data-accent][data-contrast='high'][data-theme='dark'] { --surface: #0c0d0c; --ground: #000000; --panel: #141514; --code: #000000; --text: #ffffff; --muted: #dde0dd; --line: #7f847f; --line-strong: #b9bdb9; }
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
 /* Windows pulls a page along at its end, like rubber. The window of a program stands still. */
@@ -158,6 +182,8 @@ label:has(input[type='checkbox']), label:has(input[type='radio']) { display: fle
 /* On the edge of a field, because around it a narrow panel would cut it off. */
 :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea):focus-visible { outline-offset: -2px; }
 ::placeholder { color: var(--muted); opacity: 1; }
+/* The cross in a search field is blue in Edge. */
+input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); cursor: pointer; }
 progress { height: 8px; appearance: none; border: 0; background: var(--hover); }
 progress::-moz-progress-bar { background: var(--gpu); }
 progress::-webkit-progress-bar { background: var(--hover); }

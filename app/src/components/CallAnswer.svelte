@@ -34,7 +34,7 @@
   h3 { font-size: 13px; font-weight: 400; margin: 0; }
   h4 { font-size: 13px; font-weight: 400; color: var(--muted); margin: 6px 0 -4px; }
   .result { display: grid; gap: 10px; }
-  .read { --text: 15px; max-width: 75ch; overflow-wrap: anywhere; line-height: 1.6; }
+  .read { --size: 15px; max-width: 75ch; overflow-wrap: anywhere; line-height: 1.6; }
   .plain-text, code.read { white-space: pre-wrap; }
   h3 span { font-variant-numeric: tabular-nums; }
   pre { margin: 0; padding: 12px 14px; background: var(--code); border: 1px solid var(--line); border-radius: 4px; line-height: 1.55; }

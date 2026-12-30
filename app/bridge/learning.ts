@@ -20,12 +20,14 @@ const MOST_WISHES = 8;
 export function wishes(ratings: Rating[]): string[] {
   const said: Complaint[] = [];
   const lines: string[] = [];
+  /** Own words stand first, because small models forget them more easily than the usual reasons. */
+  const notes: string[] = [];
   for (const { good, all, reasons, note } of ratings) {
     if (good || !all) continue;
     for (const reason of reasons) if (!said.includes(reason) && !said.includes(opposite[reason]!)) { said.push(reason); if (!['wrong', 'missed'].includes(reason)) lines.push(say[reason]); }
-    if (note && !lines.includes(note)) lines.push(note);
+    if (note && !notes.includes(note)) notes.push(note);
   }
-  return lines.slice(0, MOST_WISHES).map((l) => l.replace(/\s+/g, ' '));
+  return [...notes, ...lines].slice(0, MOST_WISHES).map((l) => l.replace(/\s+/g, ' '));
 }
 
 /** Words that say nothing about what a question is about. */
@@ -56,7 +58,9 @@ export function learned(ratings: Rating[], messages: Message[], room: number): M
   const hints = [...new Set([...bad.flatMap(({ reasons, note }) => [...(note ? [note.replace(/\s+/g, ' ')] : []), ...reasons.filter((r) => !note || !['wrong', 'missed'].includes(r)).map((r) => say[r])]), ...wishes(ratings)])];
   if (!hints.length && !good) return messages;
   const before = good ? `I liked this answer to "${good.question.replace(/\s+/g, ' ').slice(0, 300)}". Its text was:\n\n${good.answer.trim()}\n\nUse the same style and form for my new question: ` : '';
-  const after = hints.length ? `\n\nMy wishes for this answer:\n${hints.map((h) => `- ${h}`).join('\n')}` : '';
+  // Several are numbered and asked for once more. Gemma then followed the own words 20 times of 20, and 16 times in a plain list.
+  const after = hints.length > 1 ? `\n\nMy ${hints.length} wishes for this answer. Check that it follows ${hints.length === 2 ? 'both' : 'all'}:\n${hints.map((h, i) => `${i + 1}. ${h}`).join('\n')}`
+    : hints.length ? `\n\nMy wishes for this answer:\n- ${hints[0]}` : '';
   return messages.with(at, { ...last, content: parts ? [...(before ? [{ type: 'text', text: before }] : []), ...parts, ...(after ? [{ type: 'text', text: after }] : [])] : before + question + after });
 }
 

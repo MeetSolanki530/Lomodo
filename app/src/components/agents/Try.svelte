@@ -125,10 +125,10 @@
   .asked { align-self: flex-end; max-width: 88%; display: grid; gap: 8px; padding: 8px 12px; background: var(--hover); border-radius: 8px; }
   .asked p { white-space: pre-wrap; overflow-wrap: anywhere; }
   .part { min-width: 0; }
-  .said { --text: 14px; }
+  .said { --size: 14px; }
   .who { font-size: 13px; color: var(--muted); }
   summary { width: fit-content; font-size: 13px; color: var(--muted); cursor: pointer; }
-  .thought { --text: 13px; margin: 4px 0 6px; }
+  .thought { --size: 13px; margin: 4px 0 6px; }
   .room { flex: 1; }
   .bar select + .room { display: none; }
   .empty { margin: auto; text-align: center; }

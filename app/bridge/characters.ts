@@ -28,15 +28,18 @@ export function voiceOf(character: Persona): Voice {
 }
 
 /** The conversation with everything that keeps the character. What the character said first is no answer, so it has no place among the turns. */
-export function played(voice: Voice, talk: Message[], extra = ''): Message[] {
+export function played(voice: Voice, talk: Message[], extra = '', files = false): Message[] {
   const top = talk[0]?.role === 'system' || talk[0]?.role === 'developer' ? talk[0] : null;
   let rest = top ? talk.slice(1) : talk;
   while (rest[0]?.role === 'assistant') rest = rest.slice(1);
   const at = rest.findLastIndex((m) => m.role === 'user');
+  // A character likes to say that it knows nothing of a thing, although the user has just shown it.
+  const shown = files || rest.some((m) => m.role === 'user' && typeof m.content === 'string' && m.content.includes('<file name="'));
+  const reminder = shown ? `(The user showed you files. You have read them and know what they say: tell the facts from them that answer this.)\n${voice.reminder}` : voice.reminder;
   if (at >= 0) {
     const { content } = rest[at]!;
     const type = Array.isArray(content) && (content as { type?: string }[]).some((p) => p.type?.startsWith('input_')) ? 'input_text' : 'text';
-    rest = rest.with(at, { ...rest[at]!, content: Array.isArray(content) ? [...content, { type, text: voice.reminder }] : `${content}\n\n${voice.reminder}` });
+    rest = rest.with(at, { ...rest[at]!, content: Array.isArray(content) ? [...content, { type, text: reminder }] : `${content}\n\n${reminder}` });
   }
   const said = top ? (typeof top.content === 'string' ? top.content : (top.content as { text?: string }[]).map((p) => p.text ?? '').join('\n')) : '';
   return [{ role: 'system', content: [voice.system, said, extra].filter(Boolean).join('\n\n') }, ...voice.examples, ...rest];

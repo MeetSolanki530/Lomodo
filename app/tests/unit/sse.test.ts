@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { httpChat, readEvents, shorten, toApiMessage, toApiMessages, toDeltas } from '../../src/lib/backend/sse.ts';
+import { shownInput, httpChat, readEvents, shorten, toApiMessage, toApiMessages, toDeltas } from '../../src/lib/backend/sse.ts';
 import type { ChatRequest, Delta } from '../../src/lib/backend/types.ts';
 
 const stream = (bytes: Uint8Array, size: number) =>
@@ -86,9 +86,18 @@ describe('what the model does while it answers', () => {
   };
   it('makes a file, and then says a word about it', async () => {
     const { got, sent } = await talk([call('create_file', JSON.stringify({ name: 'list.csv', text: 'item,price\nbread,4.10' })), say('Here is it.')], { makes: true });
-    expect(got).toEqual([{ type: 'writing', letters: expect.any(Number) }, { type: 'file', file: { name: 'list.csv', text: 'item,price\nbread,4.10' } }, { type: 'text', text: 'Here is it.' }]);
+    expect(got.find((d) => d.type === 'step')).toMatchObject({ step: { tool: 'create_file', input: 'name: list.csv\ntext: item,price\nbread,4.10', file: { name: 'list.csv', lines: 2 } } });
+    expect(shownInput(JSON.stringify({ name: 'a.csv', rows: [['a', 1], ['b', 2]] }))).toBe('name: a.csv\nrows: \n  ["a",1]\n  ["b",2]');
+    expect(shownInput(JSON.stringify({ text: 'x'.repeat(2600) }))).toMatch(/… \(2,000 more letters\)$/);
+    expect(got.filter((d) => d.type !== 'step')).toEqual([{ type: 'writing', letters: expect.any(Number) }, { type: 'file', file: { name: 'list.csv', text: 'item,price\nbread,4.10' } }, { type: 'text', text: 'Here is it.' }]);
     expect(sent[0]).toMatchObject({ makes: true });
     expect(sent[1].messages.slice(1)).toMatchObject([{ role: 'assistant', tool_calls: [{ id: 'c1', function: { name: 'create_file' } }] }, { role: 'tool', tool_call_id: 'c1', content: expect.stringContaining('Done') }]);
+  });
+  it('counts the file too when it says how fast an answer was', async () => {
+    const time = (n: number, speed: number) => `data: ${JSON.stringify({ choices: [{ delta: {} }], timings: { predicted_n: n, predicted_per_second: speed } })}\n\n`;
+    const { got } = await talk([call('create_file', JSON.stringify({ name: 'a.txt', text: 'one' })) + time(100, 50), time(1, 0) + 'data: [DONE]\n\n'], { makes: true });
+    // 100 in 2 seconds, and one more that took no time worth counting.
+    expect(got.filter((d) => d.type === 'stats').at(-1)).toEqual({ type: 'stats', stats: { tokens: 101, perSecond: 50.5 } });
   });
   it('writes rows as CSV with the right quotes', async () => {
     const { got } = await talk([call('create_file', JSON.stringify({ name: 'a.csv', rows: [['name', 'address'], ['Tom "T"', 'Quay 2, rear'], ['Asha', null], ['x', 'two\nlines']] }))], { makes: true });
@@ -99,13 +108,24 @@ describe('what the model does while it answers', () => {
     expect(await make({ columns: ['a', 'b'], rows: [['1', '2']] })).toMatchObject({ file: { text: 'a,b\n1,2' } });
     expect(await make({ columns: ['a', 'b'], rows: [['a', 'b'], ['1', '2']] })).toMatchObject({ file: { text: 'a,b\n1,2' } });
   });
+  it('gives a changed table its head back, but never a wrong one', async () => {
+    const old = [{ id: '1', role: 'user' as const, text: 'Make it' }, { id: '2', role: 'assistant' as const, text: '', made: [{ name: 'f.csv', text: 'fruit,colour\napple,red' }] }, { id: '3', role: 'user' as const, text: 'Add one' }];
+    const change = async (input: object) => (await talk([call('create_file', JSON.stringify(input))], { makes: true, messages: old })).got.find((d) => d.type === 'file');
+    expect(await change({ name: 'f.csv', rows: [['apple', 'red'], ['kiwi', 'green']] })).toMatchObject({ file: { text: 'fruit,colour\napple,red\nkiwi,green' } });
+    expect(await change({ name: 'f.csv', rows: [['fruit', 'colour'], ['apple', 'red']] })).toMatchObject({ file: { text: 'fruit,colour\napple,red' } });
+    expect(await change({ name: 'f.csv', columns: ['a', 'b'], rows: [['apple', 'red']] })).toMatchObject({ file: { text: 'a,b\napple,red' } });
+    expect(await change({ name: 'f.csv', rows: [['x', 'y', 'z']] })).toMatchObject({ file: { text: 'x,y,z' } });
+    expect(await change({ name: 'other.csv', rows: [['apple', 'red']] })).toMatchObject({ file: { text: 'apple,red' } });
+  });
   it('takes off the marks that a model copied into a file', async () => {
     const { got } = await talk([call('create_file', JSON.stringify({ name: 'a.csv', text: '<file name="a.csv">\nx,y\n</file>' }))], { makes: true });
     expect(got).toContainEqual({ type: 'file', file: { name: 'a.csv', text: 'x,y' } });
   });
   it('tells the model when a file was cut or has no content, and never goes round for ever', async () => {
     const { got, sent } = await talk([call('create_file', '{"name":"a.txt","te'), say('Sorry.')], { makes: true });
-    expect(got).toEqual([{ type: 'text', text: 'Sorry.' }]);
+    expect(got.find((d) => d.type === 'step')).toMatchObject({ step: { tool: 'create_file', input: '{"name":"a.txt","te' } });
+    expect(JSON.stringify(got.find((d) => d.type === 'step'))).not.toContain('"file"');
+    expect(got.filter((d) => d.type !== 'step')).toEqual([{ type: 'text', text: 'Sorry.' }]);
     expect(sent[1].messages.at(-1).content).toContain('did not work');
     expect(JSON.parse(sent[1].messages.at(-2).tool_calls[0].function.arguments)).toEqual({});
     const endless = await talk(Array(20).fill(call('create_file', '{"name":"a.txt","text":"xxx"}')), { makes: true });

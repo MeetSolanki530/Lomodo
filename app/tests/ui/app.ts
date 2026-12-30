@@ -19,7 +19,7 @@ export async function openPage(page: Page, screen: string) {
 export async function openTab(page: Page, name: string) {
   const tab = page.getByRole('tab', { name, exact: true });
   if (await tab.isVisible()) return tab.click();
-  await page.locator('main').getByRole('button', { name: 'More', exact: true }).click();
+  await page.locator('main').getByRole('button', { name: 'Other', exact: true }).click();
   await page.locator('#more-tabs').getByRole('button', { name, exact: true }).click();
 }
 const project = resolve(import.meta.dirname, '../..');
@@ -79,7 +79,8 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
     try {
       await expect.poll(() => fetch(url).then((r) => r.status, () => 0), { timeout: 20_000 }).toBe(process.env.APP_BUILT ? 403 : 200);
       await page.goto(`${url}/?key=test-key`);
-      await expect(page.getByLabel('Message')).toBeVisible();
+      // The first start of the development page takes longer on a busy PC.
+      await expect(page.getByLabel('Message')).toBeVisible({ timeout: 20_000 });
       await use(home);
       expect(errors).toEqual([]);
     } finally {

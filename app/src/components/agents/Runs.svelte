@@ -87,7 +87,7 @@
   .below { flex: none; height: 42%; min-height: 200px; display: flex; border-top: 1px solid var(--line); }
   .talk { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border-right: 1px solid var(--line); }
   .asked { align-self: flex-end; max-width: 88%; padding: 8px 12px; background: var(--hover); border-radius: 8px; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .said { --text: 14px; }
+  .said { --size: 14px; }
   .details { flex: 1 1 0; min-width: 0; display: flex; border-left: 1px solid var(--line); }
   @media (max-width: 860px) { .work { display: block; overflow-y: auto; } .list { width: 100%; max-height: 260px; border-right: 0; border-bottom: 1px solid var(--line); } .shown { height: 800px; } header { flex-wrap: wrap; } }
 </style>

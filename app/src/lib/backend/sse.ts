@@ -1,5 +1,5 @@
 import { strings } from '../strings.ts';
-import type { ChatRequest, Delta, Message, StreamChat } from './types.ts';
+import type { ChatRequest, Delta, Stats, Message, StreamChat } from './types.ts';
 
 /** Yields the payload of each `data:` line, whatever the network chunk borders are. */
 export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
@@ -104,6 +104,16 @@ export function shorten(messages: Message[], tokens: number): Message[] | null {
 }
 
 /** Chat over the OpenAI-compatible API of llama-server. */
+/** What a model sent to a tool, to be read by a person. The file itself is shown on its own. */
+export function shownInput(input: string): string {
+  const LONG = 600;
+  const cut = (text: string) => (text.length > LONG ? `${text.slice(0, LONG)}… (${(text.length - LONG).toLocaleString('en')} more letters)` : text);
+  try {
+    const sent = JSON.parse(input) as Record<string, unknown>;
+    return Object.entries(sent).map(([name, value]) => `${name}: ${cut(typeof value === 'string' ? value : Array.isArray(value) && value.every(Array.isArray) ? value.map((row) => `\n  ${JSON.stringify(row)}`).join('') : JSON.stringify(value))}`).join('\n');
+  } catch { return cut(input); }
+}
+
 export function httpChat(url: string, request: typeof fetch = fetch): StreamChat {
   return async function* (chat: ChatRequest, signal: AbortSignal) {
     let messages = chat.messages;
@@ -142,21 +152,40 @@ export function httpChat(url: string, request: typeof fetch = fetch): StreamChat
         messages = shorter;
       }
     };
+    /** A table that is changed keeps the names of its columns, which small models leave out the second time. */
+    const withHead = (csv: string, name: string, named: boolean) => {
+      const old = chat.messages.flatMap((m) => [...m.made ?? [], ...m.files ?? []]).findLast((f) => f.name.toLowerCase() === name.toLowerCase())?.text.split('\n');
+      const head = old?.[0]?.trim();
+      const fields = (line: string) => line.replace(/"(?:[^"]|"")*"/g, '').split(',').length;
+      const first = csv.split('\n')[0]!;
+      // Only when the new rows look like the old ones below their head.
+      return named || !head || !old![1] || first === head || fields(first) !== fields(head) || !old!.slice(1).some((line) => line.trim() && csv.includes(line.trim())) ? csv : `${head}\n${csv}`;
+    };
     let said = false;
+    /** An answer with a file has several turns. Its speed and size are those of all of them. */
+    const past = { tokens: 0, seconds: 0 };
     for (let turn = 0; turn < 6; turn++) {
       const body = await ask();
       if (messages !== chat.messages && !said) { said = true; yield { type: 'shortened' }; }
       const calls: Called[] = [];
       let told = 0;
+      let now: Stats | null = null;
+      let from = 0;
       let thought = false;
       let text = '';
       for await (const payload of readEvents(body)) {
         if (payload === '[DONE]') break;
         calledWith(payload, calls);
         const file = calls.find((c) => c?.name === 'create_file');
+        if (file) from ||= performance.now();
         if (file && file.input.length - told > 40) { told = file.input.length; yield { type: 'writing', letters: told }; }
-        for (const delta of toDeltas(payload)) { if (delta.type === 'text') text += delta.text; if (delta.type === 'thinking') { if (!thought && turn) yield { type: 'thinking', text: '\n\n' }; thought = true; } yield delta; }
+        for (const delta of toDeltas(payload)) { if (delta.type === 'text') text += delta.text; if (delta.type === 'thinking') { if (!thought && turn) yield { type: 'thinking', text: '\n\n' }; thought = true; }
+          if (delta.type !== 'stats') { yield delta; continue; }
+          now = delta.stats;
+          const [tokens, seconds] = [past.tokens + now.tokens, past.seconds + (now.perSecond > 0 ? now.tokens / now.perSecond : 0)];
+          yield past.tokens ? { type: 'stats', stats: { tokens, perSecond: seconds ? tokens / seconds : 0 } } : delta; }
       }
+      if (now) { past.tokens += now.tokens; past.seconds += now.perSecond > 0 ? now.tokens / now.perSecond : 0; }
       const done = calls.filter(Boolean);
       if (!done.length) return;
       // The model chose a skill, so it is asked again with the text of it. After a name that does not exist it goes on without.
@@ -169,11 +198,13 @@ export function httpChat(url: string, request: typeof fetch = fetch): StreamChat
       const results: { id: string; said: string }[] = [];
       for (const { id, name, input } of done) {
         const { name: file, text: words, columns, rows } = read(input);
-        const given = Array.isArray(rows) && rows.length ? toCsv([...(Array.isArray(columns) && columns.length && JSON.stringify(columns) !== JSON.stringify(rows[0]) ? [columns] : []), ...rows]) : words;
+        const given = Array.isArray(rows) && rows.length ? withHead(toCsv([...(Array.isArray(columns) && columns.length && JSON.stringify(columns) !== JSON.stringify(rows[0]) ? [columns] : []), ...rows]), String(file ?? ''), Array.isArray(columns) && columns.length > 0) : words;
         // Small models copy the marks that stand around the files of a chat.
         const content = typeof given === 'string' ? given.replace(/^\s*<file name="[^"\n]*">\n?/, '').replace(/\n?<\/file>\s*$/, '') : given;
         const good = name === 'create_file' && typeof content === 'string' && content !== '';
-        if (good) yield { type: 'file', file: { name: String(file || '').split(/[\\/]/).at(-1)!.slice(0, 120) || 'file.txt', text: content } };
+        const made = good ? { name: String(file || '').split(/[\\/]/).at(-1)!.slice(0, 120) || 'file.txt', text: content } : null;
+        yield { type: 'step', step: { tool: name, input: shownInput(input), ...(made ? { file: { name: made.name, lines: made.text.trimEnd().split('\n').length } } : {}), ms: from ? performance.now() - from : 0 } };
+        if (made) yield { type: 'file', file: made };
         results.push({ id, said: good ? 'Done. The user sees the file and can save it. Say in one short sentence what is in it, and do not repeat its content.' : 'This did not work. Answer in the chat instead.' });
       }
       after.push({ role: 'assistant', content: text, tool_calls: done.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: Object.keys(read(c.input)).length ? c.input : '{}' } })) }, ...results.map((r) => ({ role: 'tool', tool_call_id: r.id, content: r.said })));

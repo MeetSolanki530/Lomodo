@@ -33,6 +33,9 @@ export const date = (time: number) => new Date(time).toLocaleDateString('en-GB',
 
 export const clockTime = (time: number) => new Date(time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
+/** The time of a message, with its day when that is not today. */
+export const sentAt = (time: number, now = Date.now()) => (age(time, now) === 'today' ? clockTime(time) : `${date(time)}, ${clockTime(time)}`);
+
 export type Age = 'today' | 'yesterday' | 'older';
 export function age(time: number, now = Date.now()): Age {
   const midnight = new Date(now);
