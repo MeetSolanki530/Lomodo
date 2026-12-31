@@ -6,10 +6,13 @@
   import type { App } from '../lib/app.svelte.ts';
   import Halves from '../components/Halves.svelte';
   import ToolCode from '../components/ToolCode.svelte';
+  import Suggest from '../components/Suggest.svelte';
   import ToolModel from '../components/ToolModel.svelte';
   import { record } from '../lib/audio.ts';
   import { writesSpeech } from '../lib/endpoints.ts';
   import { clock } from '../lib/format.ts';
+  import { languageName } from '../lib/call/languages.ts';
+  import { heardBy } from '../lib/heard.ts';
   import { strings } from '../lib/strings.ts';
 
   let { app }: { app: App } = $props();
@@ -80,6 +83,10 @@
   <Halves busy={false} onsubmit={start}>
     {#snippet input()}
       <ToolModel {app} models={own} kind="speech" none={text.none} />
+      {#if app.model?.whisper}
+        <div class="language"><label class="name" for="heard-language">{text.language}</label>
+          <select id="heard-language" value={app.heardLanguage} onchange={(e) => app.change({ transcribeLanguage: e.currentTarget.value })}><option value="">{text.anyLanguage}</option>{#each heardBy(app.model, app.models) as code (code)}<option value={code}>{languageName(code)}</option>{/each}</select></div>
+      {/if}
       <div class="grow give">
         {#if recording}
           <p class="clock" data-content>{clock(elapsed)}</p>
@@ -107,7 +114,7 @@
         {#if app.transcript.text}<p class="text" role="log" data-content>{app.transcript.text}</p>{/if}
         {#if !app.transcribing && app.transcript.stopped}<p class="muted">{text.stopped}</p>
         {:else if !app.transcribing && !app.transcript.text}<p class="muted">{text.nothing}</p>{/if}
-      {:else}<p class="muted hint">{text.how}</p>{/if}
+      {:else}<p class="muted hint">{text.how}</p>{#if app.status && !own.length}<div class="some"><Suggest {app} ids={['tiny', 'turbo', 'base']} /></div>{/if}{/if}
     {/snippet}
   </Halves>
 </div>
@@ -118,6 +125,8 @@
   .over::after { content: ''; position: absolute; inset: 8px; border: 2px dashed var(--action); border-radius: 8px; pointer-events: none; }
   .give { align-items: center; justify-content: safe center; gap: 12px; padding: 20px; overflow-y: auto; text-align: center; }
   .give > :global(svg) { flex: none; width: 28px; height: 28px; color: var(--muted); }
+  .language { padding-bottom: 14px; }
+  .language select { display: block; width: calc(100% - 40px); margin: 6px 20px 0; }
   .buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   .record { display: inline-flex; align-items: center; gap: 8px; padding-left: 10px; }
   .record.on { color: var(--danger); border-color: var(--danger); }
@@ -128,5 +137,4 @@
   .amount { font-variant-numeric: tabular-nums; }
   .text { font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
   .text + p { margin-top: 14px; }
-  .hint { max-width: 44ch; }
 </style>

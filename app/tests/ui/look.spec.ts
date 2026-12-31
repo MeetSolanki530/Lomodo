@@ -6,7 +6,7 @@ const pick = (page: Page, group: string, name: string) => page.getByRole('radiog
 const px = (page: Page, where: string, what: string) => page.locator(where).first().evaluate((e, name) => parseFloat(getComputedStyle(e).getPropertyValue(name)), what);
 async function start(page: Page) {
   await pickModel(page, 'Alpha 1B');
-  await expect(page.locator('[popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.locator('.bottom .line')).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator('[popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.getByRole('region', { name: /^Loading / })).toHaveCount(0, { timeout: 15_000 });
 }
 async function ask(page: Page, text: string) {
   await page.getByLabel('Message').fill(text);
@@ -93,7 +93,7 @@ for (const theme of ['Light', 'Dark']) test(`appearance: bubbles, like a page, t
 });
 
 test('the greeting uses the first name, which can be changed or left out', async ({ page }) => {
-  const greeting = page.locator('h1.ask');
+  const greeting = page.locator('.ask h1');
   await expect(greeting).toContainText('User');
   await openPart(page, 'Appearance');
   const name = page.getByLabel('Your first name');
@@ -140,7 +140,7 @@ test('closing: the logo comes back, and leaves before the window does', async ({
   const logo = page.locator('.opening.closing .ground');
   await expect(logo).toBeVisible();
   // The window waits 520 ms (core/src/farewell.rs). By then the logo has to be gone.
-  const length = await page.evaluate(() => Math.max(...document.getAnimations().map((a) => Number(a.effect!.getComputedTiming().endTime))));
+  const length = await page.evaluate(() => Math.max(...document.querySelector('.opening')!.getAnimations({ subtree: true }).map((a) => Number(a.effect!.getComputedTiming().endTime))));
   expect(length).toBeLessThanOrEqual(500);
   await expect(logo).toHaveCSS('opacity', '0');
 });
@@ -155,7 +155,7 @@ test('appearance: the widest font and the largest text fit a small window on eve
   await page.getByLabel('Time and duration').check();
   await page.getByLabel('Font', { exact: true }).selectOption({ label: 'OpenDyslexic' });
   await page.evaluate(() => document.fonts.ready);
-  for (const screen of ['Chat', 'Talk', 'Characters', 'Agents', 'Transcribe', 'Models', 'Downloads', 'Skills', 'Embeddings', 'Decisions', 'API', 'Settings']) {
+  for (const screen of ['Chat', 'Talk', 'Characters', 'Agents', 'Transcribe', 'Models', 'Downloads', 'Skills', 'Speech', 'Embeddings', 'Decisions', 'API', 'Settings']) {
     await openPage(page, screen);
     await page.waitForTimeout(150);
     expect.soft(await sideways(page), screen).toEqual([]);

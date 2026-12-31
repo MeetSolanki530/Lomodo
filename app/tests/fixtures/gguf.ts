@@ -16,6 +16,8 @@ export function makeGguf(facts: Record<string, string | number | boolean | strin
 }
 
 /** One with a name that begins with 'Wide' needs 3.1 GB for a conversation of 8K tokens. */
+/** Its template knows no thinking. */
+export const testPlain = (name: string) => makeGguf({ 'general.architecture': 'llama', 'general.name': name, 'llama.context_length': 32768, 'general.license': 'mit', 'tokenizer.chat_template': '{{ messages }}' });
 export const testModel = (name: string, padding = 0) => makeGguf({
   ...(name.startsWith('Wide') ? { 'llama.block_count': 100, 'llama.embedding_length': 1024, 'llama.attention.head_count': 8 } : {}),
   'general.architecture': 'llama', 'general.name': name, 'tokenizer.ggml.tokens': ['a', 'bc', 'def'],
@@ -36,6 +38,10 @@ export const testDecider = (name: string, type: string, more: Record<string, str
 /** The second file of a model: what it can see, hear and say. */
 export const testHelper = (abilities: ('vision' | 'audio' | 'gen_audio')[], more: Record<string, string | string[]> = {}) =>
   makeGguf({ 'general.architecture': 'clip', 'clip.projector_type': 'lfm2', ...Object.fromEntries(abilities.map((a) => [`clip.has_${a}_encoder`, true])), ...more });
+
+/** A model that only reads aloud, and the file with its voices. */
+export const testVoice = (name: string) => makeGguf({ 'general.architecture': 'kokoro', 'general.name': name, 'general.tags': ['text-to-speech'], 'kokoro.context_length': 512, 'kokoro.attention.causal': false, 'general.license': 'apache-2.0' });
+export const testVoiceHelper = () => makeGguf({ 'general.architecture': 'clip', 'clip.has_gen_audio_encoder': true, 'clip.gen.audio.projector_type': 'kokoro' });
 
 /** A model that only writes down speech. */
 export const testEars = (name: string) => makeGguf({ 'general.architecture': 'qwen3vl', 'general.name': name, 'general.tags': ['automatic-speech-recognition'], 'qwen3vl.context_length': 65536 });

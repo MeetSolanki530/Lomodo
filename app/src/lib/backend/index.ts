@@ -1,4 +1,4 @@
-import { httpChat, httpVoice } from './sse.ts';
+import { httpChat, httpReader, httpVoice } from './sse.ts';
 import type { Backend, Calls } from './types.ts';
 
 /** Talks to the local service that serves this page. */
@@ -12,7 +12,7 @@ export function createBackend(): Backend {
     return body.result;
   };
   const calls = new Proxy({} as Calls, { get: (_, name) => call(String(name)) });
-  const own: Pick<Backend, 'onEvent' | 'logs' | 'streamChat' | 'speak' | 'speakLive' | 'tryApi' | 'transcribe' | 'openLine' | 'readAloud'> = {
+  const own: Pick<Backend, 'onEvent' | 'logs' | 'streamChat' | 'speak' | 'speakLive' | 'tryApi' | 'transcribe' | 'openLine' | 'readAloud' | 'readText' | 'pack'> = {
     onEvent(listener) {
       const source = new EventSource('/app/events');
       source.onmessage = (message) => listener(JSON.parse(message.data));
@@ -42,6 +42,12 @@ export function createBackend(): Backend {
       return response.arrayBuffer();
     },
     speakLive: httpVoice('/app/speech'),
+    readText: httpReader('/app/read'),
+    async pack(wav) {
+      const response = await fetch('/app/pack', { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav });
+      if (!response.ok) throw new Error((await response.json().catch(() => null))?.error?.message ?? `The app service answered with status ${response.status}.`);
+      return response.blob();
+    },
     async speak(input) {
       const response = await fetch('/app/speech', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input }) });
       if (response.ok) return response.blob();
@@ -53,8 +59,8 @@ export function createBackend(): Backend {
       if (!response.ok) throw new Error((await response.json().catch(() => null))?.error?.message ?? `The app service answered with status ${response.status}.`);
       return { status: Number(response.headers.get('x-api-status')), type: response.headers.get('content-type') ?? '', body: response.body! };
     },
-    async transcribe(sound, signal) {
-      const response = await fetch('/app/transcribe', { method: 'POST', signal, headers: { 'Content-Type': 'audio/wav' }, body: sound });
+    async transcribe(sound, signal, language = '') {
+      const response = await fetch('/app/transcribe', { method: 'POST', signal, headers: { 'Content-Type': 'audio/wav', ...(language ? { 'X-Language': language } : {}) }, body: sound });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error?.message ?? `The model server answered with status ${response.status}.`);
       return body.text;

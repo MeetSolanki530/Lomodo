@@ -21,10 +21,12 @@ export const count = (n: number) => new Intl.NumberFormat('en', { notation: 'com
 
 /** Room for the conversation and the engine's own buffers. A rough allowance. */
 export const WORKING_ROOM = 0.6 * 1024 ** 3;
-export function fitOf(bytes: number, gpu: number, ram: number, room = WORKING_ROOM): Fit {
-  const need = bytes + room;
-  if (need <= gpu) return 'gpu';
-  return need <= gpu + ram * 0.7 ? 'split' : 'none';
+/** What must be left beside the file so that a model is whole on the card: a conversation, buffers, and what Windows keeps for itself. From the measurements in tests/unit/room.test.ts. */
+export const WHOLE = 1600 * 1024 ** 2;
+/** 'room' when more is known about the model. */
+export function fitOf(bytes: number, gpu: number, ram: number, room?: number): Fit {
+  if (bytes + (room ?? WHOLE) <= gpu) return 'gpu';
+  return bytes + (room ?? WORKING_ROOM) <= gpu + ram * 0.7 ? 'split' : 'none';
 }
 
 /** The usual 4-bit file of a model, from the number of its parameters. Measured on ten pages: 0.61 to 0.74 bytes for each. */

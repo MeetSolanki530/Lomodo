@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Panel, useSvelteFlow } from '@xyflow/svelte';
   import { tick } from 'svelte';
-  import { type GraphNode, AGENT, TOOL, iconOf, iconOfAgent } from '../../lib/agents/graph.ts';
+  import { type GraphNode, AGENT, TOOL, iconOf, iconOfAgent, pinched } from '../../lib/agents/graph.ts';
   import type { Studio } from '../../lib/agents/studio.svelte.ts';
   import { strings } from '../../lib/strings.ts';
   import Icon from '../Icon.svelte';
@@ -15,13 +15,35 @@
   let finding = $state<HTMLElement>();
   let wanted = $state('');
   const count = $derived(nodes.filter((n) => n.kind !== 'note').length);
-  const fit = (duration = 0) => void flow.fitView({ padding: { top: '52px', right: '64px', bottom: plain ? '40px' : '76px', left: '36px' }, maxZoom: 1, duration });
+  /** In a low canvas the buttons stand in the corners. */
+  const LOW = 360;
+  function fit(duration = 0) {
+    const low = !plain && (here?.closest('.svelte-flow')?.clientHeight ?? LOW) < LOW;
+    void flow.fitView({ padding: low ? { top: '28px', right: '150px', bottom: '8px', left: '150px' } : { top: '52px', right: '64px', bottom: plain ? '40px' : '76px', left: '36px' }, maxZoom: 1, duration });
+  }
   $effect(() => { void count; const timer = setTimeout(fit, 60); return () => clearTimeout(timer); });
   $effect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const watch = new ResizeObserver(() => { clearTimeout(timer); timer = setTimeout(fit, 80); });
     watch.observe(here!.closest('.svelte-flow')!);
     return () => { watch.disconnect(); clearTimeout(timer); };
+  });
+  $effect(() => {
+    const canvas = here!.closest<HTMLElement>('.svelte-flow')!;
+    function pinch(event: WheelEvent) {
+      if (!event.ctrlKey) return;
+      // Or the whole page would become larger, and the library would add its own small step.
+      event.preventDefault();
+      event.stopPropagation();
+      const { x, y, zoom } = flow.getViewport();
+      const next = pinched(zoom, event.deltaY * (event.deltaMode === 1 ? 16 : 1));
+      const { left, top } = canvas.getBoundingClientRect();
+      // The place between the fingers stays where it is.
+      const [px, py] = [event.clientX - left, event.clientY - top];
+      void flow.setViewport({ x: px - ((px - x) * next) / zoom, y: py - ((py - y) * next) / zoom, zoom: next });
+    }
+    canvas.addEventListener('wheel', pinch, { capture: true, passive: false });
+    return () => canvas.removeEventListener('wheel', pinch, { capture: true });
   });
   const places = $derived(nodes.filter((n) => n.kind === 'agent' || n.kind === 'tool').map((n) => {
     const agent = studio.agents.find((a) => a.id === n.agent);
@@ -102,6 +124,7 @@
 <style>
   .bar { display: flex; gap: 8px; }
   .down { flex-direction: column; }
+  @container canvas (max-height: 360px) { .down { flex-direction: row; } }
   .bar > button { width: 36px; min-height: 36px; background: var(--panel); color: var(--text); border-color: var(--line); }
   .bar > button:hover:not(:disabled) { background: var(--hover); }
   .bar > button:disabled { opacity: 1; color: var(--muted); }

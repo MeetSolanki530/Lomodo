@@ -31,7 +31,7 @@
   async function save() {
     if (!ready) return;
     const next = { name: name.trim(), description: description.trim(), text: body.trim() };
-    if (await app.attempt(() => app.backend.saveSkill(skill?.name ?? null, next))) { app.skills = await app.backend.skills(); app.skill = next.name; }
+    if (await app.attempt(() => app.backend.saveSkill(skill?.name ?? null, next))) { app.skills = await app.backend.skills(); app.skill = next.name; app.toasts.tell(strings.toasts.saved(next.name)); }
   }
   async function add(files: FileList | null) {
     for (const file of files ?? []) {
@@ -73,7 +73,7 @@
         {/if}
         {#if skill.licence || skill.needs}<section>{#if skill.licence}<p class="muted">{text.licence(skill.licence)}</p>{/if}{#if skill.needs}<p class="muted">{text.needs(skill.needs)}</p>{/if}</section>{/if}
         <section class="end">
-          {#if asking}<p>{text.sure}</p><button type="button" class="danger" onclick={async () => { if (await app.attempt(() => app.backend.removeSkill(skill.name))) app.skill = null; asking = false; }}>{text.remove}</button><button type="button" onclick={() => (asking = false)}>{text.keep}</button>
+          {#if asking}<p>{text.sure}</p><button type="button" class="danger" onclick={async () => { const { name } = skill; if (await app.attempt(() => app.backend.removeSkill(name))) { app.skill = null; app.toasts.tell(strings.toasts.removed(name)); } asking = false; }}>{text.remove}</button><button type="button" onclick={() => (asking = false)}>{text.keep}</button>
           {:else}<button type="button" onclick={() => app.attempt(async () => { place = await app.backend.exportSkill(skill.name); })}>{text.export}</button>{#if mine}<button type="button" class="danger" onclick={() => (asking = true)}>{text.remove}</button>{/if}{/if}
           {#if place}<p class="muted" role="status">{text.exported(place)}</p>{/if}
         </section>

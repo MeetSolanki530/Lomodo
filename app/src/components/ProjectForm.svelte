@@ -34,6 +34,7 @@
       for (const file of files) try { await app.backend.addProjectFile(next.id, await readText(file)); } catch (error) { notes.push((error as Error).message); }
       files = [];
       onmade?.(next.id);
+      app.toasts.tell(strings.toasts.saved(next.name));
       if (notes.length) app.problem = notes.join(' ');
       onclose();
     }

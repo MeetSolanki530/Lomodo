@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Background, BackgroundVariant, type Edge, MarkerType, type Node, SvelteFlow } from '@xyflow/svelte';
   import '@xyflow/svelte/dist/style.css';
-  import { START, agentNode, graphOf, marksOf, nodeOf } from '../../lib/agents/graph.ts';
+  import { LEAST, MOST, START, agentNode, graphOf, marksOf, nodeOf } from '../../lib/agents/graph.ts';
   import type { Studio } from '../../lib/agents/studio.svelte.ts';
   import type { Agent, Run } from '../../lib/backend/agents.ts';
   import { strings } from '../../lib/strings.ts';
@@ -75,7 +75,7 @@
 </script>
 
 <div class="graph" role="region" aria-label={text.graph} data-content>
-  <SvelteFlow bind:nodes bind:edges nodeTypes={{ part: Part, more: More, note: NotePart }} edgeTypes={{ link: Link }} minZoom={0.25} maxZoom={1.6} zoomOnDoubleClick={false} disableKeyboardA11y proOptions={{ hideAttribution: true }}
+  <SvelteFlow bind:nodes bind:edges nodeTypes={{ part: Part, more: More, note: NotePart }} edgeTypes={{ link: Link }} minZoom={LEAST} maxZoom={MOST} zoomOnDoubleClick={false} disableKeyboardA11y proOptions={{ hideAttribution: true }}
     isValidConnection={({ source, target }) => source !== target && target.startsWith('agent:') && source.startsWith('agent:')}
     onconnect={connect} onconnectend={(_, state) => dropped(state.fromNode?.id, state.toNode !== null)} onnodedragstop={({ targetNode }) => moved(targetNode)}>
     <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} bgColor="var(--ground)" patternColor="var(--line)" />

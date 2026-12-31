@@ -9,7 +9,7 @@
   let { app, draft, onclose }: { app: App; draft: SkillDraft; onclose: () => void } = $props();
   const text = strings.skills;
   const programs = $derived(draft.files.some((f) => f.program));
-  async function add(on: boolean) { if (await app.attempt(() => app.backend.addSkill(draft.id, on))) onclose(); }
+  async function add(on: boolean) { if (await app.attempt(() => app.backend.addSkill(draft.id, on))) { app.toasts.tell(strings.toasts.added(draft.name)); onclose(); } }
 </script>
 
 <Sheet title={text.look} close={text.close} width={640} {onclose}>

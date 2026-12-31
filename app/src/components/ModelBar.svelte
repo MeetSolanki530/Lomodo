@@ -10,5 +10,5 @@
 <header><ModelMenu {app} {of} />{@render children?.()}</header>
 
 <style>
-  header { flex: none; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px 0 10px; }
+  header { user-select: none; flex: none; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px 0 10px; }
 </style>

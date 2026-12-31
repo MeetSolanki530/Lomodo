@@ -47,7 +47,7 @@ describe('finding speech', () => {
     const finder = new SpeechFinder();
     feed(finder, 0.002, 20);
     expect(feed(finder, 0.2, 20)).toContain('speech');
-    expect(feed(finder, 0.002, 12)).toContain('end');
+    expect(feed(finder, 0.002, 19)).toContain('end');
     // A television, much quieter than the person at the microphone.
     expect(feed(finder, 0.04, 40)).toEqual([]);
     expect(feed(finder, 0.1, 10)).toContain('speech');
@@ -112,7 +112,7 @@ describe('a call', () => {
   const backend = { streamChat, windowsVoices: async () => [{ name: 'Heera', language: 'en-IN' }, { name: 'Kalpana', language: 'hi-IN' }], readAloud: async (text: string, voice: string) => { read.push(`${voice}: ${text}`); return wav; }, async *speakLive(text: string, voice: string) { read.push(`own ${voice}: ${text}`); yield { samples: new Float32Array(1200), rate: 24_000 }; yield { samples: new Float32Array(1200), rate: 24_000 }; }, openLine: (onEvent: typeof emit, onLost: () => void) => { emit = onEvent; lose = onLost; return { send: (event: Record<string, unknown>) => void sent.push(event), close: () => closed.push('line') }; } };
   const types = () => sent.map((e) => e.type).filter((t) => t !== 'input_audio_buffer.append');
   const say = (level: number, blocks: number) => { for (let i = 0; i < blocks; i++) sound.heard(block(level)); };
-  const ask = () => { say(0.1, 20); say(0.001, 12); };
+  const ask = () => { say(0.1, 20); say(0.001, 19); };
   const audio = { type: 'response.output_audio.delta', delta: toText(block(0.05)) };
   const done = (output_tokens: number) => emit({ type: 'response.done', response: { usage: { output_tokens } } });
   async function start(context = 8192) {
@@ -150,7 +150,8 @@ describe('a call', () => {
     const call = await start();
     ask();
     emit({ type: 'response.output_text.delta', delta: 'One' });
-    emit(audio);
+    // More than a word of it was heard.
+    for (let i = 0; i < 20; i++) emit(audio);
     say(0.1, 8);
     expect([playing, call.state, call.turns[1]!.end]).toEqual([false, 'hearing', 'interrupted']);
     expect(types()).toContain('response.cancel');
@@ -159,21 +160,48 @@ describe('a call', () => {
     done(30);
     expect([playing, call.turns[1]!.text]).toEqual([false, 'One']);
     say(0.1, 10);
-    say(0.001, 12);
+    say(0.001, 19);
     emit({ type: 'response.output_text.delta', delta: 'Next' });
     expect(call.turns.at(-1)!.text).toBe('Next');
     call.interrupt();
     expect(call.state).toBe('listening');
   });
 
+  it('waits longer after a few words, and takes a question with a pause in it as one', async () => {
+    const call = await start();
+    say(0.1, 20);
+    say(0.001, 14);
+    expect(call.state).toBe('hearing');
+    say(0.001, 5);
+    expect(call.state).toBe('thinking');
+    // They go on: both parts are one question, before a word of the answer was heard.
+    say(0.1, 20);
+    expect([call.state, call.turns.length, call.turns[0]!.who]).toEqual(['hearing', 1, 'you']);
+    expect(types().filter((t) => t === 'response.cancel')).toHaveLength(1);
+    say(0.1, 20);
+    say(0.001, 13);
+    // More has been said now, so the usual pause is enough.
+    expect(call.state).toBe('thinking');
+    done(0);
+    emit({ type: 'response.output_text.delta', delta: 'All of it' });
+    done(9);
+    expect(call.turns).toMatchObject([{ who: 'you', seconds: expect.closeTo(3.95, 0) }, { who: 'model', text: 'All of it' }]);
+    expect(call.messages().map((m) => [m.role, m.audio?.length ?? 0])).toEqual([['user', 1], ['assistant', 0]]);
+    // Much later it is a question of its own.
+    playing = false;
+    sound.quiet();
+    ask();
+    expect(call.turns.filter((t) => t.who === 'you')).toHaveLength(2);
+  });
+
   it('lets a short noise pass: the answer only becomes softer for a moment', async () => {
     const call = await start();
     ask();
     emit({ type: 'response.output_text.delta', delta: 'One' });
-    emit(audio);
+    for (let i = 0; i < 20; i++) emit(audio);
     say(0.1, 5);
     expect([playing, soft, call.state]).toEqual([true, true, 'speaking']);
-    say(0.001, 12);
+    say(0.001, 19);
     expect([playing, soft, call.state, call.turns.length]).toEqual([true, false, 'speaking', 2]);
     expect(types()).not.toContain('response.cancel');
     // Knocks do not even do that.
@@ -186,7 +214,7 @@ describe('a call', () => {
     sound.quiet();
     say(0.1, 6);
     expect([soft, call.state]).toEqual([false, 'hearing']);
-    say(0.001, 12);
+    say(0.001, 19);
     expect(call.turns.at(-2)).toMatchObject({ who: 'you', seconds: expect.closeTo(0.6, 0) });
   });
 

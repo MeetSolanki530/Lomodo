@@ -259,7 +259,7 @@ describe('the lomodo program', () => {
     const window = run();
     // Without the lines of the menu, which come in between.
     const says = (what: RegExp) => expect.poll(() => window.text().replace(/^menu .*\r?\n/gm, ''), { timeout: 10_000 }).toMatch(what);
-    await says(/ready .*\ncolour #164e35\r?\nstartup off\r?\ntray off/);
+    await says(/ready .*\ncolour #164e35(?: cap)?\r?\nstartup off\r?\ntray off/);
     const key = /key=([\w-]+)/.exec(window.text())![1]!;
     const call = (name: string, ...args: unknown[]) => fetch(`http://127.0.0.1:18472/app/call/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-lomodo-page': key }, body: JSON.stringify(args) }).then((r) => r.json());
     const { result } = await call('settings');
@@ -267,7 +267,7 @@ describe('the lomodo program', () => {
     await says(/tray off\r?\ntray on/);
     // The icons get the colour, but only when it changes.
     await call('saveSettings', { ...result, tray: true, accent: '#ff0000' });
-    await says(/tray on\r?\ncolour #\w{6}\r?\ntray on/);
+    await says(/tray on\r?\ncolour #\w{6}(?: cap)?\r?\ntray on/);
     await call('saveSettings', { ...result, tray: false, startup: true });
     await says(/startup on\r?\ntray off/);
     // The menu next to the clock: a click comes back as a line, and other apps notice it.

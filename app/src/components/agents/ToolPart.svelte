@@ -55,7 +55,8 @@
     <div class="scroll sheet">
       <p data-content>{info?.description ?? server?.live.error ?? ''}</p>
       {#if folderMissing}<p class="error">{text.folderFirst}</p>{/if}
-      {#if use.from === 'skill'}<p class="muted">{text.skillHelp}</p>{:else}
+      {#if use.from === 'skill'}<p class="muted">{text.skillHelp}</p>
+      {#if skill?.programs}<div><label><input type="checkbox" checked={use.free ?? false} onchange={(e) => change({ free: e.currentTarget.checked || undefined })} />{text.free}</label><p class="muted">{text.freeHelp}</p></div>{/if}{:else}
       <div><label><input type="checkbox" checked={use.ask} onchange={(e) => change({ ask: e.currentTarget.checked })} />{text.ask}</label><p class="muted">{text.askHelp}</p></div>{/if}
       <div><label><input type="checkbox" checked={use.off ?? false} onchange={(e) => change({ off: e.currentTarget.checked || undefined })} />{text.offHere}</label><p class="muted">{text.offHelp}</p></div>
       {#if use.from !== 'skill'}<div><label><input type="checkbox" checked={use.pinned !== undefined} onchange={(e) => change({ pinned: e.currentTarget.checked ? last ?? '' : undefined })} />{text.pin}</label><p class="muted">{text.pinHelp}</p>

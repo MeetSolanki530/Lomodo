@@ -4,6 +4,7 @@
   import type { Studio } from '../../lib/agents/studio.svelte.ts';
   import type { Agent } from '../../lib/backend/agents.ts';
   import { colour } from '../../lib/code.ts';
+  import { installOf } from '../../lib/packages.ts';
   import { strings } from '../../lib/strings.ts';
   import Choice from '../Choice.svelte';
   import CopyButton from '../CopyButton.svelte';
@@ -19,6 +20,7 @@
   const modelOf = (one: Agent) => (studio.app.models.find((m) => m.id === one.model) ?? studio.app.model ?? studio.app.models.find((m) => m.chats))?.short ?? 'model-name';
   const kit = $derived<Kit>(what === 'whole' ? maker : studio.kit);
   const code = (key: string) => (what === 'whole' ? sourceOf(maker, team, { toolbox: studio.toolbox, model: modelOf, address: studio.app.status?.address ?? '', key, question }) : agentCode(studio.kit, { name: agent.name, address: studio.app.status?.address ?? '', key, question }));
+  const install = $derived(installOf(code(''), 'Python'));
   const waits = $derived(agent.tools.some((t) => t.ask));
 </script>
 
@@ -26,7 +28,7 @@
   <div class="field"><Choice label={text.codeOf} options={['whole', 'use']} names={text.codeKinds} value={what} onpick={(v) => (what = v)} /><p>{text.codeHelp[what](agent.name)}</p></div>
   {#if what === 'use'}<div class="field"><span>{text.modelName}</span><span class="copy"><code data-content>agent/{agent.name}</code><CopyButton label={text.modelName} value={`agent/${agent.name}`} /></span></div>{/if}
   <label>{text.kit}<select value={kit} onchange={(e) => { if (what === 'whole') maker = e.currentTarget.value as Maker; else studio.kit = e.currentTarget.value as Kit; }}>{#each Object.entries(kits).filter(([id]) => what === 'use' || id === 'agents' || id === 'adk') as [id, { name }] (id)}<option value={id}>{name}</option>{/each}</select></label>
-  <div class="field"><span>{text.install}</span><span class="copy"><code data-content>{kits[kit].install}</code><CopyButton label={text.install} value={kits[kit].install} /></span></div>
+  <div class="field"><span>{text.install}</span><span class="copy"><code data-content>{install}</code><CopyButton label={text.install} value={install} /></span></div>
   <div class="field">
     <span class="copy">{text.program}<CopyButton label={text.program} value={code(studio.app.settings?.key ?? '')} /></span>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->

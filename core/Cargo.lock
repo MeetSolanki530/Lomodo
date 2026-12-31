@@ -492,8 +492,10 @@ dependencies = [
 
 [[package]]
 name = "cli"
-version = "1.7.2"
+version = "1.7.3"
 dependencies = [
+ "flate2",
+ "tinyasr",
  "windows",
  "windows-sys 0.61.2",
 ]
@@ -535,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "core"
-version = "1.7.2"
+version = "1.7.3"
 dependencies = [
  "serde_json",
  "tauri",
@@ -3916,6 +3918,10 @@ dependencies = [
  "num-conv",
  "time-core",
 ]
+
+[[package]]
+name = "tinyasr"
+version = "0.1.0"
 
 [[package]]
 name = "tinystr"

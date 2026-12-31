@@ -12,7 +12,7 @@ export class AgentDesk {
   readonly runner: Runner;
 
   /** 'modelId' finds a model by any of its names. */
-  constructor(file: string, deps: Pick<Deps, 'ask' | 'hear' | 'modelName' | 'senses' | 'context' | 'skills'>, readonly modelId: (name: string) => string | null) {
+  constructor(file: string, deps: Pick<Deps, 'ask' | 'hear' | 'modelName' | 'senses' | 'context' | 'skills' | 'programs' | 'keep'>, readonly modelId: (name: string) => string | null) {
     this.book = new AgentBook(file);
     this.book.closeOpenRuns('Lomodo was closed before this was done.');
     this.servers = new Servers(() => this.book.servers());
@@ -54,7 +54,7 @@ export class AgentDesk {
     agents: () => this.book.agents(),
     saveAgent: (agent) => this.save(agent),
     removeAgent: (id) => { this.remove(id); },
-    toolbox: (): Toolbox => ({ own: ownTools, http: this.book.httpTools(), servers: this.book.servers().map((s) => ({ ...s, live: this.servers.state(s.id) })), skills: this.runner.deps.skills?.all().filter((s) => s.on).map(({ name, description, text }) => ({ name, description, text })) ?? [] }),
+    toolbox: (): Toolbox => ({ own: ownTools, http: this.book.httpTools(), servers: this.book.servers().map((s) => ({ ...s, live: this.servers.state(s.id) })), skills: this.runner.deps.skills?.all().filter((s) => s.on).map(({ name, description, text, files }) => ({ name, description, text, ...(files.some((f) => f.runs) ? { programs: true } : {}) })) ?? [] }),
     saveServer: async (server: McpServer) => { checkServer(server); this.book.saveServer(server); await this.servers.drop(server.id); },
     removeServer: async (id) => { this.#free((u) => u.from === `mcp:${id}`); await this.servers.drop(id); this.book.removeServer(id); },
     connectServer: (id) => this.servers.connect(id),

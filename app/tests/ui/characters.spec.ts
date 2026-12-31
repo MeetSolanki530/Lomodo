@@ -6,7 +6,7 @@ import type { Character } from '../../src/lib/backend/types.ts';
 import { expect, openPage, pickModel, test } from './app.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
-async function load(page: Page) { await pickModel(page, 'Alpha 1B'); await expect(page.locator('[popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.locator('.bottom .line')).toHaveCount(0, { timeout: 15_000 }); }
+async function load(page: Page) { await pickModel(page, 'Alpha 1B'); await expect(page.locator('[popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.getByRole('region', { name: /^Loading / })).toHaveCount(0, { timeout: 15_000 }); }
 const labels = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('button, label, legend, h1, h2, dt, summary, p, span')].filter((e) => !e.closest('[data-content]') && !e.querySelector('button, label, span') && e.checkVisibility()).map((e) => e.innerText.trim().toLowerCase()).filter(Boolean));
 async function once(page: Page, where: string) { const seen = await labels(page); while (seen.filter((l) => l === 'alpha 1b').length > 1) seen.splice(seen.lastIndexOf('alpha 1b'), 1); expect(seen.filter((l, i) => seen.indexOf(l) !== i), `${where} repeats`).toEqual([]); }
 
@@ -56,8 +56,8 @@ for (const theme of ['light', 'dark'] as const) test(`characters: make one, try 
   // Once is enough: not beside the chat too.
   await expect(page.getByText('Earlier chats')).toHaveCount(0);
   // The Chat page is for chats without a character.
-  await openPage(page, 'Chat');
-  await expect(page.locator('h1.ask')).toBeVisible();
+  await openPage(page, 'New chat');
+  await expect(page.locator('.ask h1')).toBeVisible();
   await expect(page.locator('.answer')).toHaveCount(0);
   await page.mouse.move(600, 300);
   await page.screenshot({ path: `shots/character-menu-${theme}.png` });
@@ -108,7 +108,7 @@ test('character cards: opened after a look, saved again with the same words, and
 test('the menu has few pages, and the Playground has the tools on tabs that make room', async ({ page }) => {
   const nav = page.getByRole('navigation');
   const group = nav.locator('.group');
-  await expect(group.getByRole('button')).toHaveText(['Chat', 'Call', 'My models', 'Find models', 'Playground']);
+  await expect(group.getByRole('button')).toHaveText(['New chat', 'Call', 'My models', 'Find models', 'Playground']);
   // The sign of a page moves when it opens, and then rests.
   const picture = (name: string) => group.getByRole('button', { name, exact: true }).locator('svg').evaluate((one) => one.outerHTML);
   await page.waitForTimeout(2500);
@@ -119,15 +119,27 @@ test('the menu has few pages, and the Playground has the tools on tabs that make
   await expect.poll(() => picture('Find models')).toBe(rest);
   await group.getByRole('button', { name: 'Playground', exact: true }).click();
   const tabs = page.getByRole('tablist', { name: 'Playground' });
-  await expect(tabs.getByRole('tab')).toHaveText(['Characters', 'Agents', 'Skills', 'Transcribe', 'Find by meaning', 'Sort texts', 'API']);
-  await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Characters');
+  await expect(tabs.getByRole('tab')).toHaveText(['Characters', 'Agents', 'Tools', 'Skills', 'Transcribe', 'Text to speech', 'Find by meaning', 'Sort texts', 'API']);
+  await expect(tabs.getByRole('tab', { selected: true })).toHaveText('API');
   // The open one is seen at once: another ground than its neighbours, and a line below it.
   const look = (name: string) => tabs.getByRole('tab', { name }).evaluate((one) => { const style = getComputedStyle(one); return [style.backgroundColor, style.borderBottomColor]; });
-  const [open, other] = [await look('Characters'), await look('Agents')];
+  const [open, other] = [await look('API'), await look('Agents')];
   expect(open[0]).not.toBe(other[0]);
   expect(open[1]).not.toBe(other[1]);
   await page.screenshot({ path: 'shots/playground.png' });
-  // After a choice the tabs make room, and the upper edge brings them back.
+  // In usual windows the pin stands beside the last tab, and not over it.
+  for (const width of [1440, 1280, 1100]) {
+    await page.setViewportSize({ width, height: 800 });
+    const [last, pin] = [(await tabs.getByRole('tab', { name: 'API' }).boundingBox())!, (await button(page, 'Unpin the bar').boundingBox())!];
+    expect(last.x + last.width, `${width} wide`).toBeLessThanOrEqual(pin.x);
+  }
+  await page.setViewportSize({ width: 1180, height: 740 });
+  // They stay in sight from the start. Let go, they make room after a choice, and the upper edge brings them back.
+  await tabs.getByRole('tab', { name: 'Transcribe' }).click();
+  await page.mouse.move(600, 500);
+  await page.waitForTimeout(400);
+  await expect(tabs).toHaveCSS('opacity', '1');
+  await button(page, 'Unpin the bar').click();
   await tabs.getByRole('tab', { name: 'Skills' }).click();
   await page.mouse.move(600, 500);
   await expect(tabs).toHaveCSS('opacity', '0');

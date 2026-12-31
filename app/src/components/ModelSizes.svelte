@@ -5,6 +5,7 @@
   import { count, fitOf, size } from '../lib/format.ts';
   import { edge } from '../lib/edge.ts';
   import { strings } from '../lib/strings.ts';
+  import { bestFile } from '../lib/suggested.ts';
   import Icon from './Icon.svelte';
 
   /** The files of one page, and which of them fits this PC. */
@@ -18,24 +19,22 @@
 
   const gpu = $derived(app.status?.memoryTotal ?? 0);
   const ram = $derived(app.status?.ramTotal ?? 0);
-  const extra = $derived(withHelper || details?.transcribes ? (details?.helper?.bytes ?? 0) : 0);
+  const extra = $derived(withHelper || details?.transcribes || details?.reads ? (details?.helper?.bytes ?? 0) : 0);
   const file = $derived(details?.files.find((f) => f.path === path));
   const fit = $derived(file ? fitOf(file.bytes + extra, gpu, ram) : null);
   const download = $derived(app.downloads.find((d) => d.id === `${repo.id}/${path}`));
   /** The same file, downloaded before. */
   const owned = (file: string) => app.models.find((m) => m.id === `${repo.id.split('/')[1]}/${file.split('/').at(-1)}`);
-  const runs = (bytes: number) => { const found = fitOf(bytes + extra, gpu, ram); return found === 'split' ? `${text.runs[gpu ? 'split' : 'cpu']}, ${text.slower}` : text.runs[found]; };
+  const runs = (bytes: number) => { if (details?.tiny) return text.runs.cpu; const found = fitOf(bytes + extra, gpu, ram); return found === 'split' ? `${text.runs[gpu ? 'split' : 'cpu']}, ${text.slower}` : text.runs[found]; };
 
   onMount(() => {
     let open = true;
     app.backend.repoFiles(repo.id).then((found) => {
       if (!open) return;
       details = found;
-      // Start with the largest file that fits the GPU: the best answers at full speed.
-      const visual = found.helper?.bytes ?? 0;
-      // When none fits, very small files answer badly, so take the usual middle size.
-      const able = found.files.filter((f) => !gpu || fitOf(f.bytes + visual, gpu, ram) !== 'none');
-      best = path = (able.filter((f) => gpu && fitOf(f.bytes + visual, gpu, ram) === 'gpu').at(-1) ?? able.find((f) => f.quant === 'Q4_K_M') ?? able[0])?.path ?? '';
+      // Of these none is better than another. The one for the language of this PC comes first.
+      if (found.tiny) path = (found.files.find((f) => f.path.split('/').at(-1)!.split(/[-.]/).includes(navigator.language.split('-')[0]!)) ?? found.files[0])?.path ?? '';
+      else best = path = bestFile(found.files, found.helper?.bytes ?? 0, gpu, ram)?.path ?? '';
     }, (error: unknown) => { if (open) problem = error instanceof Error ? error.message : String(error); });
     return () => { open = false; };
   });
@@ -61,14 +60,14 @@
           {/each}
         </div>
       </fieldset>
-      {#if details.transcribes && !details.helper}<p class="muted note">{text.whisper}</p>{/if}
+      {#if details.transcribes && !details.helper}<p class="muted note">{details.tiny ? text.tiny : text.whisper}</p>{/if}
     {:else}<p class="muted note" role="status">{text.loading}</p>{/if}
   </div>
   {#if details?.files.length}
     <div class="foot">
-      {#if details.helper && !details.transcribes && !(file && owned(file.path))}<label><input type="checkbox" bind:checked={withHelper} />{text.helper(details.helper, size(details.helper.bytes))}</label>{/if}
-      {#if fit && gpu}<p class="muted">{text.fit[fit]}</p>{/if}
-      {#if download?.state === 'downloading' || download?.state === 'checking'}<button onclick={() => (app.screen = 'downloads')}>{text.show}</button>
+      {#if details.helper && !details.transcribes && !details.reads && !(file && owned(file.path))}<label><input type="checkbox" bind:checked={withHelper} />{text.helper(details.helper, size(details.helper.bytes))}</label>{/if}
+      {#if fit && gpu && !details.tiny}<p class="muted">{text.fit[fit]}</p>{/if}
+      {#if download?.state === 'downloading' || download?.state === 'checking'}<button onclick={() => (app.screen = 'history')}>{text.show}</button>
       {:else if file && owned(file.path)}<button class="primary" onclick={() => app.use(owned(file!.path)!.id)}>{text.load}</button>
       {:else}<button class="primary" disabled={!file || (gpu > 0 && fit === 'none')} onclick={() => app.download(repo.id, path, withHelper)}>{text.download}</button>{/if}
     </div>

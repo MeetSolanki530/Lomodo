@@ -14,7 +14,6 @@
   let { app, project }: { app: App; project: Project } = $props();
   const text = strings.projects;
   const chats = $derived(app.chats.filter((c) => c.project === project.id && !c.call));
-  const chatty = $derived(app.models.filter((m) => m.chats));
   let editing = $state(false);
   let asking = $state(false);
   let keep = $state<'keep' | 'delete'>('keep');
@@ -31,8 +30,7 @@
   <div class="work">
     <div class="main scroll">
       <div class="column">
-        {#if chatty.length}<Composer {app} hint={text.ask(project.name)} />
-        {:else}<p>{strings.chat.none}</p><button class="primary" onclick={() => (app.screen = 'models')}>{strings.chat.find}</button>{/if}
+        <Composer {app} hint={text.ask(project.name)} />
         <ul>
           {#each chats as chat (chat.id)}<li><button class="plain" onclick={() => app.openChat(chat.id)}><span class="title" data-content>{chat.title || strings.chats.untitled}</span><span class="muted" data-content>{when(chat.updated)}</span></button></li>
           {:else}<li class="muted none">{text.empty}</li>{/each}

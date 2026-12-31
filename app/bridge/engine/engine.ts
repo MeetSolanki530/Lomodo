@@ -1,24 +1,27 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { createWriteStream, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { constants, cpus, freemem, setPriority, totalmem } from 'node:os';
 import { join, relative } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
-import type { ApiRequest, Decisions, Embeddings, LogLine, Settings, Status } from '../../src/lib/backend/types.ts';
-import { engineLines } from '../log.ts';
+import type { ApiRequest, Decisions, Embeddings, EngineProgram, LogLine, Settings, Status } from '../../src/lib/backend/types.ts';
+import { engineLines, isChatter, layersIn } from '../log.ts';
 import { WORKING_ROOM, fitOf, memoryGb } from '../../src/lib/format.ts';
 import { RESERVE, roomFor } from '../../src/lib/room.ts';
+import { program } from '../api/decode.ts';
 import { type Gateway, why } from '../api/gateway.ts';
 import { LAST_TOKEN, RANK, type LocalModel } from '../models/library.ts';
 import { WHISPER } from './builds.ts';
+import { commonFolder } from '../models/tiny.ts';
 import { SAMPLE } from './sample.ts';
+import { freePort } from './port.ts';
+import { VoiceEngine } from './voice.ts';
 import { languageOf, spoken } from '../api/spoken.ts';
 import { inOneStep, runs } from '../models/supported.ts';
 
 const run = promisify(execFile);
 /** Settings the engine only reads when it starts. */
-const launchKeys = ['context', 'thinkTokens'] as const;
+const launchKeys = ['context', 'thinkTokens', 'runOn'] as const;
 
 /** With less free RAM than this for three seconds, the model is unloaded before Windows starts to hang. */
 const DANGER = 512 * 1024 ** 2;
@@ -33,6 +36,9 @@ export class Engine {
     state: 'stopped', modelId: null, resting: null, address: '', device: '', memoryUsed: 0, memoryTotal: 0, ramUsed: 0, ramTotal: totalmem(), gpuLoad: 0, cpuLoad: 0, engine: '', voices: [], levels: [], stale: false, context: 0,
   };
   #child: ChildProcess | null = null;
+  /** Where the layers of the model are: on the graphics card, and all. Whisper says nothing about it. */
+  #layers: [number, number] | undefined;
+  #onCpu = false;
   #launched: Settings | null = null;
   #turn = 0;
   #measuring: Promise<void> | null = null;
@@ -58,8 +64,16 @@ export class Engine {
   /** Hears each line that the engine writes. */
   said: (text: string, level: LogLine['level']) => void = () => {};
 
+  /** Reads texts aloud, beside the model in use. */
+  readonly voice: VoiceEngine;
+
   constructor(readonly root: () => string, dataFolder: string, readonly logFile: string, readonly settings: () => Settings, readonly gateway: Gateway, readonly changed: () => void) {
     this.#pidFile = join(dataFolder, 'engine.pid');
+    this.voice = new VoiceEngine({
+      command: () => this.#command, env: () => this.#env(),
+      freeCard: async () => { await this.measure(); return this.status.state === 'loading' || this.settings().runOn === 'cpu' ? 0 : Math.max(0, this.status.memoryTotal - this.status.memoryUsed); },
+      said: (text, level) => this.said(text, level), changed: () => this.changed(), idle: () => this.settings().idleMinutes * 60_000 || Infinity,
+    }, dataFolder);
     this.#set({ address: this.address() });
   }
 
@@ -88,6 +102,7 @@ export class Engine {
     // Other apps get an answer from the start. A busy port is reported when a model is loaded.
     const { port, network } = this.settings();
     await this.gateway.listen(port, network).catch(() => {});
+    this.#set({});
     await this.measure();
   }
 
@@ -116,13 +131,25 @@ export class Engine {
     this.#set(change);
   }
 
+  /** The programs that run now. */
+  programs(models: Pick<LocalModel, 'id' | 'name' | 'whisper' | 'tiny'>[]): Omit<EngineProgram, 'card' | 'ram'>[] {
+    const find = (id: string | null) => models.find((m) => m.id === id);
+    const [main, voice] = [this.#child?.pid, this.voice.pid];
+    return [
+      ...(main ? [{ pid: main, program: find(this.status.modelId)?.tiny ? 'tiny' as const : find(this.status.modelId)?.whisper ? 'whisper' as const : 'llama' as const, name: find(this.status.modelId)?.name ?? '', use: 'model' as const }] : []),
+      ...(voice ? [{ pid: voice, program: 'llama' as const, name: find(this.voice.status.modelId)?.name ?? '', use: 'voice' as const }] : []),
+    ];
+  }
+
   /** Called every second. Protects the PC when RAM runs out, whichever program used it. */
   async guard() {
     const { idleMinutes } = this.settings();
     const { turns, busy, target } = this.gateway;
     if (busy || this.active) turns.last = Date.now();
     else if (target && idleMinutes && Date.now() - turns.last > idleMinutes * 60_000 && !this.keeps(target.id)) return this.#rest(target.id);
-    this.#low = this.#child && this.freeMemory() < DANGER ? this.#low + 1 : 0;
+    const low = this.freeMemory() < DANGER;
+    await this.voice.guard(low);
+    this.#low = this.#child && low ? this.#low + 1 : 0;
     if (this.#low < 3) return;
     this.#low = 0;
     this.#restUntil = Date.now() + 60_000;
@@ -169,15 +196,21 @@ export class Engine {
   async #load(model: LocalModel) {
     const { memoryTotal, ramTotal, setup } = this.status;
     if (setup) throw new Error('The engine is not installed yet.');
+    if (model.reads) throw new Error(`${model.name} only reads texts aloud. It starts by itself on the page Text to speech, beside the model in use.`);
     if (model.kind && !runs(model.kind)) throw new Error(`${model.name} is made for another program and cannot run here.`);
     if (model.pooling === RANK) throw new Error(`${model.name} only sorts search results, which this app cannot use yet.`);
+    const { runOn } = this.settings();
     // Known before anything changes, so the model in use stays loaded.
+    if (runOn === 'gpu' && !memoryTotal) throw new Error('This PC has no graphics card that Lomodo can use. Choose Automatic under Settings, Running a model.');
     if (fitOf(model.bytes, memoryTotal, ramTotal, roomFor(model, this.settings().context)) === 'none') throw new Error(`${model.name} needs more memory than this PC has.${this.#shorter(model, (room) => fitOf(model.bytes, memoryTotal, ramTotal, room) !== 'none')}`);
     const turn = ++this.#turn;
     const started = await this.#inLine(async () => {
       // A resting model stays the chosen one until the next one loads.
       await this.#end(this.gateway.resting);
-      return turn === this.#turn ? this.#launch(model, turn) : null;
+      if (turn !== this.#turn) return null;
+      // The model in use comes first.
+      if (this.voice.status.place === 'gpu' && runOn !== 'cpu') { await this.voice.leaveCard(); await this.measure(); }
+      return this.#launch(model, turn, runOn === 'cpu');
     });
     if (!started) return;
     await this.#ready(model, turn, started).catch(async (error) => {
@@ -196,11 +229,12 @@ export class Engine {
     return next;
   }
 
+  /** Bytes that do not fit in the free memory of the graphics card. */
+  #besideCard(model: LocalModel, room: number, onCpu: boolean) { return Math.max(0, model.bytes + room - (onCpu ? 0 : Math.max(0, this.status.memoryTotal - this.status.memoryUsed))); }
   /** What does not fit in the free GPU memory goes to RAM, and must leave room for Windows. */
-  #checkRoom(model: LocalModel) {
-    const gpuFree = Math.max(0, this.status.memoryTotal - this.status.memoryUsed);
+  #checkRoom(model: LocalModel, onCpu: boolean) {
     const free = this.freeMemory();
-    const inRam = (room: number) => Math.max(0, model.bytes + room - gpuFree);
+    const inRam = (room: number) => this.#besideCard(model, room, onCpu);
     const need = inRam(roomFor(model, this.settings().context));
     if (need && need + RESERVE > free) {
       throw new Error(`Not enough free memory for ${model.name}. It needs about ${memoryGb(need + RESERVE)} GB of free RAM, and ${memoryGb(free)} GB is free. Close other programs, or choose a smaller model.${this.#shorter(model, (room) => { const less = inRam(room); return !less || less + RESERVE <= free; })}`);
@@ -219,13 +253,20 @@ export class Engine {
       '-l', 'auto', '-nlp', '-t', String(Math.max(1, Math.min(8, Math.floor(cpus().length / 2)))), ...(onCpu ? ['-ng'] : [])];
   }
 
+  /** TinyASR runs in the helper of the app. It finds the other packs beside this one by itself. */
+  #tinyArgs(model: LocalModel, inner: { url: string; key: string }) {
+    const common = commonFolder();
+    if (!common || !program()) throw new Error('The part of Lomodo that runs TinyASR is missing. Install Lomodo again.');
+    return ['--hear', new URL(inner.url).port, inner.key, common, model.file];
+  }
+
   async #launch(model: LocalModel, turn: number, onCpu = false) {
     const settings = this.settings();
     this.#launched = settings;
     this.gateway.resting = null;
-    this.#set({ state: 'loading', modelId: model.id, resting: null, address: this.address(), error: undefined, stale: false, onlyCpu: false });
+    this.#set({ state: 'loading', modelId: model.id, resting: null, address: this.address(), error: undefined, stale: false, onlyCpu: false, runs: undefined });
     try {
-      this.#checkRoom(model);
+      this.#checkRoom(model, onCpu || !!model.tiny);
       await this.gateway.listen(settings.port, settings.network);
       this.gateway.release({ code: 'model_loading', message: `${model.name} is still loading. Try again in a moment.` });
     } catch (error) {
@@ -238,16 +279,19 @@ export class Engine {
     const inner = { url: `http://127.0.0.1:${await freePort()}`, key: randomBytes(24).toString('hex') };
     if (turn !== this.#turn) return null;
     const cpuOnly = onCpu || model.bytes + WORKING_ROOM > this.status.memoryTotal - this.status.memoryUsed;
+    if (model.tiny) return this.#run({ command: [program()] }, this.#tinyArgs(model, inner), { ...inner, url: `${inner.url}/${inner.key}` }, false, true);
     if (model.whisper) {
       const args = this.#whisperArgs(model, inner, cpuOnly);
       // It has no key, so its address holds one.
-      return this.#run(this.#whisper, args, { ...inner, url: `${inner.url}/${inner.key}` }, !cpuOnly);
+      return this.#run(this.#whisper, args, { ...inner, url: `${inner.url}/${inner.key}` }, !cpuOnly && settings.runOn !== 'gpu', cpuOnly);
     }
     const args = ['-m', model.file, ...(model.visionFile ? ['--mmproj', model.visionFile] : []), '--alias', model.short,
       '--host', '127.0.0.1', '--port', new URL(inner.url).port,
       '--cors-origins', 'localhost'];
     // Measured on a 4 GB card (tests/real/options.mjs): 70% faster than the engine's own 1 GB margin.
     args.push('--fit-target', '256');
+    // Only then it says how many layers are on the graphics card.
+    args.push('-lv', '4');
     if (model.embeds) {
       const longest = Math.min(model.contextMax || LONGEST_TEXT, settings.context, LONGEST_TEXT);
       // Models that read left to right take a long text in steps, and need memory for each text.
@@ -270,7 +314,9 @@ export class Engine {
     // Guesses the next words from what is in the chat already, and the model only checks them. The answers stay the same.
     // Measured with Gemma 4 E2B and LFM3 Omni 2B: 1 to 3% slower for new text, 22% faster for a corrected one, up to 80% for changed code.
     if (model.chats) args.push('--spec-type', 'ngram-simple');
-    return this.#run({ command: this.#command }, args, inner, onCpu || !this.status.memoryTotal ? false : 'crash', onCpu);
+    // Earlier chats go on faster when the engine remembers them. By itself it would take up to 8 GB for that.
+    if (model.chats) args.push('--cache-ram', '1024');
+    return this.#run({ command: this.#command }, args, inner, onCpu || settings.runOn === 'gpu' || !this.status.memoryTotal ? false : 'crash', onCpu);
   }
 
   /** With 'again', a failure at the start is not the end, because there is another way. */
@@ -285,8 +331,10 @@ export class Engine {
     }
     const log: string[] = [];
     const file = createWriteStream(this.logFile);
-    const say = engineLines((text, level) => this.said(text, level));
-    const keep = (data: Buffer) => { file.write(data); say(data.toString()); log.push(...data.toString().split(/\r?\n/).filter(Boolean)); log.splice(0, log.length - 60); };
+    this.#layers = undefined;
+    this.#onCpu = onCpu || !this.status.memoryTotal;
+    const say = engineLines((text, level) => this.said(text, level), (line) => { this.#layers = layersIn(line) ?? this.#layers; });
+    const keep = (data: Buffer) => { file.write(data); say(data.toString()); log.push(...data.toString().split(/\r?\n/).filter((line) => line && !isChatter(line))); log.splice(0, log.length - 60); };
     child.stdout!.on('data', keep);
     child.stderr!.on('data', keep);
     const ended = new Promise<never>((_, reject) => {
@@ -325,11 +373,28 @@ export class Engine {
     if (turn !== this.#turn) return;
     const voices: string[] = model.audioOut && Array.isArray(props.voices) ? props.voices.map((v: string | { id: string }) => (typeof v === 'string' ? v : v.id)) : [];
     const levels: unknown = props.chat_template_caps?.reasoning_effort_levels;
-    this.gateway.target = { ...inner, id: model.id, voices, hears: model.audioIn, speaks: model.audioOut, embeds: model.embeds, decides: model.decides, chats: model.chats, whisper: model.whisper };
+    this.gateway.target = { ...inner, id: model.id, voices, hears: model.audioIn, speaks: model.audioOut, embeds: model.embeds, decides: model.decides, chats: model.chats, whisper: model.whisper, tiny: model.tiny };
     this.gateway.turns.last = Date.now();
     const asked = this.#launched?.context ?? 0;
-    this.#set({ state: 'running', voices, levels: Array.isArray(levels) ? levels.map(String) : [], context: Math.min(asked, model.contextMax || asked) });
+    const [there, all] = this.#layers ?? [1, 1];
+    const runs: Status['runs'] = { on: this.#onCpu || !there ? 'cpu' : there < all ? 'both' : 'cuda', ...(this.#layers ? { layers: this.#layers } : {}) };
+    // The person wants all of it on the card. A part of it beside the card is much slower, and they would not know why.
+    if (this.#launched?.runOn === 'gpu' && runs!.on !== 'cuda' && !model.tiny) {
+      const reason = `${model.name} does not fit whole on the graphics card${this.#layers ? `: ${there} of its ${all} layers do` : ''}. Choose Automatic, a shorter context or a smaller model.`;
+      await this.stop(reason);
+      throw new Error(reason);
+    }
+    this.#set({ state: 'running', runs, voices, levels: Array.isArray(levels) ? levels.map(String) : [], context: Math.min(asked, model.contextMax || asked) });
+    this.#freeCopy();
     await this.measure();
+  }
+  /**
+   * The engine reads the file through RAM, and Windows leaves all of it there, also what the graphics card has now.
+   * What the processor needs for its layers comes back by itself.
+   */
+  #freeCopy() {
+    const file = !this.#onCpu && this.#layers && this.#child?.pid ? program() : '';
+    if (file) spawn(file, ['--trim', String(this.#child!.pid)], { windowsHide: true, stdio: 'ignore' }).once('error', () => {});
   }
 
   /** With a reason, the app shows why the model is gone. */
@@ -363,12 +428,14 @@ export class Engine {
   close() {
     this.#closed = true;
     this.#child?.kill();
+    this.voice.close();
     void this.gateway.close();
   }
 
   /** Moves the public API first, so a busy port is refused before anything is saved. */
   async moveApi({ port, network }: Settings) {
     await this.gateway.listen(port, network);
+    this.#set({});
   }
 
   /** Other apps are refused, and learn why. */
@@ -423,11 +490,12 @@ export class Engine {
   }
 
   /** Speech to text for the app itself. */
-  async transcribe(sound: Buffer<ArrayBuffer>, signal: AbortSignal): Promise<string> {
+  async transcribe(sound: Buffer<ArrayBuffer>, signal: AbortSignal, language = ''): Promise<string> {
     await this.#wake();
     if (!this.gateway.target?.hears) throw new Error('Load a model that hears speech first.');
     const form = new FormData();
     form.append('file', new Blob([sound], { type: 'audio/wav' }), 'speech.wav');
+    if (language) form.append('language', language);
     return ((await (await this.gateway.transcribe(form, signal)).json()) as { text: string }).text;
   }
 
@@ -477,18 +545,20 @@ export class Engine {
   }
 
   #set(change: Partial<Status>) {
-    this.status = { ...this.status, ...change };
+    this.status = { ...this.status, ...change, serves: this.gateway.serves };
     this.changed();
   }
 
   /** Ends an engine that a crashed session left running. Before the first load, or it would end that one. */
   async clearLeftover() {
-    if (!existsSync(this.#pidFile)) return;
-    const pid = Number(readFileSync(this.#pidFile, 'utf8'));
-    rmSync(this.#pidFile, { force: true });
-    const { stdout } = await run('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH']).catch(() => ({ stdout: '' }));
-    if (!pid || !/(llama|whisper)-server\.exe/i.test(stdout)) return;
-    try { process.kill(pid); } catch { /* It closed by itself in the meantime. */ }
+    for (const file of [this.#pidFile, this.voice.pidFile]) {
+      if (!existsSync(file)) continue;
+      const pid = Number(readFileSync(file, 'utf8'));
+      rmSync(file, { force: true });
+      const { stdout } = await run('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH']).catch(() => ({ stdout: '' }));
+      if (!pid || !/(llama|whisper)-server\.exe/i.test(stdout)) continue;
+      try { process.kill(pid); } catch { /* It closed by itself in the meantime. */ }
+    }
   }
 }
 
@@ -513,14 +583,6 @@ function talk(url: string, headers: Record<string, string>, events: unknown, sig
     cancel() { socket.close(); },
   });
   return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
-}
-
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as { port: number };
-  await new Promise((resolve) => server.close(resolve));
-  return port;
 }
 
 function cpuTimes() {

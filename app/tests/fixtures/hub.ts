@@ -30,10 +30,11 @@ export async function startHub(repo: string, files: HubFile[], delay = 0, more: 
     }
     const one = pages.find((p) => url.pathname === `/api/models/${p.id}`);
     if (one) return json({ id: one.id, downloads: 0, pipeline_tag: one.task, tags: one.tags });
-    const page = pages.find((p) => url.pathname === `/api/models/${p.id}/tree/main`);
+    const [, asked, folder = ''] = /^\/api\/models\/([^/]+\/[^/]+)\/tree\/main(?:\/(\w+))?$/.exec(url.pathname) ?? [];
+    const page = pages.find((p) => asked === p.id);
     if (page) {
-      // Like the site: files in folders are not in this list.
-      return json(page.files.filter((f) => !f.path.includes('/')).map((f) => ({ path: f.path, size: f.size ?? f.data!.length, lfs: { oid: f.sha ?? createHash('sha256').update(f.data ?? '').digest('hex') } })));
+      // Like the site: files in folders are not in this list, and a folder has a list of its own.
+      return json(page.files.filter((f) => (f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : '') === folder).map((f) => ({ path: f.path, size: f.size ?? f.data!.length, lfs: { oid: f.sha ?? createHash('sha256').update(f.data ?? '').digest('hex') } })));
     }
     const data = newest && url.pathname === `/release/Lomodo_${newest.version}_x64-setup.exe` ? newest.data : pages.flatMap((p) => p.files.map((f) => ({ ...f, at: `/${p.id}/resolve/main/${f.path}` }))).find((f) => url.pathname === f.at || url.pathname === `/release/${f.path}`)?.data;
     const [, from, to] = /bytes=(\d+)-(\d+)/.exec(request.headers.range ?? '') ?? [];

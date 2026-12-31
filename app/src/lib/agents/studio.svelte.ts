@@ -1,5 +1,6 @@
 import type { App } from '../app.svelte.ts';
 import type { Agent, Decision, Note, Run, RunEvent, RunRequest, RunSummary, Step, Toolbox, ToolInfo, ToolUse, Use } from '../backend/agents.ts';
+import { strings } from '../strings.ts';
 import type { Kit } from './code.ts';
 import { START, agentNode, nodeOf, noteNode, toolNode } from './graph.ts';
 
@@ -182,7 +183,9 @@ export class Studio {
     if (saved) this.show(all[0]!.id);
   }
   async remove(id: string) {
+    const name = this.agents.find((a) => a.id === id)?.name ?? '';
     if (!(await this.app.attempt(() => this.app.backend.removeAgent(id)))) return;
+    this.app.toasts.tell(strings.toasts.removed(name));
     this.agents = this.agents.filter((a) => a.id !== id);
     if (this.root === id) { this.root = null; this.newTalk(); }
   }
@@ -333,6 +336,7 @@ export class Studio {
     if (!agent) return;
     const copy: Agent = { ...($state.snapshot(agent) as Agent), id: crypto.randomUUID(), name: this.freeName(agent.name), notes: (agent.notes ?? []).map((n) => ({ ...n })), place: {}, updated: Date.now() };
     if (!(await this.app.attempt(() => this.app.backend.saveAgent(copy)))) return;
+    this.app.toasts.tell(strings.toasts.agentCopied(copy.name));
     this.agents.push(copy);
     if (id === this.root) return this.show(copy.id);
     const user = this.agents.find((a) => a.agents.some((l) => l.id === id));

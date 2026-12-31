@@ -3,6 +3,7 @@
   import Halves from '../components/Halves.svelte';
   import Shares from '../components/Shares.svelte';
   import ToolCode from '../components/ToolCode.svelte';
+  import Suggest from '../components/Suggest.svelte';
   import ToolModel from '../components/ToolModel.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import { linesOf } from '../lib/similarity.ts';
@@ -46,7 +47,7 @@
     {:else if count}<span class="muted">{text.count(count)}</span>{/if}
   {/snippet}
   {#snippet bar()}
-    {#if found}<span data-content>{text.facts(found.tokens, Math.max(1, Math.round(found.ms)))}</span>{/if}
+    <span>{text.result}</span>{#if found}<span data-content>{text.facts(found.tokens, Math.max(1, Math.round(found.ms)))}</span>{/if}
   {/snippet}
   {#snippet code()}<ToolCode {app} id="embeddings" body={{ model: app.model?.embeds ? app.model.short : own[0]?.short ?? 'all-minilm-l6-v2', input: [app.question.trim() || text.example.question, ...linesOf(app.texts).slice(0, 3)] }} />{/snippet}
   {#snippet result()}
@@ -59,7 +60,7 @@
       <div class="head"><h2>{text.numbers(found.numbers.length)}</h2><CopyButton label={text.copy} value={JSON.stringify(found.numbers)} /></div>
       <code data-content>{found.numbers.slice(0, 24).map((n) => n.toFixed(4)).join(', ')}, …</code>
     {:else}
-      <p class="muted hint">{text.how}</p>
+      <p class="muted hint">{text.how}</p>{#if app.status && !own.length}<div class="some"><Suggest {app} ids={['minilm', 'embedgemma']} /></div>{/if}
     {/if}
   {/snippet}
 </Halves>
@@ -69,6 +70,5 @@
   .head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; margin: 18px 0 2px; font-size: 13px; color: var(--muted); }
   .head :global(button) { border-color: transparent; margin-right: -8px; }
   h2 { font-size: 13px; font-weight: 400; }
-  .hint { max-width: 44ch; }
   code { display: block; padding: 12px 14px; background: var(--code); border: 1px solid var(--line); border-radius: 4px; overflow-wrap: anywhere; line-height: 1.6; }
 </style>

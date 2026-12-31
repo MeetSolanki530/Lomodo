@@ -14,9 +14,9 @@
   /** So many of each day are shown at first, and with each click more. */
   const STEP = 6;
   let shown = $state<Record<Age, number>>({ today: STEP, yesterday: STEP, older: STEP });
-  /** The open chat is always among them. */
-  const cut = (name: Age, chats: ChatSummary[]) => { const at = chats.findIndex((c) => c.id === app.chat?.id); return chats.slice(0, Math.max(shown[name], at + 1)); };
-  const found = $derived(app.chats.filter((c) => !c.call && (!c.project || wanted.trim() !== '') && c.title.toLowerCase().includes(wanted.trim().toLowerCase())));
+  /** The open chat or call is always among them. */
+  const cut = (name: Age, chats: ChatSummary[]) => { const at = chats.findIndex((c) => c.id === (app.screen === 'talk' ? app.openedCall : app.chat?.id)); return chats.slice(0, Math.max(shown[name], at + 1)); };
+  const found = $derived(app.chats.filter((c) => (!c.project || wanted.trim() !== '') && c.title.toLowerCase().includes(wanted.trim().toLowerCase())));
   const groups = $derived(
     ages.map((name) => ({ name, chats: found.filter((c) => age(c.updated) === name) })).filter((g) => g.chats.length),
   );
@@ -31,7 +31,6 @@
   <header>
     <h2>{text.heading}</h2>
     <button class="plain icon" aria-label={text.search} title={text.search} aria-expanded={searching} onclick={search}><Icon name={searching ? 'close' : 'search'} /></button>
-    <button class="plain icon" aria-label={text.create} title={text.create} onclick={() => { app.openChat(null); onopen(); }}><Icon name="plus" /></button>
   </header>
   {#if searching}
     <input class="find" type="search" aria-label={text.search} placeholder={text.nameHint} bind:value={wanted} {@attach select} onkeydown={(e) => { if (e.key === 'Escape') search(); }} />

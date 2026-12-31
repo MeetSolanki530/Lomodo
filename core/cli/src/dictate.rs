@@ -3,12 +3,12 @@
 //!
 //! Held, the keys record until they go up. After a short press it goes on by itself until the next one, and the words are typed meanwhile.
 //!
-//! Lines from the service: "keys ctrl+win", "colour <of the bar> <of the sign>", "note <while the keys are held>", "buttons <pause>\t<go on>\t<end>\t<cancel>\t<close>",
+//! Lines from the service: "keys ctrl+win", "colour <of the bar> <of the sign>", "note <while the keys are held>", "place <no text field>\t<what to do>", "buttons <pause>\t<go on>\t<end>\t<cancel>\t<close>",
 //! "show <text>\t<more>", "hide", "type <text>", and "ready", or "loading <text>\t<name>" while the model is not in the memory.
 //! Lines to it: "wanted" (the keys are held, but the model is not ready), "begin", "free" (it goes on by itself), "cancel", "refused", "silent", "microphone <reason>", and "part <bytes>" or, for
 //! the last one, "sound <bytes>", followed by the new samples: 16 kHz, 16 bits.
 
-use crate::{audio, sign};
+use crate::{audio, place, sign};
 use std::{
     error::Error,
     io::{self, BufRead, Write},
@@ -34,6 +34,8 @@ use windows_sys::Win32::{
 };
 
 const RATE: u32 = 16_000;
+/// So long the bar says that no text field is selected, and a second press goes on anyway.
+const AGAIN: Duration = Duration::from_secs(6);
 /// Shorter is a shortcut of Windows, such as Ctrl, Win and an arrow.
 const HOLD: Duration = Duration::from_millis(180);
 /// Keys that go up before this were pressed, not held.
@@ -269,6 +271,10 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
     let (mut keys, mut note) = (Keys::CtrlWin, String::new());
     let mut names: [String; 5] = Default::default();
     let mut press_now = Press::default();
+    // What is shown when no text field is selected, and until when a second press goes on anyway.
+    let mut nowhere = View::default();
+    let mut anyway: Option<Instant> = None;
+    let place = place::Place::watch();
     // Words that wait until Ctrl and Win are up, because with them they would be shortcuts.
     let mut pending: Vec<String> = vec![];
     // Since when the service writes something down.
@@ -294,6 +300,10 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
                 "keys" => keys = Keys::read(rest).unwrap_or(keys),
                 "colour" => bar.colour(rest),
                 "note" => note = rest.into(),
+                "place" => {
+                    let (text, more) = rest.split_once('\t').unwrap_or((rest, ""));
+                    nowhere = View { text: text.into(), more: more.into(), wrong: true, ..View::default() };
+                }
                 "ready" => loading = None,
                 "loading" => loading = Some(rest.into()),
                 "buttons" => {
@@ -382,6 +392,16 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
         match (wanted, &loading) {
             // The words from before are written first, or they would get lost.
             (Some(free), None) if writing.is_none_or(|since| since.elapsed() > LONGEST_WRITING) => {
+                // Without a text field the words would get lost. Whoever presses again knows better.
+                if !nowhere.text.is_empty() && !mem::take(&mut anyway).is_some_and(|until| Instant::now() < until) && place.is_surely_none() {
+                    (wanted, waits) = (None, false);
+                    ended = held;
+                    told = View { buttons: vec![names[4].clone()], ..nowhere.clone() };
+                    bar.show(told.clone());
+                    hide_at = Some(Instant::now() + AGAIN);
+                    anyway = Some(Instant::now() + AGAIN);
+                    continue;
+                }
                 let mut now = begin()?;
                 if free {
                     now.free = true;
@@ -542,7 +562,8 @@ struct Bar {
     view: View,
     shown: bool,
     colour: Rgb,
-    sign: Rgb,
+    /// Its colour, and whether it wears its cap.
+    sign: (Rgb, bool),
     /// From where to where each button goes.
     places: Vec<(i32, i32)>,
 }
@@ -567,12 +588,13 @@ impl Bar {
             DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&raw const round).cast(), 4);
             window
         };
-        Ok(Self { window, view: View::default(), shown: false, colour: [0x16, 0x4e, 0x35], sign: [0x16, 0x4e, 0x35], places: vec![] })
+        Ok(Self { window, view: View::default(), shown: false, colour: [0x16, 0x4e, 0x35], sign: ([0x16, 0x4e, 0x35], false), places: vec![] })
     }
     fn colour(&mut self, text: &str) {
         let (bar, icon) = text.split_once(' ').unwrap_or((text, text));
         self.colour = sign::read(bar).unwrap_or(self.colour);
-        self.sign = sign::read(icon).unwrap_or(self.sign);
+        let (icon, cap) = icon.split_once(' ').unwrap_or((icon, ""));
+        self.sign = (sign::read(icon).unwrap_or(self.sign.0), cap == "cap");
         let edge = code(Looks::of(self.colour).edge);
         // SAFETY: the number lives during the call. Windows 10 does not know it and refuses.
         unsafe { DwmSetWindowAttribute(self.window, DWMWA_BORDER_COLOR as u32, (&raw const edge).cast(), 4) };
@@ -659,7 +681,7 @@ unsafe extern "system" fn hear(window: HWND, message: u32, w: WPARAM, l: LPARAM)
     }
 }
 impl Picture {
-    unsafe fn draw(screen: HDC, view: &View, colour: Rgb, icon_colour: Rgb, scale: f32) -> Self {
+    unsafe fn draw(screen: HDC, view: &View, colour: Rgb, (icon_colour, cap): (Rgb, bool), scale: f32) -> Self {
         let px = |length: f32| (length * scale).round() as i32;
         let looks = Looks::of(colour);
         let (wide, high) = (px(WIDE), px(HIGH));
@@ -688,7 +710,7 @@ impl Picture {
             };
             fill(dc, 0, 0, wide, high, looks.ground);
             let icon = px(30.);
-            let sign = sign::draw(icon_colour, icon as u32);
+            let sign = sign::draw(icon_colour, icon as u32, cap);
             blend(dc, px(11.), (high - icon) / 2, icon, icon, looks.ground, &sign);
 
             let mut x = px(11.) + icon + px(14.);
@@ -910,7 +932,7 @@ mod tests {
             // SAFETY: the picture is read while it lives.
             unsafe {
                 let screen = GetDC(null_mut());
-                let picture = Picture::draw(screen, &view, tone, [0x16, 0x4e, 0x35], 2.);
+                let picture = Picture::draw(screen, &view, tone, ([0x16, 0x4e, 0x35], false), 2.);
                 // The same size, whatever it says.
                 assert_eq!((picture.wide, picture.high), (672, 100));
                 assert_eq!(picture.places.len(), view.buttons.len());

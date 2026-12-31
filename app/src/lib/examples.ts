@@ -6,7 +6,7 @@ export type Body = Record<string, unknown>;
 /** Live voice is a WebSocket, which needs a whole program. */
 export type Shown = Exclude<EndpointId, 'realtime'>;
 /** No package knows these calls, so the code sends plain requests. */
-const plain: Shown[] = ['agents', 'makeAgent', 'runAgent', 'runs', 'run', 'approve', 'characters', 'makeCharacter', 'character', 'removeCharacter'];
+const plain: Shown[] = ['voices', 'agents', 'makeAgent', 'runAgent', 'runs', 'run', 'approve', 'characters', 'makeCharacter', 'character', 'removeCharacter'];
 const endpoint = (id: Shown) => groups.flatMap((g) => g.endpoints).find((e) => e.id === id)!;
 const isAnthropic = (id: EndpointId) => id === 'messages' || id === 'countTokens';
 
@@ -73,7 +73,7 @@ function call(id: Shown, name: string, body: Body): Code {
   const tools = Array.isArray(body.tools) && body.tools.length > 0;
   const both = ({ python, javascript }: Code, variable: string, py: string, js: string): Code => ({ python: `${variable} = ${python}\n${py}`, javascript: `const ${variable} = ${javascript};\n${js}` });
   switch (id) {
-    case 'agents': case 'makeAgent': case 'runAgent': case 'runs': case 'run': case 'approve': case 'characters': case 'makeCharacter': case 'character': case 'removeCharacter': return { python: '', javascript: '' };
+    case 'voices': case 'agents': case 'makeAgent': case 'runAgent': case 'runs': case 'run': case 'approve': case 'characters': case 'makeCharacter': case 'character': case 'removeCharacter': return { python: '', javascript: '' };
     case 'chat': return both(make('client.chat.completions.create', 'client.chat.completions.create'), 'reply',
       stream ? `for part in reply:\n    for choice in part.choices:\n        print(${tools ? 'choice.delta.tool_calls or ' : ''}choice.delta.content or "", end="", flush=True)` : tools ? 'message = reply.choices[0].message\nprint(message.tool_calls or message.content)' : 'print(reply.choices[0].message.content)',
       stream ? `for await (const part of reply) {\n  for (const { delta } of part.choices) process.stdout.write(${tools ? 'delta.tool_calls ? JSON.stringify(delta.tool_calls) : ' : ''}delta.content ?? "");\n}` : tools ? 'const { message } = reply.choices[0];\nconsole.log(message.tool_calls ?? message.content);' : 'console.log(reply.choices[0].message.content);');
@@ -123,7 +123,7 @@ reply = requests.${method.toLowerCase()}(
     "${url}",
     headers={"Authorization": "Bearer ${key}"},
 ${sends ? `    json=${write(body, 'Python', 4)},\n` : ''}${stream ? '    stream=True,\n' : ''})
-${stream ? 'for line in reply.iter_lines(decode_unicode=True):\n    if line.startswith("data: "):\n        print(line[6:])' : `reply.raise_for_status()\nprint(reply.json()${read[0]})`}`;
+${stream ? 'for line in reply.iter_lines(decode_unicode=True):\n    if line.startswith("data: "):\n        print(line[6:])' : `if not reply.ok:\n    raise SystemExit(reply.text)\nprint(reply.json()${read[0]})`}`;
   return `const reply = await fetch("${url}", {
 ${method === 'GET' ? '' : `  method: "${method}",\n`}  headers: { Authorization: "Bearer ${key}"${sends ? ', "Content-Type": "application/json"' : ''} },
 ${sends ? `  body: JSON.stringify(${write(body, 'JavaScript', 2)}),\n` : ''}});
@@ -181,4 +181,41 @@ const client = new ${maker}({
   apiKey: "${key}",
 });
 ${all.map((w) => `const ${files[w].name} = await readFile("${files[w].file}", "base64");\n`).join('')}${code.javascript}`;
+}
+
+/** Live voice goes both ways over one connection, which curl cannot do. The events are those of the request. */
+export function liveExample(language: Language, address: string, key: string, model: string, body: Body): string {
+  const url = `${address.replace(/^http/, 'ws')}/v1/realtime?model=${model}`;
+  const events = Array.isArray(body.events) ? body.events : [];
+  const sound = opens({ events }).length > 0;
+  if (language === 'Python') return `${sound ? 'import base64\n' : ''}import json
+from websockets.sync.client import connect
+
+${sound ? '# 16 bits, one channel, without the head of a WAV file\nwith open("speech.pcm", "rb") as file:\n    sound = base64.b64encode(file.read()).decode()\n' : ''}events = ${write(events, 'Python')}
+
+with connect("${url}", additional_headers={"Authorization": "Bearer ${key}"}) as socket:
+    for event in events:
+        socket.send(json.dumps(event))
+    for message in socket:
+        event = json.loads(message)
+        if event["type"].endswith(("text.delta", "transcript.delta")):
+            print(event["delta"], end="", flush=True)
+        elif event["type"] in ("response.done", "error"):
+            print(event.get("error", ""))
+            break`;
+  if (language === 'JavaScript') return `${sound ? 'import { readFileSync } from "node:fs";\n' : ''}import WebSocket from "ws";
+
+${sound ? '// 16 bits, one channel, without the head of a WAV file\nconst sound = readFileSync("speech.pcm").toString("base64");\n' : ''}const events = ${write(events, 'JavaScript')};
+
+const socket = new WebSocket("${url}", { headers: { Authorization: "Bearer ${key}" } });
+socket.on("open", () => events.forEach((event) => socket.send(JSON.stringify(event))));
+socket.on("message", (message) => {
+  const event = JSON.parse(message);
+  if (/(text|transcript)\\.delta$/.test(event.type)) process.stdout.write(event.delta);
+  if (event.type === "response.done" || event.type === "error") {
+    console.log(event.error ?? "");
+    socket.close();
+  }
+});`;
+  return '';
 }

@@ -1,8 +1,8 @@
 import type { Model } from './backend/types.ts';
 
-export type EndpointId = 'characters' | 'makeCharacter' | 'character' | 'removeCharacter' | 'skills' | 'makeSkill' | 'skill' | 'removeSkill' | 'agents' | 'makeAgent' | 'runAgent' | 'runs' | 'run' | 'approve' | 'chat' | 'responses' | 'response' | 'removeResponse' | 'messages' | 'countTokens' | 'embeddings' | 'decide' | 'upload' | 'files' | 'file' | 'removeFile' | 'speech' | 'transcription' | 'realtime' | 'models' | 'model';
+export type EndpointId = 'voices' | 'characters' | 'makeCharacter' | 'character' | 'removeCharacter' | 'skills' | 'makeSkill' | 'skill' | 'removeSkill' | 'agents' | 'makeAgent' | 'runAgent' | 'runs' | 'run' | 'approve' | 'chat' | 'responses' | 'response' | 'removeResponse' | 'messages' | 'countTokens' | 'embeddings' | 'decide' | 'upload' | 'files' | 'file' | 'removeFile' | 'speech' | 'transcription' | 'realtime' | 'models' | 'model';
 /** What the loaded model must be able to do. */
-export type Need = 'chats' | 'embeds' | 'decides' | 'speaks' | 'hears';
+export type Need = 'chats' | 'embeds' | 'decides' | 'speaks' | 'talks' | 'hears';
 export interface Endpoint {
   id: EndpointId;
   method: 'GET' | 'POST' | 'DELETE';
@@ -57,10 +57,11 @@ export const groups: { id: 'agents' | 'text' | 'anthropic' | 'numbers' | 'decisi
   ] },
   { id: 'sound', endpoints: [
     { id: 'speech', method: 'POST', path: '/audio/speech', need: 'speaks', body: (model) => ({ model, voice: 'alloy', input: 'Mind the cat on your way out.', response_format: 'wav' }),
-      fields: { 'input*': 'string', model: 'string', voice: 'string', response_format: 'string' } },
+      fields: { 'input*': 'string', model: 'string', voice: 'string', response_format: 'string', speed: 'number', stream_format: 'string' } },
+    { id: 'voices', method: 'GET', path: '/audio/voices', fields: {} },
     { id: 'transcription', method: 'POST', path: '/audio/transcriptions', need: 'hears', body: (model) => ({ model, response_format: 'json' }),
       fields: { 'file*': 'file', model: 'string', response_format: 'string', 'timestamp_granularities[]': 'string', language: 'string', prompt: 'string', stream: 'boolean', temperature: 'number' } },
-    { id: 'realtime', method: 'GET', path: '/realtime', need: 'speaks', fields: {}, body: () => ({}) },
+    { id: 'realtime', method: 'GET', path: '/realtime', need: 'talks', fields: {}, body: () => ({}) },
   ] },
   { id: 'characters', endpoints: [
     { id: 'characters', method: 'GET', path: '/characters', fields: {} },
@@ -93,5 +94,5 @@ export const writesSpeech = (model: Model) => model.audioIn && (model.chats || m
 export function can(need: Need | undefined, model: Model | null | undefined): boolean {
   if (!need) return true;
   if (!model) return false;
-  return { chats: model.chats, embeds: model.embeds, decides: model.decides, speaks: model.audioOut, hears: writesSpeech(model) }[need];
+  return { chats: model.chats, embeds: model.embeds, decides: model.decides, speaks: model.audioOut, talks: model.audioOut && model.chats, hears: writesSpeech(model) }[need];
 }

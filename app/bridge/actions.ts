@@ -202,7 +202,7 @@ export async function run([wanted, ...words]: string[], open: () => Promise<Open
   const agent = /^agent\//i.test(wanted ?? '') ? pickAgent(agentsHere(), models, wanted!) : null;
   const character = /^character\//i.test(wanted ?? '') ? pickCharacter(store.characters(), wanted!) : null;
   const model = agent ? null : character ? characterModel(character, models) : pickModel(models, wanted, 'run');
-  if (model && !model.chats) throw new Error(`${model.name} cannot chat. ${model.embeds ? 'It makes embeddings.' : model.transcribes ? 'It writes down speech.' : 'It answers typed questions.'} Use it in the app or through the API.`);
+  if (model && !model.chats) throw new Error(`${model.name} cannot chat. ${model.embeds ? 'It makes embeddings.' : model.transcribes ? 'It writes down speech.' : model.reads ? 'It reads texts aloud.' : 'It answers typed questions.'} Use it in the app or through the API.`);
   const { stdin } = process;
   const name = agent ? `agent/${agent.name}` : character ? `character/${character.short}` : model!.short;
   const question = words.join(' ') || (typed() ? '' : wordsFrom(await buffer(stdin)).trim());

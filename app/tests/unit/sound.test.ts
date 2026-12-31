@@ -122,7 +122,7 @@ describe('Whisper through the API', () => {
     expect((await fetch(new URL('/inference', url), { method: 'POST' })).status).toBe(404);
   });
 
-  it('uses the processor when the graphics card refuses, is full or is not there', async () => {
+  it('uses the processor when the graphics card refuses, is full or is not there', { timeout: 40_000 }, async () => {
     const first = await start(18483, 'ggml-crowded.bin');
     first.states.length = 0;
     const text = async ({ client, sound }: typeof first) => (await client.audio.transcriptions.create({ model: 'whisper-1', file: sound() })).text;

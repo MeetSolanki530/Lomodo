@@ -393,19 +393,37 @@ export class Call {
       this.#maybe = null;
       begins = true;
     }
+    let from = Math.max(0, this.#now() - 0.5);
     if (begins) {
+      const first = answering ? this.#goesOn() : null;
+      if (first) parts = [...this.#question, ...parts];
       this.#question = [];
       if (answering) this.#interrupted();
+      if (first) {
+        // One question, and not two of which the first makes no sense.
+        from = first.at;
+        this.turns.splice(this.turns.indexOf(first));
+        this.#said.delete(first.id);
+        this.#finder.longer(first.seconds);
+      }
       this.#sound?.soften(false);
       this.#go('hearing');
       this.note = '';
-      this.turns.push({ id: crypto.randomUUID(), who: 'you', text: '', seconds: 0, loud: [], at: Math.max(0, this.#now() - 0.5) });
+      this.turns.push({ id: crypto.randomUUID(), who: 'you', text: '', seconds: 0, loud: [], at: from });
     }
     const turn = this.turns.at(-1)!;
     for (const part of parts) { turn.seconds += part.length / RATE; turn.loud!.push(Math.min(1, loudness(part) * 5)); }
     this.#question.push(...parts);
     for (const audio of parts) this.#send({ type: 'input_audio_buffer.append', audio: toText(audio) });
     this.#lastWord = Date.now();
+  }
+
+  /** The question before, when the person only made a pause in it: they speak again soon, and have hardly heard an answer. */
+  #goesOn(): Turn | null {
+    const [question, answer] = [this.turns.at(-2), this.turns.at(-1)];
+    if (question?.who !== 'you' || answer?.who !== 'model' || !this.#question.length || question.text || question.seconds > 12) return null;
+    const heard = this.state === 'thinking' ? 0 : answer.seconds - (this.#sound?.left() ?? 0);
+    return performance.now() - this.#asked < 4 * SECOND && heard < 0.9 ? question : null;
   }
 
   /** It was a noise, or the answer itself in the microphone. The answer was never stopped. */

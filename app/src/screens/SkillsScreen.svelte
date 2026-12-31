@@ -1,10 +1,12 @@
 <script lang="ts">
   import AddSkill from '../components/AddSkill.svelte';
   import Icon from '../components/Icon.svelte';
+  import Samples from '../components/Samples.svelte';
   import Sign from '../components/Sign.svelte';
   import SkillPage from '../components/SkillPage.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import type { SkillDraft } from '../lib/backend/types.ts';
+  import { SKILLS } from '../lib/samples.ts';
   import { strings } from '../lib/strings.ts';
 
   /** All skills, and the one that is open. */
@@ -15,6 +17,8 @@
   let file = $state<HTMLInputElement>();
   let folder = $state<HTMLInputElement>();
   const found = $derived(app.skills.filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(wanted.trim().toLowerCase())));
+  /** Examples stay in sight until there are a few skills. */
+  const more = $derived(app.skills.length < 4 ? SKILLS.filter((one) => !app.skills.some((s) => s.name === one.name)) : []);
   const open = $derived(app.skill === null ? undefined : app.skills.find((s) => s.name === app.skill));
 
   const read = (one: File) => new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => { const url = reader.result as string; resolve(url.slice(url.indexOf(',') + 1)); }; reader.onerror = () => reject(reader.error); reader.readAsDataURL(one); });
@@ -36,13 +40,12 @@
 {:else}
   <!-- svelte-ignore a11y_no_static_element_interactions (the buttons do the same) -->
   <section ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); void look(e.dataTransfer?.files ?? []); }}>
-    <header>
-      {#if app.skills.length}<input type="search" aria-label={text.search} placeholder={text.search} bind:value={wanted} />{/if}
+    {#if app.skills.length}<header>
+      <input type="search" aria-label={text.search} placeholder={text.search} bind:value={wanted} />
       <span></span>
-      <button class="opener" onclick={pick}><Icon name="folder" />{text.addFolder}</button>
-      <button class="opener" onclick={() => file!.click()}><Icon name="file" />{text.add}</button>
-      {#if app.skills.length}<button class="primary opener" onclick={() => (app.skill = '')}><Icon name="plus" />{text.create}</button>{/if}
-    </header>
+      {@render adders()}
+      <button class="primary opener" onclick={() => (app.skill = '')}><Icon name="plus" />{text.create}</button>
+    </header>{/if}
     <input bind:this={file} type="file" hidden accept=".zip,.skill,.md" onchange={() => { void look(file!.files ?? []); file!.value = ''; }} />
     <input bind:this={folder} type="file" hidden webkitdirectory onchange={() => { void look(folder!.files ?? []); folder!.value = ''; }} />
     {#if app.skills.length}
@@ -61,12 +64,16 @@
             {:else}<tr><td class="muted" colspan="4">{text.none}</td></tr>{/each}
           </tbody>
         </table>
+        {#if more.length && !wanted}<div class="more"><Samples heading={strings.samples.skills} items={more} go={strings.samples.of} ontry={(i) => app.trySkill(more[i]!)}>{#snippet sign(i)}<Icon name={more[i]!.icon} vivid />{/snippet}</Samples></div>{/if}
       </div>
     {:else}
-      <div class="centre"><Sign of="skills" size={44} /><h1>{text.first}</h1><p class="muted">{text.firstHelp} {text.about}</p><button class="primary opener" onclick={() => (app.skill = '')}><Icon name="plus" />{text.create}</button></div>
+      <div class="centre fresh"><Sign of="skills" size={44} /><h1>{text.first}</h1><p class="muted">{text.about}</p><div class="ways"><button class="primary opener" onclick={() => (app.skill = '')}><Icon name="plus" />{text.create}</button>{@render adders()}</div>
+        <Samples heading={strings.samples.skills} items={SKILLS} go={strings.samples.of} ontry={(i) => app.trySkill(SKILLS[i]!)}>{#snippet sign(i)}<Icon name={SKILLS[i]!.icon} vivid />{/snippet}</Samples></div>
     {/if}
   </section>
 {/if}
+{#snippet adders()}<button class="opener" onclick={pick}><Icon name="folder" />{text.addFolder}</button>
+  <button class="opener" onclick={() => file!.click()}><Icon name="file" />{text.add}</button>{/snippet}
 {#if draft}<AddSkill {app} {draft} onclose={() => (draft = null)} />{/if}
 
 <style>
@@ -78,6 +85,7 @@
   .about-all { padding: 4px 20px 10px; font-size: 13px; }
   td { height: 58px !important; cursor: pointer; }
   td p { max-width: 70ch; font-size: 13px; display: -webkit-box; -webkit-line-clamp: 1; line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+  .more { padding: 28px 20px; }
   td.from { font-size: 13px; }
   .from { width: 220px; }
   td button { min-height: 22px; }

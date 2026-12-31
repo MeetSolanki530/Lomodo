@@ -1,6 +1,8 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { brandOf } from '../src/lib/accent.ts';
 import type { Settings } from '../src/lib/backend/types.ts';
+import { capOn } from '../src/lib/season/days.ts';
+import { writerFor } from '../src/lib/heard.ts';
 import { strings } from '../src/lib/strings.ts';
 import { wavBytes } from '../src/lib/wav.ts';
 import { program } from './api/decode.ts';
@@ -24,11 +26,7 @@ export interface Desk {
   transcribe(wav: Uint8Array, language: string, before: string): Promise<string>;
 }
 
-/** The chosen model, or a small Whisper, or any that writes down speech. */
-export function writerFor(models: LocalModel[], wanted: string): LocalModel | undefined {
-  const able = models.filter((m) => m.transcribes);
-  return able.find((m) => m.id === wanted) ?? ['base', 'small', 'tiny'].map((size) => able.find((m) => m.whisper && m.short.startsWith(`whisper-${size}`))).find(Boolean) ?? able[0];
-}
+export { writerFor };
 
 /** There is no model that writes down speech. */
 class Missing extends Error {}
@@ -55,7 +53,7 @@ export class Dictation {
   get speaking() { return this.#follow !== null; }
   /** While this is switched on, its model stays, however long nobody uses it. */
   keeps(id: string) { return this.#child !== null && this.#writer()?.id === id; }
-  #writer() { return writerFor(this.desk.models(), this.desk.settings().dictationModel); }
+  #writer() { const { dictationModel, dictationLanguage } = this.desk.settings(); return writerFor(this.desk.models(), dictationModel, dictationLanguage); }
 
   /** After each change of the engine: listening only begins when the model is ready. */
   tell() {
@@ -70,14 +68,15 @@ export class Dictation {
   follow() {
     // The app may close while it is still starting. Then there are no settings any more.
     if (this.#closed) return;
-    const { dictation, dictationKeys, accent, iconAccent } = this.desk.settings();
+    const { dictation, dictationKeys, accent, iconAccent, season } = this.desk.settings();
     if (!dictation) return this.#off();
     const fresh = !this.#child;
     this.#child ??= this.#start();
     this.#say(`keys ${dictationKeys}`);
-    this.#say(`colour ${brandOf(accent)} ${brandOf(iconAccent || accent)}`);
+    this.#say(`colour ${brandOf(accent)} ${brandOf(iconAccent || accent)}${capOn(season) ? ' cap' : ''}`);
     this.#say(`buttons ${text.pause}\t${text.goOn}\t${text.end}\t${text.cancel}\t${text.close}`);
     this.#say(`note ${text.letGo}`);
+    this.#say(`place ${text.noPlace}\t${text.noPlaceMore}`);
     this.tell();
     // Before the first word, so that nobody waits for it. Not after each other setting, or it would push out a chat model.
     const chosen = this.#writer()?.id ?? '';

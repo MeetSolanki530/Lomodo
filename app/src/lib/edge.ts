@@ -10,6 +10,27 @@ interface Choices {
   share?: boolean;
 }
 
+/** Follows the mouse until the button is let go. Meanwhile no text is marked, and the cursor stays the same everywhere. */
+export function follow(event: PointerEvent, cursor: 'ew-resize' | 'ns-resize', move: (event: PointerEvent) => void) {
+  const handle = event.currentTarget as HTMLElement;
+  if (event.button) return;
+  // Without this the browser begins to mark the text beside the border.
+  event.preventDefault();
+  getSelection()?.removeAllRanges();
+  handle.setPointerCapture(event.pointerId);
+  handle.classList.add('held');
+  const root = document.documentElement;
+  root.classList.add('drags');
+  root.style.setProperty('--drags', cursor);
+  handle.addEventListener('pointermove', move);
+  handle.addEventListener('lostpointercapture', () => {
+    handle.removeEventListener('pointermove', move);
+    handle.classList.remove('held');
+    root.classList.remove('drags');
+    root.style.removeProperty('--drags');
+  }, { once: true });
+}
+
 /**
  * Lets the border of an area be dragged with the mouse or moved with the arrow keys, for {@attach edge('name')}.
  * The width stays on this PC under that name. A double click brings the usual one back.
@@ -18,7 +39,8 @@ export function edge(name: string, { side = 'right', share = false, least = shar
   return (area: HTMLElement) => {
     const page = area.parentElement!;
     const place = `edge-${name}`;
-    let size = Number(localStorage.getItem(place)) || 0;
+    const kept = Number(localStorage.getItem(place));
+    let size = kept && Math.max(least, kept);
     const handle = Object.assign(document.createElement('div'), { className: 'border-handle', tabIndex: 0, title: strings.edge.help });
     for (const [key, value] of Object.entries({ role: 'separator', 'aria-orientation': 'vertical', 'aria-label': strings.edge.name, 'aria-valuemin': least, 'aria-valuemax': most })) handle.setAttribute(key, String(value));
 
@@ -41,14 +63,10 @@ export function edge(name: string, { side = 'right', share = false, least = shar
       draw();
     };
     const drag = (event: PointerEvent) => {
-      if (event.button) return;
-      event.preventDefault();
-      handle.setPointerCapture(event.pointerId);
-      handle.classList.add('held');
       const { left, right } = area.getBoundingClientRect();
-      const move = (e: PointerEvent) => { const width = side === 'right' ? e.clientX - left : right - e.clientX; set(share ? (width / page.clientWidth) * 100 : width); };
-      handle.addEventListener('pointermove', move);
-      handle.addEventListener('lostpointercapture', () => { handle.removeEventListener('pointermove', move); handle.classList.remove('held'); }, { once: true });
+      // Where in the handle it was caught, so that the border does not jump at the start.
+      const off = event.clientX - (side === 'right' ? right : left);
+      follow(event, 'ew-resize', (e) => { const width = side === 'right' ? e.clientX - off - left : right - e.clientX + off; set(share ? (width / page.clientWidth) * 100 : width); });
     };
     const key = (event: KeyboardEvent) => {
       const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
@@ -64,6 +82,7 @@ export function edge(name: string, { side = 'right', share = false, least = shar
     const watch = new ResizeObserver(draw);
     watch.observe(page);
     draw();
-    return () => { watch.disconnect(); handle.remove(); };
+    // An area that is folded has its own width again.
+    return () => { watch.disconnect(); handle.remove(); area.style.flex = area.style.width = area.style.maxWidth = ''; };
   };
 }

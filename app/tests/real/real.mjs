@@ -101,10 +101,10 @@ try {
   await page.screenshot({ path: 'shots/real-models.png' });
 
   }
-  await page.getByRole('navigation').getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'New chat', exact: true }).click();
   await page.locator('footer [popovertarget=model-menu]').click();
   began = Date.now();
-  await button('Unload').click();
+  await button('Stop').click();
   await page.locator('footer').getByText('Choose a model').waitFor();
   Object.assign(result, { unloadSeconds: (Date.now() - began) / 1000, memoryAfter: gpu() });
 } catch (error) {

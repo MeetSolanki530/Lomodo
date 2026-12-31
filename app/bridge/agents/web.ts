@@ -55,8 +55,18 @@ function get(url: URL, signal: AbortSignal): Promise<Got> {
 }
 
 const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', euro: '€', pound: '£', deg: '°' };
+const plainText = (value: string) => value.replace(/&(#x?[\da-f]+|\w+);/gi, (all, name: string) => {
+  if (name[0] !== '#') return entities[name.toLowerCase()] ?? all;
+  const code = name[1]?.toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1));
+  return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+});
+/** A short piece of a page as one line of text. */
+export const plain = (html: string) => plainText(html.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
 /** The words of a page, with its title and headings, and links as [text](address). */
-export function readable(html: string, base: string): string {
+export function readable(given: string, base: string): string {
+  // Data in the marks themselves can hold a >, which would end them too early, and marks of sources only disturb.
+  const html = given.replace(/<([a-z][\w-]*)((?:\s+[\w:@.-]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*\/?>/gi, (tag, _, inner: string) => (/=\s*(?:"[^"]*>|'[^']*>)/.test(inner) ? tag.slice(0, -1).replaceAll('>', '') + '>' : tag))
+    .replace(/<sup\b[^>]*class="[^"]*reference[^"]*"[^>]*>[\s\S]*?<\/sup>/gi, '').replace(/<span class="mw-editsection">[\s\S]*?<\/span>\s*<\/span>/gi, '');
   const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '';
   // Pages that a program draws, such as those of videos, say what they are about only here.
   const about = [...html.matchAll(/<meta\b[^>]*>/gi)].map(([tag]) => tag).filter((tag) => /(name|property)\s*=\s*["'](og:)?description["']/i.test(tag)).map((tag) => /content\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag)).map((m) => m?.[1] ?? m?.[2] ?? '').sort((a, b) => b.length - a.length)[0] ?? '';
@@ -69,13 +79,8 @@ export function readable(html: string, base: string): string {
     })
     .replace(/<h([1-6])\b[^>]*>/gi, (_, n: string) => `\n\n${'#'.repeat(Number(n))} `).replace(/<li\b[^>]*>/gi, '\n- ').replace(/<\/t[dh]>/gi, ' | ')
     .replace(/<(br|hr)\b[^>]*>|<\/?(p|div|tr|table|ul|ol|section|h[1-6]|blockquote|pre)\b[^>]*>/gi, '\n').replace(/<[^>]+>/g, '');
-  const clean = (value: string) => value.replace(/&(#x?[\da-f]+|\w+);/gi, (all, name: string) => {
-    if (name[0] !== '#') return entities[name.toLowerCase()] ?? all;
-    const code = name[1]?.toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1));
-    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
-  });
-  const line = (value: string) => clean(value).replace(/\s+/g, ' ').trim();
-  return `${line(title)}\n\n${about ? `${line(about)}\n\n` : ''}${clean(text).replace(/[ \t\r\f]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim()}`.trim();
+  const line = (value: string) => plainText(value).replace(/\s+/g, ' ').trim();
+  return `${line(title)}\n\n${about ? `${line(about)}\n\n` : ''}${plainText(text).replace(/[ \t\r\f]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim()}`.trim();
 }
 
 /** A page of YouTube is drawn by a program, so its words are only menus. What the video is stands in the data beside it. Null for any other page. */
@@ -90,7 +95,8 @@ export function videoOn(html: string, address: string): string | null {
   return [`Video on YouTube: ${title}`, `Channel: ${find('ownerChannelName') || 'not named'}`, seconds ? `Length: ${Math.floor(seconds / 60)} min ${seconds % 60} s` : '', day ? `Published: ${day}` : '', `Description by its maker: ${find('shortDescription') || 'none, so only the title tells what it is about'}`].filter(Boolean).join('\n');
 }
 
-export async function readPage(address: string, signal: AbortSignal): Promise<string> {
+/** What stands at an address, as it is sent, and where it was found in the end. */
+export async function fetchText(address: string, signal: AbortSignal): Promise<{ text: string; type: string; url: URL }> {
   let url: URL;
   try { url = new URL(/^\w+:\/\//.test(address) ? address : `https://${address}`); } catch { throw new Error(`'${address}' is not an address.`); }
   const limit = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
@@ -102,9 +108,13 @@ export async function readPage(address: string, signal: AbortSignal): Promise<st
     const charset = /charset=["']?([\w-]+)/i.exec(got.type)?.[1] ?? /<meta[^>]+charset=["']?([\w-]+)/i.exec(got.body.toString('latin1', 0, 2048))?.[1] ?? 'utf-8';
     let text: string;
     try { text = new TextDecoder(charset).decode(got.body); } catch { text = got.body.toString('utf8'); }
-    return /html/.test(got.type) || /^\s*<(!doctype|html)/i.test(text) ? videoOn(text, url.href) ?? readable(text, url.href) : text;
+    return { text, type: got.type, url };
   }
   throw new Error(`${url.host} sends the reader in circles.`);
+}
+export async function readPage(address: string, signal: AbortSignal): Promise<string> {
+  const { text, type, url } = await fetchText(address, signal);
+  return /html/.test(type) || /^\s*<(!doctype|html)/i.test(text) ? videoOn(text, url.href) ?? readable(text, url.href) : text;
 }
 
 /** A web request that the user described. The user chose its site, so it may also be one at home. */

@@ -17,6 +17,11 @@ it('takes the chosen model, or a small Whisper', () => {
   expect(writerFor(models.slice(0, 2), '')?.id).toBe('ears');
   expect(writerFor(models.slice(0, 1), '')).toBeUndefined();
 });
+it('takes TinyASR for a language it knows, and the smallest Whisper for another', () => {
+  const fresh = [model('whisper-tiny'), model('tinyasr-en-es', { tiny: true, whisper: true, languages: ['en', 'es'] })];
+  expect(['', 'es', 'gu'].map((language) => writerFor(fresh, '', language)?.id)).toEqual(['tinyasr-en-es', 'tinyasr-en-es', 'whisper-tiny']);
+  expect(writerFor([...fresh, model('whisper-base')], '', 'en')?.id).toBe('whisper-base');
+});
 it('leaves out what a model writes about silence', () => {
   expect(['[BLANK_AUDIO]', ' (wind blowing) ', '♪♪', '*coughs*', ' Hello\n there. [Music]'].map(wordsOf)).toEqual(['', '', '', '', 'Hello there.']);
 });
@@ -161,7 +166,7 @@ describe('dictation', () => {
   it('loads the model while one speaks, and types the words', async () => {
     start('begin', 'sound');
     await vi.waitFor(() => expect(log()).toContain('type Hello there.'), { timeout: 5000 });
-    expect(log().slice(0, 4)).toEqual(['keys f8', 'colour #164e35 #164e35', 'buttons Pause\tGo on\tEnd\tCancel\tClose', 'note Let go to write']);
+    expect(log().slice(0, 5)).toEqual(['keys f8', 'colour #164e35 #164e35', 'buttons Pause\tGo on\tEnd\tCancel\tClose', 'note Let go to write', 'place Click into a text field first\tOr press the keys again']);
     expect(log()).toContain('show Writing it down');
     // 44 bytes in front of the 16000 of the sound.
     expect(did.filter((d) => d !== 'load whisper-base')).toEqual(['write 16044 en']);

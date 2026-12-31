@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import CallPop from './components/call/CallPop.svelte';
+  import DownloadBox from './components/DownloadBox.svelte';
+  import LoadBox from './components/LoadBox.svelte';
   import Icon from './components/Icon.svelte';
   import Opening from './components/Opening.svelte';
   import Sidebar from './components/Sidebar.svelte';
@@ -8,28 +10,36 @@
   import PlayTabs from './components/PlayTabs.svelte';
   import Progress from './components/Progress.svelte';
   import UpdateBox from './components/UpdateBox.svelte';
+  import Welcome from './components/Welcome.svelte';
   import Tip from './components/Tip.svelte';
+  import Toasts from './components/Toasts.svelte';
   import { App, PARTS, inPlay } from './lib/app.svelte.ts';
   import { createBackend } from './lib/backend/index.ts';
+  import { corner } from './lib/corner.ts';
   import { shareCall } from './lib/call/window.svelte.ts';
   import RightClick from './components/RightClick.svelte';
   import { dress, paint } from './lib/accent.ts';
   import { identity } from './lib/identity.ts';
+  import { isBrowserKey } from './lib/keys.ts';
+  import { capOn } from './lib/season/days.ts';
+  import { wears } from './lib/season/now.svelte.ts';
   import { strings } from './lib/strings.ts';
   import ApiScreen from './screens/ApiScreen.svelte';
   import ChatScreen from './screens/ChatScreen.svelte';
   import DecisionsScreen from './screens/DecisionsScreen.svelte';
   import DownloadsScreen from './screens/DownloadsScreen.svelte';
+  import HistoryScreen from './screens/HistoryScreen.svelte';
   import ModelsScreen from './screens/ModelsScreen.svelte';
   import EmbeddingsScreen from './screens/EmbeddingsScreen.svelte';
   import TranscribeScreen from './screens/TranscribeScreen.svelte';
+  import SpeechScreen from './screens/SpeechScreen.svelte';
   import TalkScreen from './screens/TalkScreen.svelte';
   import SettingsScreen from './screens/SettingsScreen.svelte';
   import ProjectScreen from './screens/ProjectScreen.svelte';
   import CharactersScreen from './screens/CharactersScreen.svelte';
   import SkillsScreen from './screens/SkillsScreen.svelte';
 
-  const screens = ['chat', 'talk', 'downloads', 'models', 'characters', 'agents', 'skills', 'transcribe', 'embeddings', 'decisions', 'api', 'settings'] as const;
+  const screens = ['chat', 'talk', 'downloads', 'history', 'models', 'characters', 'agents', 'tools', 'skills', 'transcribe', 'speech', 'embeddings', 'decisions', 'api', 'settings'] as const;
   const app = new App(createBackend());
   /** The logo comes together once for each window, and never for somebody who wants no movement. */
   let opening = $state(!sessionStorage.getItem('opened') && !matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -69,9 +79,15 @@
     return () => dark.removeEventListener('change', apply);
   });
 
+  /** The app may stay open over the first or the last day of a season. */
+  let today = $state(new Date());
+  $effect(() => { const hour = setInterval(() => (today = new Date()), 30 * 60_000); return () => clearInterval(hour); });
+  $effect.pre(() => { wears.cap = app.settings !== null && capOn(app.settings.season, today); });
   $effect(() => { if (app.settings) paint(app.settings.accent, app.settings.tint, app.settings.iconAccent); });
   $effect(() => { if (app.settings) dress(app.settings); });
 
+  /** In the finished app only. While it is developed, a reload is needed. */
+  function noBrowser(event: KeyboardEvent) { if (import.meta.env.PROD && isBrowserKey(event)) event.preventDefault(); }
   function shortcut(event: KeyboardEvent) {
     if (!event.ctrlKey || event.altKey || event.shiftKey) return;
     const screen = screens[Number(event.key) - 1];
@@ -125,40 +141,27 @@
   const fresh = $derived(app.screen !== 'settings' && !calling && app.update.state === 'found' && app.update.version !== seen ? app.update.version! : '');
   /** On its way, or ready to install. */
   const coming = $derived(app.screen !== 'settings' && !app.talking && (['downloading', 'verifying'].includes(app.update.state) || (app.update.state === 'ready' && `${app.update.version} ready` !== seen)));
+  /** The cards of downloads as one short line each. Remembered on this PC. */
+  let folded = $state(localStorage.getItem('cards') === 'small');
+  function fold(now: boolean) { folded = now; localStorage.setItem('cards', now ? 'small' : 'large'); }
   const putAside = (what: string) => { seen = what; localStorage.setItem('update-seen', what); };
   function showUpdate() {
     app.show('settings/updates');
   }
-  const failed = $derived(app.status?.state === 'failed');
-  /** Why a model failed was read, or stood there long enough. */
-  let done = $state(false);
-  $effect(() => { if (!failed) done = false; });
-  const problem = $derived(app.problem || (failed && !done ? app.status!.error : ''));
-  const last = $derived(failed ? app.models.find((m) => m.id === app.lastModel) : undefined);
-  function dismiss() { if (app.problem) app.problem = ''; else done = true; }
-  /** It goes away by itself, but not while somebody points at it. */
-  let held = $state(false);
-  $effect(() => { if (!problem) held = false; });
-  $effect(() => { if (!problem || held) return; const timer = setTimeout(dismiss, 15_000); return () => clearTimeout(timer); });
 </script>
 
 <svelte:head><title>{identity.name}</title></svelte:head>
-<svelte:window onkeydown={shortcut} onpopstate={fromAddress} />
+<svelte:window onkeydowncapture={noBrowser} onkeydown={shortcut} onpopstate={fromAddress} />
 {#if closing}<Opening closing ready ondone={() => (closing = false)} />
 {:else if opening}<Opening ready={app.settings !== null} ondone={() => (opening = false)} />{/if}
 
+{#if app.settings && !app.settings.welcomed}<Welcome {app} />{:else}
 <div class="frame">
  <div class="middle">
   {#if !calling}<Sidebar {app} />{/if}
   <div class="page">
   {#if inPlay(app.screen)}<PlayTabs {app} />{/if}
-  {#if problem}
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions (pointing at it only keeps it there) -->
-    <div class="notice error" role="alert" onpointerenter={() => (held = true)} onpointerleave={() => (held = false)}>
-      <p>{problem}</p>
-      <span>{#if last && !app.loading}<button onclick={() => { app.problem = ''; done = true; void app.load(last.id); }}>{strings.memory.again}</button>{/if}<button class="plain icon" aria-label={strings.dismiss} title={strings.dismiss} onclick={dismiss}><Icon name="close" /></button></span>
-    </div>
-  {:else if app.status?.setup}
+  {#if app.status?.setup}
     {const { state, done, total, error } = $derived(app.status.setup)}
     <div class={['notice', { error: state === 'failed' }]} role="status">
       <p>{state === 'failed' ? strings.engine.failed(error ?? '') : state === 'unpacking' ? strings.engine.unpacking : strings.engine.downloading}</p>
@@ -174,18 +177,21 @@
   {:else if app.status?.stale && app.model}
     <div class="notice"><p>{strings.stale}</p><button onclick={() => app.load(app.model!.id)}>{strings.reload}</button></div>
   {/if}
-  <main aria-label={strings.nav[app.screen]}>
+  <main aria-label={(app.screen === 'chat' && app.chat?.title) || strings.nav[app.screen]}>
     {#if app.screen === 'chat'}<ChatScreen {app} />
     {:else if app.screen === 'talk'}<TalkScreen {app} onback={() => (app.screen = before)} />
     {:else if app.screen === 'transcribe'}<TranscribeScreen {app} />
+    {:else if app.screen === 'speech'}<SpeechScreen {app} />
     {:else if app.screen === 'embeddings'}<EmbeddingsScreen {app} />
     {:else if app.screen === 'decisions'}<DecisionsScreen {app} />
     {:else if app.screen === 'agents'}{#await import('./screens/AgentsScreen.svelte') then { default: AgentsScreen }}<AgentsScreen {app} />{/await}
+    {:else if app.screen === 'tools'}{#await import('./screens/ToolsScreen.svelte') then { default: ToolsScreen }}<ToolsScreen {app} />{/await}
     {:else if app.screen === 'models'}<ModelsScreen {app} />
     {:else if app.screen === 'skills'}<SkillsScreen {app} />
     {:else if app.screen === 'characters'}<CharactersScreen {app} />
     {:else if app.screen === 'project'}{#if app.project}{#key app.project.id}<ProjectScreen {app} project={app.project} />{/key}{:else}<ChatScreen {app} />{/if}
     {:else if app.screen === 'downloads'}<DownloadsScreen {app} />
+    {:else if app.screen === 'history'}<HistoryScreen {app} />
     {:else if app.screen === 'api'}<ApiScreen {app} />
     {:else}<SettingsScreen {app} />{/if}
   </main>
@@ -193,16 +199,24 @@
  </div>
  {#if !calling}<StatusBar {app} />{/if}
  {#if app.talking && !calling}<CallPop {app} />{/if}
- {#if coming}<UpdateBox {app} onhide={() => putAside(`${app.update.version} ready`)} />{/if}
- <Tip />
- <RightClick />
+ <div class="corner" {@attach corner}>
+  <Toasts {app} />
+  {#if !calling}<LoadBox {app} {folded} onfold={fold} />{/if}
+  {#if app.screen !== 'history' && !calling}<DownloadBox {app} {folded} onfold={fold} />{/if}
+  {#if coming}<UpdateBox {app} {folded} onfold={fold} onhide={() => putAside(`${app.update.version} ready`)} />{/if}
+ </div>
 </div>
+{/if}
+<Tip />
+<RightClick />
 
 <style>
   .frame { height: 100%; display: flex; flex-direction: column; }
   .middle { flex: 1; min-height: 0; display: flex; }
   .page { overflow: hidden; flex: 1; min-width: 0; display: flex; flex-direction: column; }
   main { flex: 1; min-height: 0; display: flex; }
+  /* What happened and what is on its way. */
+  .corner { position: fixed; z-index: 6; right: 16px; bottom: 44px; width: min(330px, calc(100vw - 32px)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; pointer-events: none; }
   .amount { margin-left: auto; font-variant-numeric: tabular-nums; }
   .notice button { color: var(--text); }
   .notice span:has(button) { display: flex; align-items: center; gap: 4px; }

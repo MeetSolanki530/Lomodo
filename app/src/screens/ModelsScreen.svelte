@@ -7,7 +7,7 @@
 
   let { app }: { app: App } = $props();
   const text = strings.models;
-  const kinds = ['chat', 'images', 'speech', 'omni', 'embeddings', 'decisions'] as const;
+  const kinds = ['chat', 'images', 'speech', 'voices', 'omni', 'embeddings', 'decisions'] as const;
   let repos = $state<Repo[]>([]);
   let searching = $state(true);
   let problem = $state('');

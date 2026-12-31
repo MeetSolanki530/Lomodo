@@ -1,5 +1,6 @@
+import type { PastDownload } from '../../src/lib/backend/types.ts';
 /** The short names that other apps use for models. Kept, so that a name never changes by itself. */
-export interface NameBook { names(): Record<string, string>; setName(id: string, name: string): void; removeName(id: string): void }
+export interface NameBook { names(): Record<string, string>; setName(id: string, name: string): void; removeName(id: string): void; /** Writes down a download that has ended. */ addDownload?(past: Omit<PastDownload, 'id'>): void }
 
 export const memoryBook = (): NameBook => {
   const all = new Map<string, string>();

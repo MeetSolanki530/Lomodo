@@ -13,7 +13,6 @@ export async function ready(page, timeout = 120_000) {
 async function levels(page) {
   const name = await ready(page);
   await opener(page).click();
-  await page.locator('#chat-model-menu').getByRole('button', { name, exact: true }).hover();
   await page.waitForTimeout(300);
   return page.getByRole('radiogroup', { name: `Thinking of ${name}` }).getByRole('radio');
 }

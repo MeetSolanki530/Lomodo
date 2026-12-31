@@ -1,6 +1,7 @@
 <script lang="ts">
   import { span } from '../../lib/agents/graph.ts';
   import type { Studio } from '../../lib/agents/studio.svelte.ts';
+  import { follow } from '../../lib/edge.ts';
   import { strings } from '../../lib/strings.ts';
   import Icon from '../Icon.svelte';
   import StepDetails from './StepDetails.svelte';
@@ -26,15 +27,14 @@
   let box = $state<HTMLElement>();
   const between = (percent: number, least: number, most: number) => Math.round(Math.min(most, Math.max(least, percent)));
   const limit = (percent: number) => { height = between(percent, 25, 80); localStorage.setItem('dock-height', String(height)); };
-  const widen = (percent: number) => { width = between(percent, 20, 80); localStorage.setItem('dock-chat', String(width)); };
+  /** The head of the logs has a choice and a button, which must stay whole. */
+  const LOGS = 360;
+  const widen = (percent: number) => { width = between(percent, 20, Math.min(80, 100 - (LOGS / box!.clientWidth) * 100)); localStorage.setItem('dock-chat', String(width)); };
   /** The line between the chat and the logs. */
   function dragAcross(event: PointerEvent) {
-    const handle = event.currentTarget as HTMLElement;
     const { left, width: all } = box!.getBoundingClientRect();
-    handle.setPointerCapture(event.pointerId);
-    const move = (e: PointerEvent) => widen(((e.clientX - left) / all) * 100);
-    handle.addEventListener('pointermove', move);
-    handle.addEventListener('lostpointercapture', () => handle.removeEventListener('pointermove', move), { once: true });
+    const off = event.clientX - (event.currentTarget as HTMLElement).parentElement!.getBoundingClientRect().right;
+    follow(event, 'ew-resize', (e) => widen(((e.clientX - off - left) / all) * 100));
   }
   function keyAcross(event: KeyboardEvent) {
     const by = { ArrowRight: 5, ArrowLeft: -5 }[event.key];
@@ -42,12 +42,16 @@
   }
   function usual() { width = 0; localStorage.removeItem('dock-chat'); }
   function drag(event: PointerEvent) {
-    const handle = event.currentTarget as HTMLElement;
+    // The bars with the headings can be taken too, but not what is pressed or chosen in them.
+    if ((event.target as HTMLElement).closest('button, input, select, label, a')) return;
     const { bottom, height: all } = box!.parentElement!.getBoundingClientRect();
-    handle.setPointerCapture(event.pointerId);
-    const move = (e: PointerEvent) => limit(((bottom - e.clientY) / all) * 100);
-    handle.addEventListener('pointermove', move);
-    handle.addEventListener('lostpointercapture', () => handle.removeEventListener('pointermove', move), { once: true });
+    const off = event.clientY - box!.getBoundingClientRect().top;
+    follow(event, 'ns-resize', (e) => limit(((bottom - e.clientY + off) / all) * 100));
+  }
+  /** The bar above the chat belongs to another part, so it is found here. */
+  function dragBar(event: PointerEvent) {
+    const bar = (event.target as HTMLElement).closest('.column > header, .column > .bar');
+    if (bar && box!.contains(bar)) drag(event);
   }
   function key(event: KeyboardEvent) {
     const by = { ArrowUp: 5, ArrowDown: -5 }[event.key];
@@ -56,7 +60,7 @@
 </script>
 
 {#if studio.logs}
-  <section class="dock" aria-label={text.logs} style:height="{height}%" bind:this={box}>
+  <section class="dock" aria-label={text.logs} style:height="{height}%" bind:this={box} onpointerdown={dragBar}>
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex (a separator that moves is one of the controls of ARIA) -->
     <div class="handle" role="separator" tabindex="0" aria-orientation="horizontal" aria-label={text.size} aria-valuenow={height} aria-valuemin="25" aria-valuemax="80" onpointerdown={drag} onkeydown={key}></div>
     <div class={['column', 'chat', { own: width }]} style:--wide={width ? `${width}%` : undefined}><Try {studio} />
@@ -80,15 +84,21 @@
 {/if}
 
 <style>
-  .dock { position: relative; flex: none; min-height: 220px; display: flex; border-top: 1px solid var(--line); background: var(--surface); }
-  .handle { position: absolute; z-index: 2; inset: -4px 0 auto; height: 8px; cursor: ns-resize; touch-action: none; }
-  .handle:hover, .handle:focus-visible, .handle:active { background: var(--action); clip-path: inset(3px 0); outline: none; }
-  .handle.across { inset: 0 -5px 0 auto; width: 9px; height: auto; cursor: ew-resize; }
-  .handle.across:is(:hover, :focus-visible, :active) { clip-path: inset(0 3px); }
+  /* The canvas above keeps enough room for a graph that can be read. */
+  .dock { position: relative; flex: none; min-height: 220px; max-height: calc(100% - 210px); display: flex; border-top: 1px solid var(--line); background: var(--surface); }
+  .dock :global(.column > :is(header, .bar)) { cursor: ns-resize; user-select: none; }
+  .dock :global(.column > :is(header, .bar) :is(button, label, input, select)) { cursor: pointer; }
+  .handle { position: absolute; z-index: 2; inset: -6px 0 auto; height: 12px; cursor: ns-resize; touch-action: none; }
+  /* The line is drawn apart: cutting the handle itself also cuts where it can be taken. */
+  .handle::after { content: ''; position: absolute; inset: 5px 0; background: var(--action); opacity: 0; }
+  .handle:is(:hover, :focus-visible, :global(.held))::after { opacity: 1; }
+  .handle:focus-visible { outline: none; }
+  .handle.across { inset: 0 -11px 0 auto; width: 16px; height: auto; cursor: ew-resize; }
+  .handle.across::after { inset: 0 10px 0 4px; }
   .column { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .chat { flex: 0 0 36%; max-width: 560px; position: relative; border-right: 1px solid var(--line); }
-  .chat.own { flex-basis: var(--wide); max-width: none; }
-  .steps { flex: 1; }
+  .chat.own { flex: 0 1 var(--wide); max-width: none; }
+  .steps { flex: 1; min-width: 360px; }
   header { flex: none; display: flex; align-items: center; gap: 14px; min-height: 44px; padding: 0 8px 0 20px; border-bottom: 1px solid var(--line); font-size: 13px; font-variant-numeric: tabular-nums; }
   header span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   header label { flex: none; margin-left: auto; }
@@ -100,5 +110,5 @@
   .title { font-size: 14px; font-weight: 650; }
   .closed .muted { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   @media (max-width: 1180px) { .both { flex-direction: column; } .details { flex: 1 1 60%; border-left: 0; border-top: 1px solid var(--line); } }
-  @media (max-width: 860px) { .dock { height: auto !important; flex-direction: column; } .chat, .chat.own { flex: none; height: 380px; max-width: none; border-right: 0; } .steps { border-top: 1px solid var(--line); } .handle { display: none; } }
+  @media (max-width: 860px) { .dock { height: auto !important; flex-direction: column; } .chat, .chat.own { flex: none; height: 380px; max-width: none; border-right: 0; } .steps { min-width: 0; border-top: 1px solid var(--line); } .handle { display: none; } }
 </style>

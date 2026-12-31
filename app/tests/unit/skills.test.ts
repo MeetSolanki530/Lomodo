@@ -71,7 +71,7 @@ describe('the top of a SKILL.md', () => {
 describe('skills', () => {
   it('are made, changed, renamed and deleted, and keep what others wrote on top', async () => {
     skills.save(null, { name: 'short-mail', description: 'Writes a mail: "short".', text: 'Be brief.' });
-    expect(skills.all()).toMatchObject([{ name: 'short-mail', description: 'Writes a mail: "short".', text: 'Be brief.', on: true, auto: false, from: 'own', version: 1 }]);
+    expect(skills.all()).toMatchObject([{ name: 'short-mail', description: 'Writes a mail: "short".', text: 'Be brief.', on: true, auto: true, from: 'own', version: 1 }]);
     const draft = await skills.look([upload('SKILL.md', main('table', 'license: MIT\nmetadata:\n  author: me\n'))]);
     skills.add(draft.id, true);
     skills.save('table', { name: 'big-table', description: 'New', text: 'Other' });
@@ -163,6 +163,23 @@ describe('what the model reads', () => {
     expect(messages[0]).toMatchObject({ role: 'system', content: expect.stringMatching(/Use references\/columns\.md\.[\s\S]*item, price/) });
     expect(ask({})).toEqual({ messages: [{ role: 'user', content: 'Hi' }] });
   });
+  it('has the programs of its skills as a tool, only where they can run', () => {
+    skills.addFile('table', 'scripts/check.py', Buffer.from('print(1)'));
+    skills.addFile('table', 'scripts/old.sh', Buffer.from('ls'));
+    const names = (asked: { tools?: { function: { name: string } }[] }) => (asked.tools ?? []).map((t) => t.function.name);
+    const chat = ask({ skills: ['table'], programs: true });
+    expect(names(chat)).toEqual(['run_skill_program', 'install_package']);
+    expect(chat.tools[0].function.parameters.properties.program.enum).toEqual(['table/scripts/check.py']);
+    expect(chat.messages[0].content).toContain('with the tool run_skill_program: table/scripts/check.py.');
+    expect(chat.programs).toBeUndefined();
+    const done = ask({ skills: ['table'], programs: 'done' });
+    expect([names(done), done.messages[0].content.includes('has run already')]).toEqual([[], true]);
+    expect(done.messages.at(-1).content).toContain('Tell the user in plain words what the program said');
+    // Other apps get only the text.
+    const other = ask({ skills: ['table'] });
+    expect([names(other), other.messages[0].content.includes('You cannot run the programs')]).toEqual([[], true]);
+    expect(names(ask({ programs: true }))).toEqual([]);
+  });
   it('leaves out a long file, and says so', () => {
     skills.addFile('table', 'references/columns.md', Buffer.from('x'.repeat(50_000)));
     expect(ask({ skills: ['table'] }).messages[0].content).toMatch(/columns\.md is too long/);
@@ -177,13 +194,20 @@ describe('what the model reads', () => {
     expect(messages.map((m: { role: string }) => m.role)).toEqual(['system', 'user', 'assistant', 'user']);
     expect(messages[0].content).toMatch(/^Use litres\.[\s\S]*<skill name="table">/);
     expect(messages[1].content).toBe('<file name="oil.txt">\n15W-40\n</file>');
-    expect(messages[3].content).toBe('Hi\n\nUse litres.\nFollow the skill table: Use references/columns.md.');
+    expect(messages[3].content).toBe('Hi\n\nUse litres.\nFollow the skill table: Use references/columns.md.\nGive the finished result, without any comment about the skill or its rules.');
   });
-  it('offers only skills that it may choose', () => {
-    expect(ask({ choose: true }).tools).toBeUndefined();
+  it('offers only skills that it may choose, and the others when the question speaks of them', () => {
+    skills.set('table', { auto: false });
+    expect(ask({ choose: 'auto', direct: true }).tools).toBeUndefined();
+    // It always knows that they are there.
+    expect(ask({ choose: 'names' }).messages[0].content).toContain('table');
+    expect(ask({ choose: 'names' }).tools).toBeUndefined();
+    expect(ask({ choose: 'all' }).tools[0].function.parameters.properties.name.enum).toContain('table');
     skills.set('table', { auto: true });
-    expect(ask({ choose: true }).tools[0].function).toMatchObject({ name: 'use_skill', parameters: { properties: { name: { enum: ['table'] } } } });
-    expect(ask({ choose: true, skills: ['table'] }).tools).toBeUndefined();
+    expect(ask({ choose: 'auto' }).tools[0].function).toMatchObject({ name: 'use_skill', parameters: { properties: { name: { enum: ['table'] } } } });
+    // One that does not think first gets a way to say that it needs none.
+    expect(ask({ choose: 'auto', direct: true }).tools.map((t: { function: { name: string } }) => t.function.name)).toEqual(['answer_directly', 'use_skill']);
+    expect(ask({ choose: 'auto', skills: ['table'] }).tools).toBeUndefined();
   });
 });
 

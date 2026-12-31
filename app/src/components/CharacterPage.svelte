@@ -40,7 +40,7 @@
   async function save() {
     if (!ready) return;
     const next = { ...$state.snapshot(c) as Character, examples: c.examples.filter((e) => e.you.trim() && e.they.trim()).map((e) => ({ ...e })) };
-    await app.attempt(async () => { const kept = await app.backend.saveCharacter(next); app.characters = await app.backend.characters(); saved = JSON.stringify(kept); c = kept; app.persona = kept.id; });
+    await app.attempt(async () => { const kept = await app.backend.saveCharacter(next); app.characters = await app.backend.characters(); saved = JSON.stringify(kept); c = kept; app.persona = kept.id; app.toasts.tell(strings.toasts.saved(kept.name)); });
   }
   async function send() {
     if (!words.trim() || running || !app.canChat) return;

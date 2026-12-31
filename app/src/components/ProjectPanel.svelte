@@ -7,9 +7,11 @@
   import Icon from './Icon.svelte';
   import SkillChips from './SkillChips.svelte';
   import SkillMenu from './SkillMenu.svelte';
+  import ToolChips from './ToolChips.svelte';
+  import ToolMenu from './ToolMenu.svelte';
 
   /** What the model knows in every chat of a project. */
-  let { app, project, onedit }: { app: App; project: Project; onedit: () => void } = $props();
+  let { app, project, onedit, covers = false }: { app: App; project: Project; onedit: () => void; /** In a small window it lies over the page, instead of below it. */ covers?: boolean } = $props();
   const text = strings.projects;
   let picker: HTMLInputElement;
   let notes = $state<string[]>([]);
@@ -28,7 +30,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (the button does the same) -->
-<aside class={['scroll', { over }]} aria-label={text.details} ondragover={(e) => { e.preventDefault(); over = true; }} ondragleave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) over = false; }} ondrop={(e) => { e.preventDefault(); void add(e.dataTransfer?.files ?? []); }} {@attach edge('project', { side: 'left', least: 260 })}>
+<aside class={['scroll', { over, covers }]} aria-label={text.details} ondragover={(e) => { e.preventDefault(); over = true; }} ondragleave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) over = false; }} ondrop={(e) => { e.preventDefault(); void add(e.dataTransfer?.files ?? []); }} {@attach edge('project', { side: 'left', least: 260 })}>
   <section>
     <div class="top"><h2>{text.instructions}</h2><button class="plain icon" aria-label={text.write} title={text.write} onclick={onedit}><Icon name="edit" /></button></div>
     {#if project.instructions}<p class="said" data-content>{project.instructions}</p>{:else}<p class="muted">{text.noInstructions}</p>{/if}
@@ -50,6 +52,10 @@
     <div class="top"><h2>{text.skills}</h2><SkillMenu {app} label={text.addSkill} without={project.skills} onpick={(name) => save({ skills: [...project.skills, name] })} /></div>
     {#if project.skills.length}<SkillChips {app} names={project.skills} onremove={(name) => save({ skills: project.skills.filter((s) => s !== name) })} />{:else}<p class="muted">{text.noSkills}</p>{/if}
   </section>
+  <section>
+    <div class="top"><h2>{strings.tools.inProject}</h2><ToolMenu {app} label={strings.tools.add} without={project.tools ?? []} onpick={(key) => save({ tools: [...project.tools ?? [], key] })} /></div>
+    {#if project.tools?.length}<ToolChips keys={project.tools} onremove={(key) => save({ tools: project.tools!.filter((t) => t !== key) })} />{:else}<p class="muted">{strings.tools.none}</p>{/if}
+  </section>
 </aside>
 
 <style>
@@ -68,5 +74,6 @@
   .bar i { display: block; height: 100%; background: var(--action); }
   .bar .much { background: var(--danger); }
   .error { margin-top: 8px; overflow-wrap: anywhere; }
-  @media (max-width: 1000px) { aside { width: 100%; border-left: 0; border-top: 1px solid var(--line); overflow: visible; } }
+  @media (max-width: 1000px) { aside:not(.covers) { width: 100%; border-left: 0; border-top: 1px solid var(--line); overflow: visible; } }
+  @media (max-width: 860px) { .covers { position: absolute; z-index: 3; inset: 0 0 0 auto; width: min(340px, 100%) !important; background: var(--surface); box-shadow: var(--shadow); } .covers.over { background: var(--hover); } }
 </style>

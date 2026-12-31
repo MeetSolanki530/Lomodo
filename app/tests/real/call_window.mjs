@@ -64,7 +64,7 @@ try {
   check('comes again', Boolean(await until(small)));
   await small().getByRole('button', { name: 'Hang up' }).click();
   check('goes away with the call', Boolean(await until(() => !small())));
-  check('the call is kept', Boolean(await until(() => page.getByRole('region', { name: 'Calls' }).count())));
+  check('the call is kept', Boolean(await until(() => page.locator('nav .tag.call').count())));
   await browser.close();
 } catch (error) { check('ran to the end', false, error.message); } finally { program?.kill(); app.kill(); }
 console.log(bad ? `\n${bad} failed` : '\nall right');

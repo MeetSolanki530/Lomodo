@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Agent, Decision, ModelInput, ModelOutput, Run, RunEvent, RunRequest, RunSummary, Step, ToolInfo, ToolResult, ToolUse } from '../../src/lib/backend/agents.ts';
+import { failedTool } from '../../src/lib/tools.ts';
 import type { AgentBook } from './book.ts';
 import { team } from './check.ts';
 import type { Servers } from './mcp.ts';
@@ -7,7 +10,8 @@ import { needs, partOf, refsIn, stow } from './media.ts';
 import { askModel } from './model.ts';
 import { ownTools, useOwn } from './own.ts';
 import { sendRequest } from './web.ts';
-import { type Skills, chooserOf, startOf, withPlaces } from '../skills.ts';
+import { type Programs, hasPrograms, programTools, skillIn } from '../programs.ts';
+import { type Skills, chooserOf, howToRun, startOf, withPlaces } from '../skills.ts';
 
 type Message = Record<string, unknown>;
 export interface Deps {
@@ -25,6 +29,10 @@ export interface Deps {
   context(): number;
   /** Instructions for kinds of work, which agents can be given like tools. */
   skills?: Skills;
+  /** Runs the programs of skills. */
+  programs?: Programs;
+  /** Saves a file in the folder for downloads, and gives its place. */
+  keep?(name: string, data: Buffer): string;
 }
 /** What else a run can start with, when it comes through the API. */
 export interface Start { by?: 'app' | 'api'; /** The conversation before the question. */ before?: Message[]; /** The question with its pictures and sounds, in the parts of chat completions. */ content?: Message[]; /** Instructions of the app that asks. */ extra?: string; /** Nobody can be asked, so tools that ask are refused. */ alone?: boolean }
@@ -32,7 +40,7 @@ export interface Start { by?: 'app' | 'api'; /** The conversation before the que
 interface Live { run: Run; control: AbortController; waiting: Map<string, (decision: Decision) => void>; allowed: Set<string>; stepwise: boolean; start: Start; done: Promise<Run>; /** What was said in the recordings, by their reference. */ heard: Map<string, string> }
 interface Outcome { text: string; /** An agent ended the loop. */ finished?: boolean }
 /** A tool as the model sees it, and what happens when it is called. */
-interface Offer { schema: Message; use?: ToolUse; job?: Agent; to?: Agent; finish?: boolean; /** Opens a skill, or one of its files. */ skill?: 'use' | 'read'; required: string[] }
+interface Offer { schema: Message; use?: ToolUse; job?: Agent; to?: Agent; finish?: boolean; /** Opens a skill, or one of its files. */ skill?: 'use' | 'read'; /** Runs a program of a skill, or installs a package for one. */ program?: string; required: string[] }
 
 const MOST_HANDOFFS = 10;
 const DEEPEST = 6;
@@ -222,8 +230,9 @@ export class Runner {
     };
     const mine = this.deps.book.httpTools();
     const skills = this.#skills(agent);
-    if (skills.length > 1) { const { function: { name, description, parameters } } = chooserOf(skills) as { function: { name: string; description: string; parameters: Record<string, unknown> } }; add(name, description, parameters, { skill: 'use' }); }
+    if (skills.length > 1) { const { function: { name, description, parameters } } = chooserOf(skills.map(({ name: skill, description: about }) => ({ name: skill, description: about }))) as { function: { name: string; description: string; parameters: Record<string, unknown> } }; add(name, description, parameters, { skill: 'use' }); }
     if (skills.some((s) => s.files.length)) add('read_skill_file', 'Reads a text file that belongs to a skill.', { type: 'object', properties: { ...(skills.length > 1 ? { name: { type: 'string', enum: skills.map((s) => s.name), description: 'The skill' } } : {}), path: { type: 'string', description: 'The file, as the skill names it' } }, required: [...(skills.length > 1 ? ['name'] : []), 'path'] }, { skill: 'read' });
+    if (this.deps.programs) for (const { function: f } of programTools(skills)) add(f.name, f.description, f.parameters, { program: f.name });
     for (const use of agent.tools.filter((t) => !t.off && t.from !== SKILL)) {
       const info = await this.info(use, mine);
       add(info.name, info.description, info.schema, { use });
@@ -247,8 +256,9 @@ export class Runner {
     const skill = this.deps.skills!.use(name);
     const runs = agent.tools.some((t) => t.from === 'own' && t.name === 'run_command' && !t.off);
     const files = skill.files.length ? `Files of this skill, which read_skill_file opens: ${skill.files.slice(0, 60).map((f) => f.path).join(', ')}.` : '';
-    const first = skill.files.find((f) => f.program);
-    const programs = first ? (runs ? `To run a program of it, use run_command with its path as it is written here, such as: ${startOf(first.path)}` : 'You have no tool that runs its programs. Do the work yourself, and say so when that is not possible.') : '';
+    const boxed = !!this.deps.programs && skill.files.some((f) => f.runs);
+    const first = skill.files.find((f) => f.program && !(boxed && f.runs));
+    const programs = boxed ? howToRun(name, skill.files) : first ? (runs ? `To run a program of it, use run_command with its path as it is written here, such as: ${startOf(first.path)}` : 'You have no tool that runs its programs. Do the work yourself, and say so when that is not possible.') : '';
     return `<skill name="${name}">\n${[skill.text, files, programs].filter(Boolean).join('\n\n')}\n</skill>`;
   }
 
@@ -399,8 +409,8 @@ export class Runner {
     if (offer?.use?.from === 'own' && offer.use.name === 'run_command' && typeof input.command === 'string') {
       for (const { name, files } of this.#skills(agent)) if (files.length) input.command = withPlaces(String(input.command), this.deps.skills!.folderOf(name), files);
     }
-    const skill = offer?.skill ? String(input.name ?? this.#skills(agent)[0]?.name ?? '') : '';
-    const step = this.#open(live, { kind: offer?.to ? 'handoff' : 'tool', agent: agent.id, name: offer?.to?.name ?? offer?.job?.name ?? offer?.use?.name ?? (skill || call.name), from: offer?.use?.from ?? (offer?.job ? 'agent' : offer?.skill ? SKILL : undefined), parent: parent.id, input: broken ? call.input : input });
+    const skill = offer?.skill ? String(input.name ?? this.#skills(agent)[0]?.name ?? '') : offer?.program ? this.#skillOf(agent, input) : '';
+    const step = this.#open(live, { kind: offer?.to ? 'handoff' : 'tool', agent: agent.id, name: offer?.to?.name ?? offer?.job?.name ?? offer?.use?.name ?? (skill || call.name), from: offer?.use?.from ?? (offer?.job ? 'agent' : offer?.skill || offer?.program ? SKILL : undefined), parent: parent.id, input: broken ? call.input : input });
     try {
       if (!offer) throw new Error(`There is no tool ${call.name}. These exist: ${names.join(', ') || 'none'}.`);
       if (broken) throw new Error(broken);
@@ -412,13 +422,14 @@ export class Runner {
         this.#close(live, step, { output: said });
         return said;
       }
-      const key = offer.use ? toolKey(offer.use) : '';
+      const key = offer.use ? toolKey(offer.use) : offer.program ? `${SKILL}/${offer.program}` : '';
+      const asks = offer.program ? this.#asks(agent, skill) : offer.use?.ask;
       if (offer.use?.pinned !== undefined && live.run.by === 'app') {
         const output = this.#short(offer.use.pinned);
         this.#close(live, step, { output, pinned: true });
         return output;
       }
-      if ((offer.use?.ask && !live.allowed.has(key)) || (live.stepwise && !offer.finish)) {
+      if ((asks && !live.allowed.has(key)) || (live.stepwise && !offer.finish)) {
         if (live.start.alone) return this.#refuse(live, step, 'This tool needs somebody to agree, and nobody can be asked here.');
         const decision = await this.#wait(live, step);
         if (decision.always && key) live.allowed.add(key);
@@ -429,7 +440,7 @@ export class Runner {
         this.#tell({ type: 'step', run: live.run.id, step });
       }
       if (offer.to || offer.finish) { this.#close(live, step, { output: null }); return null; }
-      const { text, media = [] }: ToolResult = offer.job ? await this.#agent(live, offer.job, [{ role: 'user', content: String(input.input) }], step.id, depth + 1) : await this.useTool(offer.use!, input, agent.folder, signal);
+      const { text, media = [] }: ToolResult = offer.job ? await this.#agent(live, offer.job, [{ role: 'user', content: String(input.input) }], step.id, depth + 1) : offer.program ? { text: await this.deps.programs!.use(offer.program, input, this.#skills(agent).map((s) => s.name), { owner: live.run.id, folder: agent.folder || undefined, save: (name, data) => this.#keep(agent.folder, name, data) }, signal) } : await this.useTool(offer.use!, input, agent.folder, signal);
       signal.throwIfAborted();
       const parts = media.slice(0, 4).map(partOf);
       const senses = this.deps.senses(agent.model);
@@ -447,7 +458,24 @@ export class Runner {
       const why = signal.aborted ? 'Stopped' : reason(error);
       this.#close(live, step, { state: 'failed', error: this.#short(why) });
       if (signal.aborted) throw error;
-      return `Error: ${this.#short(why)}`;
+      return failedTool(offer?.program ?? call.name, this.#short(why));
+    }
+  }
+
+  /** The skill whose program is meant. A package counts for the first one with programs. */
+  #skillOf(agent: Agent, input: Record<string, unknown>): string {
+    const skills = this.#skills(agent).filter(hasPrograms);
+    return skills.find((s) => s.name === skillIn(input.program))?.name ?? skills[0]?.name ?? '';
+  }
+  /** Programs ask, until the user has set that those of this skill may run by themselves. */
+  #asks(agent: Agent, skill: string) { return !agent.tools.some((t) => t.from === SKILL && t.name === skill && t.free); }
+  /** Beside the other files of the agent, and never over one of them. Without a folder it goes to the downloads. */
+  #keep(folder: string, name: string, data: Buffer): string {
+    if (!folder) return this.deps.keep!(name, data);
+    const [, plain = name, type = ''] = /^(.+)(\.[^.]+)$/.exec(name) ?? [];
+    for (let i = 1; ; i++) {
+      const file = join(folder, i > 1 ? `${plain} (${i})${type}` : name);
+      try { writeFileSync(file, data, { flag: 'wx' }); return file; } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
     }
   }
 

@@ -2,12 +2,12 @@
   import { strings } from '../lib/strings.ts';
   import Icon from './Icon.svelte';
 
-  interface Props { sees: boolean; hears: boolean; onfiles: (files: Iterable<File>) => void; /** Endings of text files, where those are possible. */ texts?: string; onskill?: () => void }
-  let { sees, hears, onfiles, texts, onskill }: Props = $props();
+  interface Props { /** No model is chosen yet. */ none?: boolean; sees: boolean; hears: boolean; onfiles: (files: Iterable<File>) => void; /** Endings of text files, where those are possible. */ texts?: string; onskill?: () => void; ontool?: () => void }
+  let { none = false, sees, hears, onfiles, texts, onskill, ontool }: Props = $props();
   const text = strings.add;
   const kinds = $derived([
-    { name: text.image, icon: 'picture', formats: text.images, accept: 'image/*', can: sees, cannot: text.noImages },
-    { name: text.sound, icon: 'wave', formats: text.sounds, accept: 'audio/*', can: hears, cannot: text.noSounds },
+    { name: text.image, icon: 'picture', formats: text.images, accept: 'image/*', can: sees, cannot: none ? text.noModel : text.noImages },
+    { name: text.sound, icon: 'wave', formats: text.sounds, accept: 'audio/*', can: hears, cannot: none ? text.noModel : text.noSounds },
     ...(texts ? [{ name: text.file, icon: 'file', formats: text.files, accept: texts, can: true, cannot: '' }] as const : []),
   ] as const);
   let menu: HTMLElement;
@@ -28,6 +28,7 @@
       </button>
     {/each}
     {#if onskill}<button type="button" class="plain row" onclick={() => { menu.hidePopover(); onskill(); }}><Icon name="skills" /><span><span class="kind">{strings.skills.choose}</span><span class="muted">{strings.skills.chooseHelp}</span></span></button>{/if}
+    {#if ontool}<button type="button" class="plain row" onclick={() => { menu.hidePopover(); ontool(); }}><Icon name="tool" /><span><span class="kind">{strings.tools.choose}</span><span class="muted">{strings.tools.chooseHelp}</span></span></button>{/if}
 </div>
 <input bind:this={picker} type="file" multiple hidden onchange={() => { onfiles(picker.files ?? []); picker.value = ''; }} />
 

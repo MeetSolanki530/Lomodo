@@ -21,6 +21,14 @@ export const START = 'start';
 export const agentNode = (id: string) => `agent:${id}`;
 export const toolNode = (agent: string, { from, name }: Pick<ToolUse, 'from' | 'name'>) => `tool:${agent}:${from}/${name}`;
 export const noteNode = (id: string) => `note:${id}`;
+/** How far the canvas can be made smaller and larger. */
+export const LEAST = 0.25;
+export const MOST = 1.6;
+/**
+ * The next zoom for one step of two fingers that move apart or together. Windows sends them as small turns of a wheel with Ctrl held.
+ * The library makes them stronger on a Mac only, so here the graph hardly moved. One notch of a real wheel with Ctrl must not jump.
+ */
+export const pinched = (zoom: number, turn: number) => Math.min(MOST, Math.max(LEAST, zoom * 2 ** Math.min(0.25, Math.max(-0.25, -turn * 0.015))));
 /** Of a node with its name below. */
 export const AGENT = 180;
 export const TOOL = 112;
@@ -79,7 +87,7 @@ export function graphOf(root: Agent, all: Agent[]): { nodes: GraphNode[]; edges:
 }
 
 const looks: Record<string, IconName> = {
-  list_folder: 'folder', read_file: 'file', open_media: 'image', search_files: 'find', write_file: 'write', calculate: 'sum', current_time: 'clock', read_web_page: 'globe', run_command: 'console', listen: 'microphone',
+  list_folder: 'folder', read_file: 'file', open_media: 'image', search_files: 'find', write_file: 'write', calculate: 'sum', current_time: 'clock', read_web_page: 'globe', web_search: 'search', youtube_video: 'play', weather: 'sun', run_command: 'console', listen: 'microphone',
 };
 /** The picture of a tool. */
 export const iconOf = ({ from, name }: { from?: string; name: string }): IconName => (from === 'skill' ? 'skills' : from === 'agent' ? 'bot' : from === 'http' ? 'api' : from === 'own' ? looks[name] ?? 'tool' : 'plug');

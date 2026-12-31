@@ -17,6 +17,9 @@ import { readable, typeOf, withChatSound, withSound } from './sound.ts';
 import { FORMATS, type Format, LANGUAGES, shape, write } from './whisper.ts';
 import { WHISPER_NAME } from '../models/whisper.ts';
 import { Turns } from './turns.ts';
+import { isVoiceName, speech, voicesOf } from './speech.ts';
+import type { VoiceEngine } from '../engine/voice.ts';
+import type { LocalModel } from '../models/library.ts';
 import { languageOf, spoken } from './spoken.ts';
 import { type Say, spokenAnswer, spokenStream, voiceOf, withSpoken } from './voiced.ts';
 
@@ -34,11 +37,11 @@ export interface ResponseLog {
 export interface Named {
   id: string; name: string; short: string;
   /** For the model list. */
-  vision?: boolean; audioIn?: boolean; audioOut?: boolean; chats?: boolean; transcribes?: boolean; embeds?: boolean; decides?: boolean; whisper?: boolean; added?: number;
+  vision?: boolean; audioIn?: boolean; audioOut?: boolean; chats?: boolean; transcribes?: boolean; embeds?: boolean; decides?: boolean; whisper?: boolean; tiny?: boolean; reads?: boolean; added?: number;
 }
 /** Loads the model that a request names. */
 export type Loader = (id: string) => Promise<void>;
-export interface Target { id: string; url: string; key: string; voices: string[]; hears: boolean; speaks: boolean; embeds: boolean; decides: boolean; chats: boolean; whisper?: boolean }
+export interface Target { id: string; url: string; key: string; voices: string[]; hears: boolean; speaks: boolean; embeds: boolean; decides: boolean; chats: boolean; whisper?: boolean; tiny?: boolean }
 /** Why no model can answer now. Other apps get this as their error. */
 export interface Reason { code: 'model_not_loaded' | 'model_loading' | 'model_busy' | 'out_of_memory' | 'model_failed'; message: string }
 const NOTHING_LOADED: Reason = { code: 'model_not_loaded', message: 'No model is loaded. Load one in Lomodo, then try again.' };
@@ -73,6 +76,9 @@ export class Gateway {
   /** Characters, which are asked like a model. */
   characters: CharacterApi | null = null;
 
+  /** The model that reads aloud, in a process of its own. It never takes the place of the model in use. */
+  voice: VoiceEngine | null = null;
+
   /** Refuses other apps. The app itself sends 'inside' with its own requests, for its agents and the dictation. */
   paused = false;
   readonly inside = randomBytes(16).toString('hex');
@@ -92,6 +98,9 @@ export class Gateway {
 
   /** Somebody is waiting for an answer, or talks with the model. */
   get busy() { return this.turns.busy || this.#live.size > 0; }
+
+  /** The port is open and other apps are answered. */
+  get serves() { return this.#at !== '' && !this.paused; }
 
   async listen(port: number, network: boolean) {
     const host = network ? '0.0.0.0' : '127.0.0.1';
@@ -140,7 +149,7 @@ export class Gateway {
 
   /** Refuses while the API is paused, but not the app itself. */
   #open(headers: IncomingMessage['headers']) {
-    if (this.paused && headers['x-lomodo-inside'] !== this.inside) throw new ApiError(503, 'server_paused', 'The API is paused in Lomodo. It goes on with the icon next to the clock, or on the API page.');
+    if (this.paused && headers['x-lomodo-inside'] !== this.inside) throw new ApiError(503, 'server_paused', 'The API is switched off in Lomodo. It is switched on at the bottom of its window, or with the icon next to the clock.');
   }
 
   #allowed(headers: IncomingMessage['headers']) {
@@ -174,10 +183,14 @@ export class Gateway {
       if (/^\/v1\/skills(\/|$)/.test(pathname) && this.skills) return await this.skills.handle(request, response, url, forAnthropic(request));
       if (/^\/v1\/(agents|runs)(\/|$)/.test(pathname) && this.agents) return await this.agents.handle(request, response, pathname);
       if (/^\/v1\/characters(\/|$)/.test(pathname) && this.characters) return await this.characters.handle(request, response, pathname);
+      if (pathname === '/v1/audio/voices' && request.method === 'GET') return json(response, 200, voicesOf(this.#readers()));
       // A character is the persona and a usual model, so the request goes on with both.
       if (request.method === 'POST' && this.characters) await this.characters.play(request, pathname);
       const wanted = await wantedModel(request);
       this.#facts.get(response)!.model = wanted;
+      const reader = pathname === '/v1/audio/speech' && request.method === 'POST' ? this.#readerFor(wanted) : undefined;
+      if (reader && this.voice) return await this.#read(request, response, reader);
+      if (this.#find(wanted)?.reads) throw new ApiError(400, 'chat_not_supported', `'${wanted}' only reads texts aloud. Use /v1/audio/speech.`, 'model');
       // An agent brings its own model, so nothing is loaded for this request itself.
       if (wanted?.startsWith('agent/') && this.agents && await this.agents.asModel(request, response, pathname)) return;
       await this.#bring(wanted, response);
@@ -262,7 +275,7 @@ export class Gateway {
     const found = all.find((m) => m.short.toLowerCase() === wanted.toLowerCase()) ?? all.find((m) => isCalled(m, wanted));
     if (found || wanted !== WHISPER_NAME) return found;
     // Apps made for OpenAI ask for its Whisper. Any Whisper model here is one.
-    return all.find((m) => m.whisper && m.id === this.target?.id) ?? all.find((m) => m.whisper);
+    return all.find((m) => m.whisper && m.id === this.target?.id) ?? all.find((m) => m.whisper && !m.tiny) ?? all.find((m) => m.whisper);
   }
 
   idOf(name: string): string | null { return this.#find(name)?.id ?? null; }
@@ -275,7 +288,8 @@ export class Gateway {
   /** Every model that a request can use: the loaded one first, then those that would be loaded. */
   async #models(pathname: string, response: ServerResponse) {
     const wanted = decodeURIComponent(pathname.slice('/v1/models/'.length));
-    const others = this.loader() ? this.installed().filter((m) => m.id !== this.target?.id) : [];
+    // Those that read aloud never have to be loaded by a person.
+    const others = this.installed().filter((m) => m.id !== this.target?.id && (m.reads || this.loader()));
     if (wanted) {
       const found = others.find((m) => isCalled(m, wanted));
       if (found && this.#find(wanted) === found) return json(response, 200, describe(found, false));
@@ -290,7 +304,7 @@ export class Gateway {
       if (!agent) throw new ApiError(404, `${kind}_not_found`, `There is no ${kind} '${name}'.`, 'model');
       return json(response, 200, agent);
     }
-    const all = [...(this.target ? [await this.#running()] : []), ...others.map((m) => describe(m, false)), ...agents];
+    const all = [...(this.target ? [await this.#running()] : []), ...others.map((m) => describe(m, m.reads === true && this.voice?.status.modelId === m.id)), ...agents];
     if (wanted) return json(response, 200, all[0]);
     // Without a model the list is empty, which apps understand better than an error.
     // TypeSafe's packages read 'models', with only the models for typed questions.
@@ -339,6 +353,22 @@ export class Gateway {
     json(response, 200, found);
   }
 
+  #readers() { return this.installed().filter((m) => m.reads) as LocalModel[]; }
+  /** The model for a text to be read: the one that is named, or any when the model in use has no voice. */
+  #readerFor(wanted: string | undefined): LocalModel | undefined {
+    const all = this.#readers();
+    const known = this.#find(wanted);
+    if (known) return known.reads ? known as LocalModel : undefined;
+    if (isVoiceName(wanted) || (!wanted && !this.target?.speaks)) return all.find((m) => m.id === this.voice?.status.modelId) ?? all[0];
+    return undefined;
+  }
+  async #read(request: IncomingMessage, response: ServerResponse, model: LocalModel) {
+    this.#facts.get(response)!.model = model.short;
+    const control = new AbortController();
+    response.once('close', () => control.abort());
+    await speech(this.voice!, model, await readJson(request), response, control.signal);
+  }
+
   async #speak(request: IncomingMessage, response: ServerResponse) {
     const body = await readJson(request);
     this.#check(body.model);
@@ -356,7 +386,7 @@ export class Gateway {
   async #voice(body: Item, signal: AbortSignal): Promise<Response> {
     if (!this.target) throw this.#absent();
     const { url, key, voices, speaks } = this.target;
-    if (!speaks) throw new ApiError(400, 'speech_not_supported', 'The loaded model cannot speak. Load one that answers with speech, such as LFM3-Omni.', 'model');
+    if (!speaks) throw new ApiError(400, 'speech_not_supported', 'The loaded model cannot speak. Load one that answers with speech, such as LFM3-Omni, or download one that reads aloud on the page Text to speech.', 'model');
     if (OPENAI_VOICES.includes(String(body.voice)) && !voices.includes(String(body.voice))) delete body.voice;
     if (typeof body.input === 'string') {
       const language = languageOf(body.input);
@@ -441,7 +471,7 @@ export class Gateway {
     const file = form.get('file') as File;
     const text = (name: string) => String(form.get(name) ?? '').trim();
     const [language, temperature] = [text('language').toLowerCase(), text('temperature') || '0'];
-    if (language && !LANGUAGES.has(language)) throw new ApiError(400, 'invalid_language', `'${language}' is no language that Whisper knows. Use two letters, such as en or de.`, 'language');
+    if (language && !this.target?.tiny && !LANGUAGES.has(language)) throw new ApiError(400, 'invalid_language', `'${language}' is no language that Whisper knows. Use two letters, such as en or de.`, 'language');
     if (!(Number(temperature) >= 0 && Number(temperature) <= 1)) throw new ApiError(400, 'invalid_temperature', "'temperature' must be from 0 to 1.", 'temperature');
     const wav = readWav(await file.arrayBuffer());
     // It makes up words for silence.

@@ -1,24 +1,27 @@
 <script lang="ts">
   import type { App } from '../lib/app.svelte.ts';
   import { colour } from '../lib/code.ts';
-  import type { Endpoint } from '../lib/endpoints.ts';
-  import { example, languages, type Body, type Language } from '../lib/examples.ts';
+  import { type Endpoint, can } from '../lib/endpoints.ts';
+  import { example, languages, liveExample, type Body, type Language } from '../lib/examples.ts';
   import { edge } from '../lib/edge.ts';
   import { strings } from '../lib/strings.ts';
   import type { Tester } from '../lib/tester.svelte.ts';
   import { isOn, switchesFor, trialsFor, type Trial } from '../lib/trials.ts';
   import CallAnswer from './CallAnswer.svelte';
   import CopyButton from './CopyButton.svelte';
+  import Install from './Install.svelte';
 
   /** One call of the API: the request to try on the left, and its code, fields or answer on the right. */
   let { app, tester, call, language = $bindable() }: { app: App; tester: Tester; call: Endpoint; language: Language } = $props();
   const text = strings.api;
   type Side = 'code' | 'fields' | 'answer';
-  /** Nothing to write, so the code takes the left side, and the answer has the right one for itself. */
+  /** Nothing to write. The left side then shows the request as it goes out. */
   const bare = $derived(!call.body);
-  const sides = $derived<Side[]>(bare ? ['answer', ...(Object.keys(call.fields).length ? ['fields' as const] : [])] : [...(call.id === 'realtime' ? [] : ['code' as const]), ...(Object.keys(call.fields).length ? ['fields' as const] : []), 'answer']);
+  const sides: Side[] = ['code', 'fields', 'answer'];
   let chosen = $state<Side | null>(null);
-  const side = $derived(chosen && sides.includes(chosen) ? chosen : sides[0]!);
+  const side = $derived(chosen ?? 'code');
+  /** What is good to know, but too long for the line at the top. */
+  const more = $derived((text.calls[call.id] as { more?: string }).more);
   const byId = $derived(call.path.includes(':id'));
   const model = $derived(tester.modelFor(call));
   const known = $derived(trialsFor(call.id, model ?? app.model));
@@ -35,8 +38,18 @@
     } catch { return null; }
   });
   const id = $derived(tester.idOf(call).trim() || (call.path.startsWith('/files/') ? 'file_id' : call.path.startsWith('/skills/') ? 'skill-name' : call.path.startsWith('/runs/') ? 'run_id' : call.path.startsWith('/agents/') ? 'agent-name' : call.path.startsWith('/characters/') ? 'character-name' : 'resp_id'));
-  const code = (key: string) => (call.id === 'realtime' || !request ? '' : example(language, call.id, app.status?.address ?? '', key, id, request));
+  /** The address around the id. */
+  const [before, after] = $derived(call.path.split(':id') as [string, string | undefined]);
+  /** Why it cannot be sent, or what goes along. */
+  const hint = $derived(!able ? text.needs[call.need!] : model && model !== app.model && call.need ? text.loads(model.name) : call.id === 'makeSkill' ? text.sampleSkill : sample ? text.sample : '');
+  const code = (key: string) => (!request ? '' : call.id === 'realtime' ? liveExample(language, app.status?.address ?? '', key, model?.short ?? 'model-name', request) : example(language, call.id, app.status?.address ?? '', key, id, request));
 
+  /** To the models that can do it: those on this PC to load one, or the search when there is none. */
+  function help() {
+    const need = call.need!;
+    if (app.models.some((m) => can(need, m))) app.visit('downloads');
+    else app.findModels(({ chats: 'chat', embeds: 'embeddings', decides: 'decisions', speaks: 'voices', talks: 'omni', hears: 'speech' } as const)[need]);
+  }
   function send() {
     if (!ready || tester.running) return;
     chosen = 'answer';
@@ -65,36 +78,39 @@
   </span>
 {/snippet}
 {#snippet program()}
-  <pre data-content>{@html colour(code('YOUR_API_KEY'), { Python: 'python', JavaScript: 'javascript', curl: 'bash' }[language])}</pre>
+  <div class="above">{@render languageBar()}</div>
+  {#if call.id === 'realtime' && language === 'curl'}<p class="muted">{text.noCurl}</p>
+  {:else}<Install code={code('')} {language} />
+  <pre data-content>{@html colour(code('YOUR_API_KEY'), { Python: 'python', JavaScript: 'javascript', curl: 'bash' }[language])}</pre>{/if}
   <p class="muted small">{call.body ? text.same : ''} {text.withKey}</p>
+  {#if more}<p class="muted small">{more}</p>{/if}
 {/snippet}
 
 <section class="call">
   <div class="title">
-    <h1 data-content><span class={['method', call.method]}>{call.method}</span> /v1{call.path}</h1>
-    <p class="muted">{text.calls[call.id].about}</p>
+    <h1 class="hidden-label" data-content>{call.method} /v1{call.path}</h1>
+    <!-- The same row for every call: the address, the id where one is needed, and the button that sends. -->
+    <div class="row">
+      <div class="address" data-content><span class={['method', call.method]}>{call.method}</span><span class="path">/v1{before}{#if byId}<b>{id}</b>{after}{/if}</span></div>
+      {#if byId}<input id="call-id" aria-label={text.id} placeholder={id} spellcheck="false" value={tester.idOf(call)} oninput={(e) => (tester.ids[call.id] = e.currentTarget.value)} onkeydown={(e) => { if (e.key === 'Enter') send(); }} />{/if}
+      {#if tester.running}<button class="send" onclick={() => tester.running?.abort()}>{text.stop}</button>
+      {:else}<button class="send primary" disabled={!ready} title={call.body ? text.keys : undefined} onclick={send}>{text.send}</button>{/if}
+    </div>
+    <p class="muted"><span>{text.calls[call.id].about}</span>{#if hint}{#if able}<span class="hint">{hint}</span>{:else}<button class="hint link" onclick={help}>{hint}</button>{/if}{/if}</p>
   </div>
 
   <div class="halves">
     <div class="half" {@attach edge('api-request', { share: true })}>
-      {#if known.length > 1 || switches.length}
-        <div class="bar">
+      <!-- For every call at the same place and height, so that nothing jumps from one to the next. -->
+      <div class="bar">
           {#if known.length > 1}<select aria-label={text.trial} value={tester.trialOf(call)} onchange={(e) => tester.choose(call, e.currentTarget.value as Trial)}>{#each known as trial}<option value={trial}>{text.trials[trial]}</option>{/each}</select>{/if}
           {#each switches as what}<label><input type="checkbox" checked={isOn(call.id, what, tester.parsed(call))} onchange={(e) => tester.flip(call, what, e.currentTarget.checked)} />{text.switches[what]}</label>{/each}
-        </div>
-      {/if}
-      {#if byId}
-        <div class="id"><label for="call-id">{text.id}</label><input id="call-id" spellcheck="false" value={tester.idOf(call)} oninput={(e) => (tester.ids[call.id] = e.currentTarget.value)} onkeydown={(e) => { if (e.key === 'Enter') send(); }} /></div>
-      {/if}
-      {#if bare}<div class="bar">{@render languageBar()}</div><div class="scroll content">{@render program()}</div>
+          {#if known.length < 2 && !switches.length}<span class="muted">{text.body}</span>{/if}
+      </div>
+      {#if bare}<div class="scroll wire"><p class="muted">{text.noBody}</p><pre data-content>Authorization: Bearer YOUR_API_KEY</pre></div>
       {:else}
         <textarea class="scroll" aria-label={text.body} spellcheck="false" value={tester.bodyOf(call)} oninput={(e) => (tester.bodies[call.id] = e.currentTarget.value)} onkeydown={key}></textarea>
       {/if}
-      <div class="foot">
-        {#if tester.running}<button onclick={() => tester.running?.abort()}>{text.stop}</button>
-        {:else}<button class="primary" disabled={!ready} title={call.body ? text.keys : undefined} onclick={send}>{text.send}</button>{/if}
-        {#if !able}<span class="muted">{text.needs[call.need!]}</span>{:else if model && model !== app.model && call.need}<span class="muted">{text.loads(model.name)}</span>{:else if call.id === 'makeSkill'}<span class="muted">{text.sampleSkill}</span>{:else if sample}<span class="muted">{text.sample}</span>{/if}
-      </div>
     </div>
 
     <div class="half">
@@ -102,12 +118,12 @@
         <div class="tabs" role="tablist" aria-label={text.about} tabindex="-1" onkeydown={move}>
           {#each sides as one}<button class="plain" role="tab" id={`tab-${one}`} aria-controls="side" aria-selected={side === one} tabindex={side === one ? 0 : -1} onclick={() => (chosen = one)}>{text.sides[one]}</button>{/each}
         </div>
-        {#if side === 'code'}{@render languageBar()}{/if}
       </div>
       <div class="scroll content" id="side" role="tabpanel" aria-labelledby={`tab-${side}`}>
         {#if side === 'code' && !request}<p class="muted">{text.broken}</p>
         {:else if side === 'code'}{@render program()}
         {:else if side === 'fields'}
+          {#if !Object.keys(call.fields).length}<p class="muted">{text.noFields}</p>{/if}
           <dl data-content>
             {#each Object.entries(call.fields) as [field, type] (field)}
               {const plain = $derived(field.replace('*', ''))}
@@ -122,40 +138,56 @@
 </section>
 
 <style>
-  .call { flex: 1; min-width: 0; display: flex; flex-direction: column; container-type: inline-size; }
-  .title { flex: none; padding: 10px 16px 9px; }
-  h1 { font: 600 16px/1.4 var(--mono); overflow-wrap: anywhere; }
-  h1 span { margin-right: 4px; }
-  .title p { margin-top: 1px; max-width: 100ch; font-size: 14px; }
+  .call { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+  .title { flex: none; height: 84px; padding: 12px 16px 0; }
+  .row { display: flex; gap: 8px; }
+  .address { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; background: var(--ground); border: 1px solid var(--line); border-radius: 4px; font: 600 14px var(--mono); }
+  .path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .path b { color: var(--action); }
+  /* Half of the row, because a real id is long. */
+  #call-id { flex: 1; min-width: 100px; height: 36px; font: 13px var(--mono); }
+  .send { flex: none; width: 84px; min-height: 36px; }
+  .title p { display: flex; gap: 16px; margin-top: 7px; font-size: 13px; }
+  .title p span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .link { min-height: 0; padding: 0; border: 0; background: none; font-size: 13px; color: var(--action) !important; text-decoration: underline; text-underline-offset: 3px; overflow: hidden; text-overflow: ellipsis; }
+  .hint { flex: none; max-width: 60%; margin-left: auto; color: var(--text); }
   .halves { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--line); }
   .half { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .half ~ .half { border-left: 1px solid var(--line); }
-  .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-height: 40px; padding: 3px 10px 3px 16px; border-bottom: 1px solid var(--line); }
-  .languages { flex-wrap: wrap; min-width: 0; display: flex; align-items: center; gap: 4px; margin-left: auto; font-size: 13px; }
+  .bar { flex: none; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px 0 16px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; font-size: 14px; border-bottom: 1px solid var(--line); }
+  .languages { flex-wrap: wrap; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 4px; width: 100%; font-size: 13px; }
+  .above { margin-bottom: 10px; }
+  .bar select { flex: 0 1 auto; min-width: 110px; }
+  .bar label { flex: none; }
   .languages > :global(.icon) { border-color: transparent; }
   .languages button { min-height: 24px; padding: 0 6px; font-size: 12px; }
   textarea { flex: 1; min-height: 120px; width: 100%; padding: 10px 16px; border: 0; background: none; resize: none; font: 13px/1.6 var(--mono); }
   textarea:focus-visible { outline-offset: -2px; }
-  .id { flex: 0 0 auto; display: grid; gap: 6px; align-content: start; padding: 16px 20px; }
-  .id input { font-family: var(--mono); font-size: 13px; }
-  .foot { flex: none; display: flex; align-items: center; gap: 14px; min-height: 46px; padding: 6px 16px; border-top: 1px solid var(--line); font-size: 13px; }
-  .foot button { min-width: 84px; font-size: 15px; }
   .tabs { display: flex; margin: 0 0 0 -8px; }
   .tabs button { position: relative; padding: 0 8px; border: 0; color: var(--muted); }
   .tabs [aria-selected='true'] { color: var(--text); font-weight: 600; }
   .tabs [aria-selected='true']::after { content: ''; position: absolute; inset: auto 8px 0; height: 2px; background: var(--action); }
   .content { flex: 1; padding: 10px 16px 20px; }
   pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
-  .small { margin-top: 14px; font-size: 13px; }
+  .wire { flex: 1; display: grid; align-content: start; gap: 8px; padding: 14px 16px; font-size: 13px; }
+  .small { margin-top: 12px; font-size: 13px; }
   dl { margin: -8px 0 0; }
   dl > div { padding: 10px 0; }
   dl > div + div { border-top: 1px solid var(--line); }
   dt span { margin-left: 6px; font-size: 13px; }
   dd { margin: 3px 0 0; }
-  /* Too narrow for two halves: one below the other, and the page scrolls. */
+  /* Too narrow for two halves: one below the other, always with the same heights. */
   @container (max-width: 640px) {
-    .halves { display: block; overflow-y: auto; }
+    .title { height: 146px; }
+    .row { flex-wrap: wrap; }
+    .address { flex: 1 0 100%; }
+    #call-id { flex: 1 1 100px; }
+    .send { margin-left: auto; }
+    .title p { flex-direction: column; gap: 0; }
+    .hint { max-width: none; margin-left: 0; }
+    .halves { flex-direction: column; overflow-y: auto; }
+    .half { flex: 1 0 210px; }
     .half ~ .half { border-left: 0; border-top: 1px solid var(--line); }
-    textarea { min-height: 210px; }
+    textarea { min-height: 0; }
   }
 </style>

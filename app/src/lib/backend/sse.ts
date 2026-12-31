@@ -1,6 +1,8 @@
 import { readWav } from '../wav.ts';
 import { strings } from '../strings.ts';
-import type { Backend, ChatRequest, Delta, Stats, Message, StreamChat } from './types.ts';
+import { tokensIn } from '../format.ts';
+import { AGAIN, DIRECT, HARMLESS, INSTALL, RUN, callNames, checkedNotes, failedTool, mended, ofSkills, partsOf, passagesOf, unlinked, wantsAll } from '../tools.ts';
+import type { Backend, ChatRequest, Delta, Stats, Step, Message, StreamChat } from './types.ts';
 
 /** Yields the payload of each `data:` line, whatever the network chunk borders are. */
 export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
@@ -40,7 +42,7 @@ function calledWith(payload: string, calls: Called[]) {
     call.input += f?.arguments ?? '';
   }
 }
-const read = (text: string): Record<string, unknown> => { try { return JSON.parse(text) ?? {}; } catch { return {}; } };
+const parsed = (text: string): Record<string, unknown> => { try { return JSON.parse(text) ?? {}; } catch { return {}; } };
 
 export function toDeltas(payload: string): Delta[] {
   const event = JSON.parse(payload);
@@ -115,14 +117,42 @@ export function shownInput(input: string): string {
   } catch { return cut(input); }
 }
 
+/** A person can read this much of a result in the chat. */
+const cutOutput = (text: string) => (text.length > 6000 ? `${text.slice(0, 6000)}… (${(text.length - 6000).toLocaleString('en')} more letters)` : text);
+/** Turns of one answer: calls of tools, and the answer itself. */
+const MOST_TURNS = 7;
+/** Of a long text. More would take minutes. */
+const MOST_PARTS = 10;
+
 export function httpChat(url: string, request: typeof fetch = fetch): StreamChat {
   return async function* (chat: ChatRequest, signal: AbortSignal) {
     let messages = chat.messages;
+    /** Its oldest messages had no room. */
+    let cut = false;
+    let { makes } = chat;
     let skills = chat.skills ?? [];
     /** How often the model may still choose a skill. */
-    let choices = chat.choose ? 3 : 0;
+    let choices = chat.choose && chat.choose !== 'names' ? 3 : 0;
     /** What the model did for this answer, and what came of it. */
     const after: object[] = [];
+    let uses = chat.uses ?? [];
+    let must = chat.must ?? [];
+    const tools = callNames(uses);
+    /** Skills with programs that can run. Their tools come with the skill, also when the model opens it only now. */
+    let programs = chat.programs ?? [];
+    const withPrograms = () => programs.some((name) => skills.includes(name));
+    if (programs.length) for (const name of [RUN, INSTALL]) tools.set(name, `skill/${name}`);
+    /** Without thoughts, a model may also choose to need no tool. */
+    let direct = (chat.effort === 'off' || !!chat.small) && !must.length;
+    /** A quick look whether a tool is needed, before a small model begins to think. */
+    const quick = () => direct && chat.effort !== 'off' && !chat.makes && !after.length && (uses.length > 0 || choices > 0) && !withPrograms();
+    /** What was called already. Small models often repeat a call that brought nothing new. */
+    const called = new Set<string>();
+    /** A program of a skill has brought its result, and only the answer is missing. */
+    let ran = false;
+    /** Of these, those that failed. */
+    const broken = new Set<string>();
+    let worked = false;
     const send = () => request(url, {
       method: 'POST',
       signal,
@@ -134,9 +164,9 @@ export function httpChat(url: string, request: typeof fetch = fetch): StreamChat
         timings_per_token: true,
         messages: [...(chat.instructions ? [{ role: 'system', content: chat.instructions }] : []), ...messages.flatMap(toApiMessages), ...after],
         // The closing words after a file need no thoughts.
-        chat_template_kwargs: { enable_thinking: chat.effort !== 'off' && !after.length },
-        ...(['off', 'on'].includes(chat.effort) || after.length ? {} : { reasoning_effort: chat.effort }),
-        ...(skills.length ? { skills } : {}), ...(chat.project ? { project: chat.project } : {}), ...(choices ? { choose: true } : {}), ...(chat.makes ? { makes: true } : {}), ...(chat.learn ? { learn: true } : {}), ...(chat.character ? { character: chat.character } : {}),
+        chat_template_kwargs: { enable_thinking: chat.effort !== 'off' && !quick() && (!after.length || worked) },
+        ...(['off', 'on'].includes(chat.effort) || quick() || (after.length && !worked) ? {} : { reasoning_effort: chat.effort }),
+        ...(skills.length ? { skills } : {}), ...(chat.project ? { project: chat.project } : {}), ...(chat.choose ? { choose: choices ? chat.choose : 'names' } : {}), ...(uses.length ? { uses } : {}), ...(must.length ? { must } : {}), ...(programs.length || ran ? { programs: ran ? 'done' : true } : {}), ...(direct && !after.length ? { direct } : {}), ...(makes ? { makes: true } : {}), ...(chat.learn ? { learn: true } : {}), ...(chat.character ? { character: chat.character } : {}),
       }),
     });
     /** Sends the question, and leaves out the oldest messages when they do not fit. */
@@ -151,8 +181,35 @@ export function httpChat(url: string, request: typeof fetch = fetch): StreamChat
         const shorter = shorten(messages, asked - room * 0.75);
         if (!shorter) throw new Error(chat.project ? strings.chat.tooLongHere : strings.chat.tooLong);
         messages = shorter;
+        cut = true;
       }
     };
+    /** One question to the model beside the chat, for its notes about a part of a long text. */
+    const aside = async (words: string) => {
+      const response = await request(url, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: chat.modelId, stream: true, temperature: 0, max_tokens: 400, messages: [{ role: 'user', content: words }], chat_template_kwargs: { enable_thinking: false } }) });
+      if (!response.ok || !response.body) throw new Error((await response.json().catch(() => null))?.error?.message ?? `The model server answered with status ${response.status}.`);
+      let said = '';
+      for await (const payload of readEvents(response.body)) { if (payload === '[DONE]') break; for (const delta of toDeltas(payload)) if (delta.type === 'text') said += delta.text; }
+      return said.trim();
+    };
+    const asked = chat.messages.findLast((m) => m.role === 'user')?.text ?? '';
+    /** Tokens for the result of one tool. Of what is longer, a question gets the passages that fit it. For a summary the model reads all parts, and gets its own notes about them. */
+    const most = Math.max(700, Math.round((chat.context ?? 8192) * 0.3));
+    async function* read(given: string, input: Record<string, unknown>): AsyncGenerator<Delta, string> {
+      if (tokensIn(given) <= most) return given;
+      const text = unlinked(given);
+      if (tokensIn(text) <= most) return text;
+      if (!wantsAll(asked)) return `The passages of a long text that fit the question:\n\n${passagesOf(text, `${asked} ${Object.values(input).filter((v) => typeof v === 'string' && !/:\/\//.test(v)).join(' ')}`, most)}`;
+      const all = partsOf(text, most);
+      const parts = all.slice(0, MOST_PARTS);
+      const notes: string[] = [];
+      for (const [i, part] of parts.entries()) {
+        yield { type: 'reading', part: i + 1, of: parts.length };
+        notes.push(checkedNotes(await aside(`This is part ${i + 1} of ${parts.length} of a long text:\n\n${asFile('part of the text', part)}\n\nWrite down what this part says, in at most six short lines. Use only what stands there, with its own names and numbers. When it has only menus, links or sources, write: nothing here.`), part));
+      }
+      const told = `Notes about ${all.length > parts.length ? `the first ${parts.length} of ${all.length} parts` : `all ${parts.length} parts`} of a long text, in their order:\n\n${notes.filter(Boolean).join('\n\n')}`;
+      return tokensIn(told) > most * 1.6 ? `${told.slice(0, Math.round((told.length * most * 1.6) / tokensIn(told)))}…` : told;
+    }
     /** A table that is changed keeps the names of its columns, which small models leave out the second time. */
     const withHead = (csv: string, name: string, named: boolean) => {
       const old = chat.messages.flatMap((m) => [...m.made ?? [], ...m.files ?? []]).findLast((f) => f.name.toLowerCase() === name.toLowerCase())?.text.split('\n');
@@ -165,40 +222,113 @@ export function httpChat(url: string, request: typeof fetch = fetch): StreamChat
     let said = false;
     /** An answer with a file has several turns. Its speed and size are those of all of them. */
     const past = { tokens: 0, seconds: 0 };
-    for (let turn = 0; turn < 6; turn++) {
+    /** A program has done its work, and a small model would go on calling it without end. Or it called again what cannot work. */
+    let enough = false;
+    for (let turn = 0; turn < (tools.size ? MOST_TURNS : 6); turn++) {
+      // In the end the model answers with what it has. Without tools it would write its calls as text, so it gets the results in words.
+      if ((turn === MOST_TURNS - 1 && worked) || enough) {
+        uses = [];
+        programs = [];
+        choices = 0;
+        const found = (after as { role: string; content: string }[]).filter((m) => m.role === 'tool').map((m) => m.content);
+        messages = [...messages.slice(0, -1), ...messages.slice(-1).map((m) => ({ ...m, text: enough ? `${m.text}\n\n(The program was run for this. It said:)\n${found.join('\n\n').slice(-most * 8)}` : `${m.text}\n\n${asFile('what was found', found.join('\n\n').slice(-most * 8))}\n\nAnswer now with this, and say what is still not known.` }))];
+        after.length = 0;
+      }
       const body = await ask();
-      if (messages !== chat.messages && !said) { said = true; yield { type: 'shortened' }; }
+      must = [];
+      if (cut && !said) { said = true; yield { type: 'shortened' }; }
       const calls: Called[] = [];
       let told = 0;
       let now: Stats | null = null;
       let from = 0;
       let thought = false;
       let text = '';
+      const looks = quick();
+      let twice = false;
       for await (const payload of readEvents(body)) {
         if (payload === '[DONE]') break;
+        // It begins to answer, so it needs no tool. Now it may think.
+        if (looks && toDeltas(payload).some((delta) => delta.type === 'text' && delta.text.trim())) break;
         calledWith(payload, calls);
         const file = calls.find((c) => c?.name === 'create_file');
         if (file) from ||= performance.now();
         if (file && file.input.length - told > 40) { told = file.input.length; yield { type: 'writing', letters: told }; }
-        for (const delta of toDeltas(payload)) { if (delta.type === 'text') text += delta.text; if (delta.type === 'thinking') { if (!thought && turn) yield { type: 'thinking', text: '\n\n' }; thought = true; }
+        if (!looks) for (let delta of toDeltas(payload)) {
+          // Told not to think, a small model now and then ends thoughts that it never had, and says all of it once more. The first time is enough.
+          if (delta.type === 'text' && chat.effort === 'off' && delta.text.includes('</think>')) {
+            const [before, behind] = [delta.text.slice(0, delta.text.indexOf('</think>')), delta.text.slice(delta.text.lastIndexOf('</think>') + '</think>'.length)];
+            twice = Boolean((text + before).trim());
+            delta = { type: 'text', text: twice ? before : behind.trimStart() };
+            if (!delta.text) continue;
+          } else if (twice && delta.type === 'text') continue;
+          if (delta.type === 'text') text += delta.text; if (delta.type === 'thinking') { if (!thought && turn) yield { type: 'thinking', text: '\n\n' }; thought = true; }
           if (delta.type !== 'stats') { yield delta; continue; }
           now = delta.stats;
           const [tokens, seconds] = [past.tokens + now.tokens, past.seconds + (now.perSecond > 0 ? now.tokens / now.perSecond : 0)];
           yield past.tokens ? { type: 'stats', stats: { tokens, perSecond: seconds ? tokens / seconds : 0 } } : delta; }
       }
       if (now) { past.tokens += now.tokens; past.seconds += now.perSecond > 0 ? now.tokens / now.perSecond : 0; }
-      const done = calls.filter(Boolean);
-      if (!done.length) return;
+      const done = calls.filter((c) => c && c.name !== DIRECT);
+      if (!done.length) {
+        if (!direct || (!looks && (!calls.some(Boolean) || text.trim()))) return;
+        // It answers better when no tools are in its way.
+        uses = [];
+        programs = [];
+        choices = 0;
+        direct = false;
+        turn--;
+        continue;
+      }
       // The model chose a skill, so it is asked again with the text of it. After a name that does not exist it goes on without.
       const wanted = done.find((c) => c.name === 'use_skill');
       if (wanted) {
-        const name = String(read(wanted.input).name ?? '');
+        const name = String(parsed(wanted.input).name ?? '');
         if (name && !skills.includes(name)) { skills = [...skills, name]; choices--; yield { type: 'skill', name }; } else choices = 0;
         continue;
       }
       const results: { id: string; said: string }[] = [];
       for (const { id, name, input } of done) {
-        const { name: file, text: words, columns, rows } = read(input);
+        const key = tools.get(name);
+        if (key && chat.run) {
+          worked = true;
+          const given = mended(key, parsed(input), asked);
+          const same = `${name} ${JSON.stringify(given)}`;
+          if (called.has(same)) { results.push({ id, said: broken.has(same) ? 'This failed a moment ago in the same way, so it was not run again. Tell the user the reason in plain words now.' : 'You have this result already. Answer with it now.' }); uses = uses.length && turn > 2 ? [] : uses; if (enough) makes = false; enough ||= ofSkills(name); continue; }
+          called.add(same);
+          const at = performance.now();
+          const changes: Partial<Step>[] = [];
+          // How long a person thinks about the question is not the time of the tool.
+          let [waited, since] = [0, 0];
+          yield { type: 'step', step: { tool: key, input: shownInput(JSON.stringify(given)), state: 'runs', ms: 0 } };
+          let heard: (() => void) | undefined;
+          // What happens while the tool works is told at once, such as the question whether it may.
+          const work = chat.run(key, given, (change) => { if (change.state === 'asks') since = performance.now(); else if (since) { waited += performance.now() - since; since = 0; } changes.push(change); heard?.(); }).then((output) => ({ output, failed: false }), (error: Error) => ({ output: error.message, failed: true }));
+          for (;;) {
+            const got = await Promise.race([work, new Promise<null>((resolve) => { heard = () => resolve(null); if (changes.length) resolve(null); })]);
+            while (changes.length) yield { type: 'stepped', change: changes.shift()! };
+            if (got === null) continue;
+            signal.throwIfAborted();
+            const { output, failed } = got;
+            if (output === null) {
+              yield { type: 'stepped', change: { state: 'refused', ms: performance.now() - at } };
+              results.push({ id, said: 'Refused: the user did not allow this, so nothing was looked up or done. Say only that, in one sentence. Do not guess an answer.' });
+              // A no is a no for this answer. Otherwise the model asks for the next tool that does the same.
+              uses = uses.filter((u) => HARMLESS.includes(u));
+              programs = [];
+              break;
+            }
+            if (failed) broken.add(same);
+            else if (chat.small && (name === RUN || (name === INSTALL && output.includes(AGAIN)))) { enough = true; ran = true; }
+            // After an install, a program that failed can work.
+            else if (name === INSTALL) for (const one of broken) called.delete(one);
+            yield { type: 'stepped', change: { state: failed ? 'failed' : undefined, output: cutOutput(output), ms: performance.now() - at - waited } };
+            const text = failed ? failedTool(name, output) : yield* read(output, given);
+            results.push({ id, said: text || 'Done, without a result.' });
+            break;
+          }
+          continue;
+        }
+        const { name: file, text: words, columns, rows } = parsed(input);
         const given = Array.isArray(rows) && rows.length ? withHead(toCsv([...(Array.isArray(columns) && columns.length && JSON.stringify(columns) !== JSON.stringify(rows[0]) ? [columns] : []), ...rows]), String(file ?? ''), Array.isArray(columns) && columns.length > 0) : words;
         // Small models copy the marks that stand around the files of a chat.
         const content = typeof given === 'string' ? given.replace(/^\s*<file name="[^"\n]*">\n?/, '').replace(/\n?<\/file>\s*$/, '') : given;
@@ -208,7 +338,7 @@ export function httpChat(url: string, request: typeof fetch = fetch): StreamChat
         if (made) yield { type: 'file', file: made };
         results.push({ id, said: good ? 'Done. The user sees the file and can save it. Say in one short sentence what is in it, and do not repeat its content.' : 'This did not work. Answer in the chat instead.' });
       }
-      after.push({ role: 'assistant', content: text, tool_calls: done.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: Object.keys(read(c.input)).length ? c.input : '{}' } })) }, ...results.map((r) => ({ role: 'tool', tool_call_id: r.id, content: r.said })));
+      after.push({ role: 'assistant', content: text, tool_calls: done.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: Object.keys(parsed(c.input)).length ? c.input : '{}' } })) }, ...results.map((r) => ({ role: 'tool', tool_call_id: r.id, content: r.said })));
     }
   };
 }
@@ -224,20 +354,32 @@ export function httpVoice(url: string, ask: typeof fetch = fetch): Backend['spea
       if (file) yield file;
       return;
     }
-    const rate = Number(/rate=(\d+)/.exec(type)?.[1]) || 24_000;
-    let rest = new Uint8Array(0);
-    const reader = response.body!.getReader();
-    try {
-      for (let part = await reader.read(); !part.done; part = await reader.read()) {
-        // A sample has two bytes, and a piece can end between them.
-        const bytes = new Uint8Array(rest.length + part.value.length);
-        bytes.set(rest);
-        bytes.set(part.value, rest.length);
-        const whole = bytes.length - (bytes.length % 2);
-        rest = bytes.slice(whole);
-        const view = new DataView(bytes.buffer);
-        yield { samples: Float32Array.from({ length: whole / 2 }, (_, i) => view.getInt16(i * 2, true) / 32_768), rate };
-      }
-    } finally { void reader.cancel().catch(() => {}); }
+    yield* samplesIn(response, type);
   };
+}
+/** Reads a text aloud with the model for it, which runs beside the one in use. */
+export function httpReader(url: string, ask: typeof fetch = fetch): Backend['readText'] {
+  return async function* (wish, signal) {
+    const response = await ask(url, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(wish) });
+    if (!response.ok) throw new Error((await response.json().catch(() => null))?.error?.message ?? `The app service answered with status ${response.status}.`);
+    yield* samplesIn(response, response.headers.get('content-type') ?? '');
+  };
+}
+/** Raw sound that comes while it is made. */
+async function* samplesIn(response: Response, type: string) {
+  const rate = Number(/rate=(\d+)/.exec(type)?.[1]) || 24_000;
+  let rest = new Uint8Array(0);
+  const reader = response.body!.getReader();
+  try {
+    for (let part = await reader.read(); !part.done; part = await reader.read()) {
+      // A sample has two bytes, and a piece can end between them.
+      const bytes = new Uint8Array(rest.length + part.value.length);
+      bytes.set(rest);
+      bytes.set(part.value, rest.length);
+      const whole = bytes.length - (bytes.length % 2);
+      rest = bytes.slice(whole);
+      const view = new DataView(bytes.buffer);
+      yield { samples: Float32Array.from({ length: whole / 2 }, (_, i) => view.getInt16(i * 2, true) / 32_768), rate };
+    }
+  } finally { void reader.cancel().catch(() => {}); }
 }

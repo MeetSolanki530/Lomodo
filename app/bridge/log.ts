@@ -69,14 +69,26 @@ export class Log {
 
 const inFile = ({ at, from, level, text }: LogLine) => `${new Date(at).toISOString()} ${from}${level === 'info' ? '' : ` ${level}`} ${text.replace(/\r?\n/g, ' ')}\r\n`;
 
+/** What the engine only says because it is asked for its layers ('-lv 4'): how it reads the file, plans the memory and prepares each answer. Warnings and errors are never left out. */
+const CHATTER = /^(?:srv\s+(?:update_|update:|find_better|server_strea|get_availab|init:|init_listene.*(?:registered|enable))|slot\s+(?:operator|init_sampler|create_check|update_slots|get_availabl|launch_slot_:.*sampler|select:.*skipping)|cmn\s+(?!.*threadpool)|(?!srv |slot |cmn |llama_server))/;
+export const isChatter = (line: string) => { const [, weight, text = ''] = /^[\d.]+ ([DIWE]) (.*)$/.exec(line) ?? []; return weight ? !['W', 'E'].includes(weight) && CHATTER.test(text.trim()) : false; };
+/** How many layers of the model are on the graphics card, and how many it has. */
+export function layersIn(text: string): [number, number] | null { const found = /offloaded (\d+)\/(\d+) layers to GPU/.exec(text); return found ? [Number(found[1]), Number(found[2])] : null; }
+
 /** Takes the output of the engine as it comes and gives whole lines, with what the engine says about their weight. */
-export function engineLines(say: (text: string, level: LogLine['level']) => void) {
+export function engineLines(say: (text: string, level: LogLine['level']) => void, heard?: (line: string) => void) {
   let rest = '';
+  let quiet = false;
   return (data: string) => {
     const lines = (rest + data).split(/\r?\n/);
     rest = lines.pop()!;
     for (const line of lines) {
       if (!line.trim()) continue;
+      heard?.(line);
+      if (isChatter(line)) { quiet = true; continue; }
+      // Its longer notes go on in lines without a time.
+      if (quiet && !/^[\d.]+ [DIWE] /.test(line)) continue;
+      quiet = false;
       // "0.06.599.061 I slot release: id 0": time since the start, weight, text.
       const [, weight = 'I', text = line] = /^[\d.]+ ([DIWE]) (.*)$/.exec(line) ?? [];
       say(text.trim(), weight === 'E' ? 'error' : weight === 'W' ? 'warn' : 'info');

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { engineFacts, memoryOf } from '../../bridge/engine/facts.ts';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,7 +17,7 @@ import { Store, createKey } from '../../bridge/store.ts';
 import { wavBytes } from '../../src/lib/wav.ts';
 import { listedFor } from '../../bridge/models/supported.ts';
 import { RELEASE, WHISPER } from '../../bridge/engine/builds.ts';
-import { makeGguf, testDecider, testEars, testEmbedder, testHelper, testModel } from '../fixtures/gguf.ts';
+import { makeGguf, testDecider, testEars, testEmbedder, testHelper, testModel, testVoice, testVoiceHelper } from '../fixtures/gguf.ts';
 import { startHub } from '../fixtures/hub.ts';
 
 let home: string;
@@ -31,7 +32,7 @@ afterEach(async () => {
 describe('home folder', () => {
   it('has one subfolder per job', () => {
     folders(home);
-    expect(readdirSync(home).sort()).toEqual(['data', 'engine', 'logs', 'models', 'skills']);
+    expect(readdirSync(home).sort()).toEqual(['box', 'data', 'engine', 'logs', 'models', 'skills']);
   });
 });
 
@@ -202,6 +203,10 @@ describe('Library', () => {
       { id: 'b/New-helper', kind: 'qwen3vl', task: speech, files: files(testEars('x'), testHelper(['audio'], { 'clip.projector_type': 'future' })) },
       { id: 'b/Unknown', files: files(makeGguf({ 'general.architecture': 'audiocpp' })) },
       { id: 'b/Voice', kind: 'qwen3', task: 'text-to-speech', files: files(testModel('x')) },
+      // Voices of other programs are more popular. They must not push out the one that runs here.
+      ...Array.from({ length: 70 }, (_, i) => ({ id: `b/Other-voice-${i}`, kind: i % 2 ? 'audiocpp' : 'qwen3', task: 'text-to-speech', files: files(testModel('x')) })),
+      { id: 'b/Other-sound', kind: 'qwen3', task: 'text-to-speech', files: files(testModel('x'), ears) },
+      { id: 'a/Speaker-GGUF', kind: 'kokoro', task: 'text-to-speech', files: files(testVoice('Speaker'), testVoiceHelper()) },
       { id: 'a/Decider', kind: 'llama', task: 'text-classification', tags: ['decision-model'], files: files(testDecider('D', 'laya')) },
       { id: 'b/Unknown-decider', kind: 'llama', task: 'text-generation', tags: ['decision-model'], files: files(testDecider('U', 'decision2')) },
       { id: 'b/tiny-for-testing-GGUF', kind: 'llama', task: 'text-generation', files: files(testModel('x')) },
@@ -214,9 +219,11 @@ describe('Library', () => {
     closers.push(hub.close);
     const l = library(hub.url);
     const names = async (...args: Parameters<typeof l.search>) => (await l.search(...args)).map((r) => r.name);
-    expect(await names('')).toEqual(['Chat', 'Ears', 'Listed-as-helper', 'Bert', 'Decider', 'Mixed']);
+    expect(await names('')).toEqual(['Chat', 'Ears', 'Listed-as-helper', 'Bert', 'Speaker', 'Decider', 'Mixed']);
     expect(await l.search('', 'speech')).toMatchObject([{ name: 'Ears', kind: 'speech' }]);
     expect(await names('', 'embeddings')).toEqual(['Bert']);
+    expect(await l.search('', 'voices')).toMatchObject([{ name: 'Speaker', kind: 'voices' }]);
+    expect(await names('speaker', 'voices')).toEqual(['Speaker']);
     expect(await names('for-testing')).toEqual(['tiny-for-testing']);
     expect(await l.search('', 'decisions')).toMatchObject([{ name: 'Decider', kind: 'decisions' }]);
     expect((await l.repoFiles('b/Mixed')).files.map((f) => f.path)).toEqual(['m-Q8_0.gguf']);
@@ -256,7 +263,7 @@ describe('Library', () => {
 const setup = (port: number) => {
   vi.stubEnv('ENGINE_COMMAND', JSON.stringify([process.execPath, join(import.meta.dirname, '../fixtures/engine.mjs')]));
   vi.stubEnv('GPU_INFO', 'NVIDIA GeForce RTX 3050 Ti Laptop GPU, 4096, 1000, 92');
-  let settings = { port, network: false, key: 'sk-test', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 1024, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, callPace: 1, windowsVoice: '', voice: 'male', readAloud: false, theme: 'system' as const, accent: 'green', iconAccent: '', cliAccent: '', tint: 'normal' as const, textSize: 'medium' as const, chatWidth: 'narrow' as const, font: 'atkinson' as const, contrast: false, messageStyle: 'standard' as const, times: false, userName: 'User', startModel: '', sidebar: true, dictation: false, dictationKeys: 'ctrl+win' as const, dictationModel: '', dictationLanguage: '', startup: false, autoLoad: false, tray: false, learn: true, updates: true };
+  let settings = { port, network: false, key: 'sk-test', folder: '', context: 4096, idleMinutes: 10, runOn: 'auto' as 'auto' | 'gpu' | 'cpu', thinkTokens: 1024, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, callPace: 1, windowsVoice: '', voice: 'male', readAloud: false, theme: 'system' as const, accent: 'green', iconAccent: '', cliAccent: '', tint: 'normal' as const, textSize: 'medium' as const, chatWidth: 'narrow' as const, font: 'atkinson' as const, contrast: false, messageStyle: 'standard' as const, times: false, userName: 'User', startModel: '', sidebar: true, dictation: false, dictationKeys: 'ctrl+win' as const, dictationModel: '', dictationLanguage: '', startup: false, apiStart: true, welcomed: true, chatTools: [], toolsAsk: true, autoLoad: false, tray: false, learn: true, season: true, updates: true };
   const store = new Store(join(home, 'api.db'), { folder: home });
   closers.push(() => store.close());
   const engine = new Engine(() => home, home, join(home, 'engine.log'), () => settings, new Gateway(store, () => settings.key, () => [model('good'), model('spare')]), () => {});
@@ -393,6 +400,24 @@ describe('Engine', () => {
     engine.freeMemory = () => 3.2 * 1024 ** 3;
     await expect(engine.load(wide)).rejects.toThrow('With a context length of 4K tokens in Settings it fits.');
   });
+  it('runs a model where the person wants it: wherever it fits, only whole on the graphics card, or on the processor', async () => {
+    const { engine, model, change } = setup(18497);
+    await engine.measure();
+    await engine.load(model('half'));
+    expect(engine.status.runs).toEqual({ on: 'both', layers: [10, 33] });
+    change({ runOn: 'cpu' });
+    engine.settingsChanged();
+    expect(engine.status.stale).toBe(true);
+    await engine.load(model('half'));
+    expect([engine.status.state, engine.status.stale, engine.status.runs, engine.status.onlyCpu]).toEqual(['running', false, { on: 'cpu' }, false]);
+    change({ runOn: 'gpu' });
+    await engine.load(model('good'));
+    expect(engine.status.runs?.on).toBe('cuda');
+    await expect(engine.load(model('half'))).rejects.toThrow('does not fit whole on the graphics card: 10 of its 33 layers do');
+    expect(engine.status).toMatchObject({ state: 'failed', error: expect.stringContaining('Choose Automatic') });
+    engine.status = { ...engine.status, memoryTotal: 0, memoryUsed: 0 };
+    await expect(engine.load(model('good'))).rejects.toThrow('no graphics card');
+  }, 40_000);
   it('refuses a model without enough memory', async () => {
     const { engine, model } = setup(18438);
     await engine.start();
@@ -712,4 +737,33 @@ describe('isOwnPage', () => {
   it('lets this page in', () => { expect(isOwnPage({ host, origin: `http://${host}`, 'sec-fetch-site': 'same-origin' })).toBe(true); });
   it.each([[{ host: 'evil.test' }], [{ host, origin: 'https://evil.test' }], [{ host, 'sec-fetch-site': 'cross-site' }], [{}]])(
     'keeps %o out', (headers) => expect(isOwnPage(headers)).toBe(false));
+});
+
+describe('what the Engine page tells', () => {
+  it('reads the installed parts from the folder, and leaves out what is not there', async () => {
+    const root = join(mkdtempSync(join(tmpdir(), 'facts-')), 'b1-cuda13.5');
+    for (const [folder, bytes] of [['llama', 3000], ['cudart', 500]] as const) { mkdirSync(join(root, folder), { recursive: true }); writeFileSync(join(root, folder, 'x.dll'), Buffer.alloc(bytes)); }
+    const box = join(root, 'box');
+    for (const at of ['python/Lib/site-packages/pyyaml-6.0.3.dist-info', 'python/Lib/site-packages/yaml', 'python/Lib/site-packages/pip-26.1.dist-info', 'node_modules']) mkdirSync(join(box, at), { recursive: true });
+    writeFileSync(join(box, 'node_modules', '.package-lock.json'), JSON.stringify({ packages: { 'node_modules/left-pad': { version: '1.3.0' }, 'node_modules/@a/b': { version: '2.0.0' }, 'node_modules/x/node_modules/left-pad': { version: '1.3.0' } } }));
+    writeFileSync(join(box, 'python', 'pyvenv.cfg'), 'home = C:\\Python314\r\ninclude-system-site-packages = false\r\nversion = 3.14.6\r\n');
+    // A junction needs no special rights. This one leads nowhere.
+    symlinkSync(join(root, 'nowhere'), join(box, 'node_modules', 'gone'), 'junction');
+    const shelf = join(root, 'packs');
+    mkdirSync(shelf);
+    writeFileSync(join(shelf, 'python.nupkg'), Buffer.alloc(70));
+    const facts = await engineFacts(root, box, shelf);
+    expect(facts).toMatchObject({ cuda: '13.5', folder: root, packages: { python: ['pyyaml 6.0.3'], node: ['@a/b 2.0.0', 'left-pad 1.3.0'], bytes: expect.any(Number) }, python: { version: '3.14.6', own: false }, node: process.version.slice(1) });
+    expect(facts.parts.filter((p) => p.id !== 'tiny')).toMatchObject([{ id: 'llama', version: RELEASE, bytes: 3000 }, { id: 'cuda', version: '13.5', bytes: 500 }, { id: 'node', version: process.version.slice(1) }, { id: 'python', bytes: 70 }]);
+    expect(facts.processor.threads).toBeGreaterThan(0);
+    expect(facts.ram.free).toBeLessThan(facts.ram.total);
+    expect((await engineFacts(join(root, '../b1-cpu'))).cuda).toBe('');
+    rmSync(join(root, '..'), { recursive: true });
+  });
+  it('counts the memory of a program that runs, and says nothing about one that does not', async () => {
+    expect(await memoryOf([])).toEqual([]);
+    const [own, none] = await memoryOf([{ pid: process.pid, program: 'llama', name: 'A', use: 'model' }, { pid: 999_999_996, program: 'llama', name: 'B', use: 'voice' }]);
+    expect(own!.ram).toBeGreaterThan(20_000_000);
+    expect(none).toMatchObject({ name: 'B', card: null, ram: null });
+  }, 40_000);
 });

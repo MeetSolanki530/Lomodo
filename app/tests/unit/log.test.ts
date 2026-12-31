@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Log, engineLines } from '../../bridge/log.ts';
+import { Log, engineLines, layersIn } from '../../bridge/log.ts';
 import { type Item, trayMenu } from '../../bridge/tray.ts';
 import type { LogLine, Status } from '../../src/lib/backend/types.ts';
 
@@ -82,4 +82,17 @@ describe('the menu next to the clock', () => {
     expect(paused.some((i) => i.id === 'resume')).toBe(true);
     expect(paused.find((i) => i.id === 'network')!.on).toBe(true);
   });
+});
+
+it('reads the layers from the engine, and keeps what it says only for that out of the logs', () => {
+  const [said, heard]: [string[], string[]] = [[], []];
+  const lines = engineLines((text) => said.push(text), (line) => heard.push(line));
+  lines([
+    '0.00.413.697 I srv    load_model: loading model \'a.gguf\'', '0.00.882.927 I common_params_fit_impl: projected to use 2740 MiB of device memory',
+    '0.04.157.689 I load_tensors: offloaded 25/33 layers to GPU', '0.04.2 I llama_model_loader: - kv   0:  general.architecture str = x', '0.05.0 W load: control-looking token was not control-type',
+    '0.11.889.947 I srv   find_better:  - looking for better prompt', '0.11.890.644 I slot launch_slot_: id  0 | task -1 | sampler params: ', '\trepeat_last_n = 64', '0.11.890.648 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0',
+    '0.12.253.967 I slot print_timing: id  0 | task 0 | eval time = 337.66 ms', '0.13.0 E srv  update_slots: failed to decode', 'a line without a time', '',
+  ].join('\n'));
+  expect(said).toEqual(['srv    load_model: loading model \'a.gguf\'', 'load: control-looking token was not control-type', 'slot launch_slot_: id  0 | task 0 | processing task, is_child = 0', 'slot print_timing: id  0 | task 0 | eval time = 337.66 ms', 'srv  update_slots: failed to decode', 'a line without a time']);
+  expect(heard.map(layersIn).filter(Boolean)).toEqual([[25, 33]]);
 });

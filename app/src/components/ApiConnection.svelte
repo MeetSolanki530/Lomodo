@@ -20,13 +20,21 @@
     if (!portError) app.change({ port: number });
   }
 
+  /** Nothing can answer yet, and nothing will load by itself. */
+  const waits = $derived(!app.usable && !(app.settings?.autoLoad && app.models.length));
+
   async function generate() {
     asking = false;
-    await app.attempt(async () => app.change({ key: await app.backend.newKey() }));
+    let key = '';
+    if (!(await app.attempt(async () => { key = await app.backend.newKey(); }))) return;
+    await app.change({ key });
+    if (app.settings?.key === key) app.toasts.tell(strings.toasts.newKey);
   }
 </script>
 
 <div class="first">
+  <label for="serves">{text.server}</label>
+  <span class="switch"><input id="serves" type="checkbox" role="switch" checked={!app.status?.paused} onchange={(e) => app.attempt(() => app.backend.pauseApi(!e.currentTarget.checked))} /><span class="muted">{app.status?.paused ? text.switchOff : waits ? text.waits : text.on}</span></span>
   <label for="address">{text.address}</label>
   <span class="box"><input id="address" readonly value={`${address}/v1`} /><CopyButton label={text.address} value={`${address}/v1`} /></span>
   <label for="key">{text.key}</label>
@@ -43,8 +51,6 @@
   <span>{text.renew}</span>
   {#if asking}<div class="ask"><p>{text.sure}</p><button class="danger" onclick={generate}>{text.yes}</button><button onclick={() => (asking = false)}>{text.keep}</button></div>
   {:else}<div><button onclick={() => (asking = true)}>{text.generate}</button></div>{/if}
-  <label for="pause">{text.server}</label>
-  <label><input id="pause" type="checkbox" checked={!app.status?.paused} onchange={(e) => app.attempt(() => app.backend.pauseApi(!e.currentTarget.checked))} />{text.answers}</label>
   <label for="port">{text.port}</label>
   <div><input id="port" inputmode="numeric" value={s.port} aria-invalid={portError} aria-describedby="port-error" onchange={(e) => port(e.currentTarget.value)} />
     {#if portError}<span id="port-error" class="error">{text.portError}</span>{/if}</div>
@@ -60,6 +66,7 @@
   .box input { flex: 1; width: 0; min-width: 0; height: 30px !important; border: 0 !important; background: none !important; font-family: var(--mono); font-size: 13px; }
   .box :global(button) { flex: none; border: 0; min-height: 0; height: 30px; }
   .first { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 8px; padding: 10px 10px 4px 14px; border-bottom: 1px solid var(--line); }
+  .switch { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 13px; }
   .first label { font-size: 13px; color: var(--muted); }
   .first .box { height: 30px; }
   .first .box input { padding: 0 0 0 8px; font-size: 12px; letter-spacing: -0.2px; }

@@ -7,11 +7,11 @@ You can chat with them, or use them from other apps through a local API.
 
 [Download](#download) | [Start a model](#start-a-model) | [Features](#features) | [API](#api) | [Terminal](#terminal) | [Questions](#questions)
 
-![Lomodo, a local LLM chat app for Windows, answering a question with Gemma 4](docs/chat.png)
+![Lomodo, a local LLM chat app for Windows, answering a question with Qwen3.5](docs/chat.png)
 
 ## Download
 
-Get the setup file from the [latest release](https://github.com/MeetSolanki530/Lomodo/releases/latest) (about 1.5 GB) and run it. llama.cpp, whisper.cpp and CUDA are included, so there is nothing else to install.
+Get the setup file from the [latest release](https://github.com/MeetSolanki530/Lomodo/releases/latest) (about 1.6 GB) and run it. llama.cpp, whisper.cpp and CUDA are included, two small models for speech to text, and Python and Node.js for programs of skills. There is nothing else to install.
 
 The file isn't signed yet, so Windows may show a warning. Click **More info**, then **Run anyway**.
 
@@ -21,11 +21,11 @@ New versions: Lomodo looks for them on GitHub when it opens and once a day. It d
 
 ## Start a model
 
-1. Open Lomodo from the Start menu.
-2. Go to **Find models**, search for a model, choose a size and click **Download**.
-3. Open **Chat**, click **Choose a model** at the top left and pick it. When it has loaded, start chatting. What you downloaded is under **My models**. There you can also choose a model that loads by itself when Lomodo starts.
+1. Open Lomodo from the Start menu. The first time, a few short screens ask for your name and offer a first model. You can skip them.
+2. For another model go to **Find models**, search, choose a size and click **Download**. A small card shows the progress on every page.
+3. Click **New chat**, then **Choose a model** at the top left, and pick it. When it has loaded, start chatting. What you downloaded is under **My models**. There you can also choose a model that loads by itself when Lomodo starts.
 
-**Playground** in the menu holds the other tools as tabs: **Characters**, **Agents**, **Skills**, **Transcribe**, **Find by meaning**, **Sort texts** and **API**.
+**Playground** in the menu holds the other tools as tabs: **Characters**, **Agents**, **Tools**, **Skills**, **Transcribe**, **Text to speech**, **Find by meaning**, **Sort texts** and **API**.
 
 ## Features
 
@@ -41,6 +41,18 @@ Ask for a file, such as "make a CSV of these prices", and the model writes one t
 
 Rate an answer with a thumb up or down. You can say what should be different, for all answers or only for questions like this one. Your wishes go into later questions on your PC. The model file itself doesn't change. Take a rating back at the answer itself. In **Settings** you can switch this off, or save your ratings for training a model with other tools.
 
+### Tools in chats
+
+Type `@` in the message to pick a tool: web search, a web page, YouTube, the weather, dates, or a calculator. Tools that you add under **Tools** in the **Playground**, such as MCP servers, are in the same list.
+
+The model can also choose a tool by itself. It reads what each one is for and decides whether your question needs it. Small models sometimes choose the wrong one, so for something important pick the tool yourself. Before anything goes to the internet it asks you, and shows what it wants to send. In **Settings**, **Tools in chats**, you choose which tools it may use, and whether it asks.
+
+![The model asks before it looks up the weather](docs/tools.png)
+
+Web search uses DuckDuckGo, and the weather comes from Open-Meteo. For YouTube, the model reads the public page of the video: title, channel, description and chapters. It doesn't know what is said in the video. If you have a web service that gives transcripts, add its address under **Tools** as a web request. The model can then sum up the video itself. Small models can still misread a page, so open the source when it matters.
+
+### Thinking
+
 Thinking is set in the menu of the model: on or off, or low, medium and high for models with levels.
 
 ![Reading a receipt from a photo with a local vision model](docs/picture.png)
@@ -51,13 +63,19 @@ Under **Settings > Appearance** you write the first name for the greeting, and c
 
 ![The same chat in six colours, dark and light](docs/colours.png)
 
+From 23 December to 1 January it snows on an empty chat, and the logo wears a cap. Take some snow with the mouse and throw it. The switch at the top right turns all of this off. It never runs while a model loads or answers.
+
 ### Skills
 
 A skill is a page of instructions for one kind of work, such as "turn a receipt into a table". It is a folder with a `SKILL.md`, the [open format](https://agentskills.io) that other tools use too. Write your own under **Skills**, or add one from a file or folder. You see everything in it before it is switched on.
 
-Type `/` in a chat to pick one. The model can also pick one by itself, only from those you switched on, and the answer says which. An agent can have skills beside its tools. Skills in `.agents\skills` in your user folder are found too, and stay off until you switch them on.
+Type `/` in a chat to pick one, or just name it: "use the short mail skill on this". The model also reads the description of each skill and can open one by itself; for each skill you can switch that off. The answer says which one it used. An agent can have skills beside its tools. Skills in `.agents\skills` in your user folder are found too, and stay off until you switch them on.
 
-A program that comes with a skill never runs in a chat or through the API. Only an agent with PowerShell can run it, and it asks you first.
+A skill can bring programs, in Python, JavaScript or PowerShell. The model runs them in chats and as an agent, and Lomodo asks you each time and shows what will run. When a program needs a package, such as `pyyaml`, it asks to install that too. If something fails, you see the reason, and the model tells you what is missing.
+
+These programs run in a box. Windows lets them read your files and use the internet, but not change anything outside of Lomodo's `box` folder. Packages go there as well, so Python and Node.js on your PC stay as they are. What a program makes, such as a table, is saved in your downloads. **Settings**, **Engine and graphics card** lists the packages, and removes one or all of them.
+
+For an agent you can allow the programs of a skill for good. Then they also run when another app asks the agent through the API. Bash scripts (`.sh`) can't run in the box.
 
 ### Characters
 
@@ -71,11 +89,11 @@ Other apps can chat with it too: send `character/` and its name as the model, in
 
 ### Projects
 
-A project keeps chats together with instructions, files and skills that count for all of them. The model reads the whole text of the files with each question, so only a few pages fit with the usual context.
+A project keeps chats together with instructions, files, skills and tools that count for all of them. The model reads the whole text of the files with each question, so only a few pages fit with the usual context.
 
 ### Talk to a model
 
-Call a model on the **Call** page and speak with it. It answers about a second after your last word, and you can interrupt it by speaking. The call fills the window, with captions, a box to type names or numbers, and the response time. In the settings of the call you choose the voice and how fast it speaks, also while you talk. On another page, or over other programs, the call goes on in a small window. Every call is kept with its sound, and you can go on in writing.
+Call a model on the **Call** page and speak with it. It answers about a second after your last word, and you can interrupt it by speaking. The call fills the window, with captions, a box to type names or numbers, and the response time. In the settings of the call you choose the voice and how fast it speaks, also while you talk. On another page, or over other programs, the call goes on in a small window. Every call is kept with its sound among the chats in the menu, and you can go on in writing.
 
 LFM3 Omni answers with its own voice, female or male, in 18 languages such as English, Spanish and Arabic. For models that only hear, such as Gemma 4, Windows reads the answers aloud. These can also think before they answer.
 
@@ -111,7 +129,7 @@ Right-click it to load or unload a model, to pause the server for other apps, to
 
 Switch on **Dictation** in **Settings**. Then hold **Ctrl** and **Win** in any program, speak, and let go: your words are typed where the cursor is. If you press the two keys only once, Lomodo writes while you speak, until you press them again or click **End**.
 
-A small bar shows that it is listening. Whisper does the writing on your PC, and stays in the memory while dictation is on. You can choose another speech model, the language and other keys.
+A small bar shows that it is listening. A small speech model that comes with Lomodo does the writing on your PC, and stays in the memory while dictation is on. You can choose another one, the language and other keys.
 
 ![The bar while you dictate, pause, and while Whisper loads](docs/dictation.png)
 
@@ -121,13 +139,25 @@ The search leaves out models that Lomodo can't run, and models that are too larg
 
 ![Searching Hugging Face for GGUF models and choosing a quantization](docs/models.png)
 
-### Speech to text with Whisper
+### Speech to text with Whisper and TinyASR
 
 Choose a recording or make one, and Lomodo writes it down on your PC. Long recordings work too. You can copy the text or save it as a file.
 
-Whisper runs on the graphics card, or on the processor if you don't have one. The smallest Whisper is a download of 32 MB. Other speech models, such as Cohere Transcribe and Qwen3-ASR, work as well.
+The smallest Whisper and TinyASR come with Lomodo. Whisper knows 99 languages and runs on the graphics card, or on the processor if you don't have one.
+
+[TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) from Telegram only needs the processor, so the graphics card stays free for your chat model. It has 38 files of 30 to 40 MB for 75 languages, among them Hindi, Gujarati, Tamil, Arabic, Chinese and Japanese. The one for English, Spanish, Italian and Portuguese is there from the start. Find the others under **Find models**.
+
+The language is found by itself. Languages that sound alike, such as Hindi and Urdu, are sometimes mixed up, so you can choose it on the page. Other speech models, such as Cohere Transcribe and Qwen3-ASR, work as well.
 
 ![Transcribing a recording offline](docs/transcribe.png)
+
+### Text to speech with Kokoro
+
+**Text to speech** reads any text aloud with the voices of Windows, or with Kokoro, which sounds much more natural. Kokoro is a download of 270 MB with 28 English voices, and reads English only. Other voice models are under **Find models**, kind **Text to speech**. Save the result as MP3 or WAV.
+
+It runs beside your chat model, and loads when there is something to read. In the list of models at the bottom left, and under **My models**, you can load and stop it yourself. When the graphics card has 1.7 GB free it uses that, and otherwise the processor. Measured on an RTX 3050 Ti: a minute of speech takes about 8 seconds on the card, and about 30 seconds on the processor.
+
+![Reading a text aloud with Kokoro on this PC](docs/speech.png)
 
 ### Embeddings: search by meaning
 
@@ -159,8 +189,9 @@ Lomodo runs a local server at `http://127.0.0.1:8080/v1` that works with the off
 | `POST /v1/messages` | Anthropic Messages: streaming, images, tools, thinking, JSON by schema |
 | `POST /v1/messages/count_tokens` | Length of a conversation in tokens |
 | `POST /v1/embeddings` | One text or a list, as `float` or `base64` |
-| `POST /v1/audio/transcriptions` | WAV, MP3, M4A, FLAC, OGG and WebM to text or JSON, also streamed. With Whisper also `srt`, `vtt`, and the time of each word |
-| `POST /v1/audio/speech` | Text to speech as `wav` or `pcm`, with a model that speaks |
+| `POST /v1/audio/transcriptions` | WAV, MP3, M4A, FLAC, OGG and WebM to text or JSON, also streamed. With Whisper and TinyASR also `srt`, `vtt`, and the time of each word |
+| `POST /v1/audio/speech` | Text to speech with Kokoro as `mp3`, `wav`, `aac`, `flac` or `pcm`, with speed, also streamed. The names `tts-1` and `alloy` work too. A chat model that speaks gives `wav` or `pcm` |
+| `GET /v1/audio/voices` | The voices that you can use |
 | `GET /v1/realtime` | Live voice over a WebSocket, with a model that speaks |
 | `POST /v1/systemone` | Typed questions for decision models |
 | `POST`, `GET`, `DELETE /v1/files` | Upload a recording once and ask about it several times. Files up to 100 MB, kept until you delete them or `expires_after` is over |
@@ -170,6 +201,8 @@ Lomodo runs a local server at `http://127.0.0.1:8080/v1` that works with the off
 | `GET`, `POST`, `DELETE /v1/characters` | Your characters. To chat with one, send `character/` and its name as the model |
 | `GET`, `POST`, `DELETE /v1/skills` | Your skills, in the forms of both packages. Requests use them with `container.skills` (Anthropic) or a shell tool with `skill_reference` (OpenAI Responses). Only their text is used, no code runs |
 | `GET /v1/models` | The models on your PC, and which one is loaded |
+
+The bar at the bottom of the window shows whether the API is on. Click it to open the **API** tab, where you can switch it off. In **Settings**, **Other apps and closing**, you choose whether it starts with the app.
 
 Put the short name of a model in `model`; `lomodo list` shows the names. If that model isn't loaded, Lomodo loads it first. You can turn this off in Settings.
 
@@ -322,7 +355,7 @@ print(len(result.data), "texts,", len(result.data[0].embedding), "numbers each")
 
 ```python
 speech = client.audio.speech.create(
-    model="lfm3-omni", voice="alloy", input="Hello from my own PC.", response_format="wav",
+    model="kokoro", voice="af_heart", input="Hello from my own PC.", response_format="wav",
 )
 speech.write_to_file("speech.wav")
 
@@ -470,15 +503,15 @@ Answers are shown with colours, tables and highlighted code. If a program reads 
 
 ## Questions
 
-**Does it work offline?** Yes. You only need the internet to find and download models, for updates, and for agents that read web pages.
+**Does it work offline?** Yes. You only need the internet to find and download models, for updates, and for tools that read web pages.
 
 **Where are my chats?** On your PC, in `%USERPROFILE%\.lomodo`, together with your models and settings.
 
-**Which models can I run?** GGUF models that llama.cpp supports, such as Gemma, Qwen and LFM. A model that is larger than your graphics card's memory runs partly on the processor. Whisper models run with whisper.cpp; under **Find models**, choose **Speech to text** as the kind to find them.
+**Which models can I run?** GGUF models that llama.cpp supports, such as Gemma, Qwen and LFM. A model that is larger than your graphics card's memory runs partly on the processor. In **Settings**, **Running a model**, or with **Device** in the bar at the bottom, you can also choose only the graphics card or only the processor. Whisper models run with whisper.cpp; under **Find models**, choose **Speech to text** as the kind to find them.
 
 **Does a model stay in memory?** It is unloaded when you haven't used it for 5 minutes, and loads again with your next message or request. In **Settings** you can choose another time, or never.
 
-**Can an agent damage something?** File tools only open the folder you choose. Writing files, PowerShell, web pages and MCP tools ask you first, unless you turn that off. MCP servers and PowerShell are not limited to a folder, so read what they want to do before you allow it.
+**Can an agent damage something?** File tools only open the folder you choose. Writing files, PowerShell, web pages and MCP tools ask you first, unless you turn that off. MCP servers and PowerShell are not limited to a folder, so read what they want to do before you allow it. Programs of skills run in a box and can't change your files, but they can read them.
 
 **Can other devices use the API?** Yes, if you allow it on the **API** tab under **More settings**. They need your key.
 
@@ -505,3 +538,5 @@ npm run dev
 ## Licence
 
 [MIT](LICENSE). Models have their own licences.
+
+The setup file also brings the work of others: [llama.cpp](https://github.com/ggml-org/llama.cpp), [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [TinyASR](https://github.com/dkaraush/tinyasr) (its code is in `core/tinyasr`, Apache 2.0), Silero VAD, Node.js, npm, Python and the CUDA runtime. Their licences are in `service\licences.txt` in the folder of the app.

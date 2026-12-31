@@ -3,6 +3,7 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { builds, RELEASE, WHISPER } from '../bridge/engine/builds.ts';
+import { packs, tiny } from '../bridge/packs.ts';
 import { copyFileSync, createReadStream, createWriteStream, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -77,6 +78,45 @@ async function addEngines() {
   writeFileSync(join(app, 'build/engines.nsh'), `!macro UNPACK_ENGINE NAME\n${cases.join('\n')}\n!macroend\n`);
 }
 
+/** Python and npm for the programs of skills, still packed. So they run on a PC that has neither, also without internet. */
+async function addPacks() {
+  const kept = join(app, '../step0/downloads');
+  mkdirSync(kept, { recursive: true });
+  mkdirSync(join(out, 'packs'));
+  for (const { name, version, url, sha256, file: inside } of Object.values(packs)) {
+    const file = join(kept, `${version}-${name}`);
+    if (!existsSync(file)) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`${name}: ${response.status}`);
+      writeFileSync(file, Buffer.from(await response.arrayBuffer()));
+    }
+    if (createHash('sha256').update(readFileSync(file)).digest('hex') !== sha256) throw new Error(`${file} is damaged. Delete it and build again.`);
+    copyFileSync(file, join(out, 'packs', name));
+    if (!inside.endsWith('.exe')) continue;
+    const look = join(app, 'build/look');
+    mkdirSync(look, { recursive: true });
+    execFileSync(join(process.env.SystemRoot, 'System32/tar.exe'), ['-xf', file, '-C', look, inside, 'tools/LICENSE.txt']);
+    checkSignature(join(look, inside), 'Python Software Foundation');
+  }
+}
+
+/** Speech to text works right after installing: what TinyASR always needs, one of its packs, and the smallest Whisper, which knows 99 languages. */
+async function addSpeech() {
+  const kept = join(app, '../step0/downloads/tiny');
+  for (const folder of [kept, join(out, 'packs/tiny'), join(out, 'packs/speech')]) mkdirSync(folder, { recursive: true });
+  for (const { name, url, sha256, model } of tiny) {
+    const file = join(kept, name);
+    if (!existsSync(file)) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`${name}: ${response.status}`);
+      writeFileSync(file, Buffer.from(await response.arrayBuffer()));
+    }
+    if (createHash('sha256').update(readFileSync(file)).digest('hex') !== sha256) throw new Error(`${file} is damaged. Delete it and build again.`);
+    copyFileSync(file, join(out, model ? 'packs/speech' : 'packs/tiny', name));
+    console.log(`checked: ${name} ${sha256}`);
+  }
+}
+
 const licencesIn = (folder) => readdirSync(folder).filter((n) => /^(licen[cs]e|copying|notice|third.party)/i.test(n) && statSync(join(folder, n)).isFile()).map((n) => readFileSync(join(folder, n), 'utf8').trim());
 
 /** The licence of everything inside the installer, and of the engine it downloads. */
@@ -88,6 +128,11 @@ async function addLicences() {
   add(`Node.js ${process.version}`, await text(`https://raw.githubusercontent.com/nodejs/node/${process.version}/LICENSE`));
   add('llama.cpp', await text('https://raw.githubusercontent.com/ggml-org/llama.cpp/b13368/LICENSE'));
   add(`whisper.cpp ${WHISPER.version}`, await text(`https://raw.githubusercontent.com/ggml-org/whisper.cpp/${WHISPER.release}/LICENSE`));
+  add(`Python ${packs.python.version}`, readFileSync(join(app, 'build/look/tools/LICENSE.txt'), 'utf8').trim());
+  add('TinyASR and its models (Telegram)', readFileSync(join(core, 'tinyasr/LICENSE'), 'utf8').trim());
+  add('Silero VAD', await text('https://raw.githubusercontent.com/snakers4/silero-vad/master/LICENSE'));
+  add('Whisper tiny (OpenAI)', await text('https://raw.githubusercontent.com/openai/whisper/main/LICENSE'));
+  add(`npm ${packs.npm.version}`, await text('https://raw.githubusercontent.com/npm/cli/latest/LICENSE'));
   add('NVIDIA CUDA runtime', 'From the llama.cpp release. See https://docs.nvidia.com/cuda/eula/');
   add('Microsoft Visual C++ runtime', 'Redistributed under the Microsoft Visual Studio licence terms.');
   const { dependencies } = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'));
@@ -112,7 +157,11 @@ async function addCommand() {
   await run('cargo', ['build', '--release', '-p', 'cli', '-j', '6'], { cwd: core, env, maxBuffer: 1e8 });
   mkdirSync(join(out, 'cli'));
   copyFileSync(join(core, 'target/release/cli.exe'), join(out, 'cli/lomodo.exe'));
+  // It needs this file, which a new PC does not have. Windows looks for it beside the program first.
+  copyFileSync(join(out, 'runtime/vcruntime140.dll'), join(out, 'cli/vcruntime140.dll'));
 }
+await addPacks();
+await addSpeech();
 await Promise.all([addNode(), addLicences(), addEngines(), addCommand()]);
 if (process.argv.includes('--parts')) process.exit(0);
 execFileSync(process.execPath, [join(app, 'node_modules/@tauri-apps/cli/tauri.js'), 'build'], { cwd: core, env, stdio: 'inherit' });
@@ -122,6 +171,8 @@ for (const name of readdirSync(bundle).filter((n) => n.endsWith('.exe'))) {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   const sum = hash.digest('hex');
+  // GitHub takes files of up to 2 GB in a release.
+  if (statSync(file).size > 1.95e9) throw new Error(`${name} is too large for a release: ${(statSync(file).size / 1e9).toFixed(2)} GB.`);
   // Published next to the installer, so anyone can check their copy.
   writeFileSync(`${file}.sha256`, `${sum}  ${name}\n`);
   console.log(`${file}\n${(statSync(file).size / 1e6).toFixed(1)} MB, SHA-256 ${sum}`);

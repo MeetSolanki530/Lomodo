@@ -4,6 +4,7 @@
   import { type Body, type Language, type Shown, example, languages } from '../lib/examples.ts';
   import { strings } from '../lib/strings.ts';
   import CopyButton from './CopyButton.svelte';
+  import Install from './Install.svelte';
 
   /** What a tool does, as a program that does the same through the API. */
   let { app, id, body }: { app: App; id: Shown; body: Body } = $props();
@@ -13,6 +14,7 @@
 
 <div class="top"><span class="segments" role="radiogroup" aria-label={strings.tool.language}>{#each languages as one}<button type="button" class="plain" role="radio" aria-checked={language === one} data-content onclick={() => (language = one)}>{one}</button>{/each}</span>
   <CopyButton label={strings.api.example} value={code(app.settings?.key ?? '')} /></div>
+<Install code={code('')} {language} />
 <pre data-content>{@html colour(code('YOUR_API_KEY'), { Python: 'python', JavaScript: 'javascript', curl: 'bash' }[language])}</pre>
 <p class="muted">{strings.tool.withKey}</p>
 

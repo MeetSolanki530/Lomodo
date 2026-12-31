@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Character, Complaint, Message } from '../lib/backend/types.ts';
   import Face from './Face.svelte';
+  import ChatStep from './ChatStep.svelte';
   import MadeFile from './MadeFile.svelte';
   import Rate from './Rate.svelte';
   import { seconds, sentAt } from '../lib/format.ts';
@@ -12,8 +14,9 @@
 
   interface Props { message: Message; live?: boolean; last?: boolean; canSpeak?: boolean; speaking?: boolean; onretry: () => void; onspeak: () => void; waiting?: string;
     /** Something was said after the answer to this question. */ later?: boolean; canAsk?: boolean; onask: (words: string, apart: boolean) => void; onbranch: () => void;
-    /** Shows when it was sent. */ times?: boolean; /** Who answers. */ character?: Character | null; /** Letters of a file that is being written. */ writing?: number; onrate?: (good: boolean | null, why?: { reasons: Complaint[]; note: string; all: boolean }) => void; onsave?: (file: { name: string; text: string }) => Promise<string | null> }
-  let { message, live = false, last = false, canSpeak = false, speaking = false, onretry, onspeak, waiting, later = false, canAsk = false, onask, onbranch, times = false, character = null, writing = 0, onrate, onsave }: Props = $props();
+    /** Shows when it was sent. */ times?: boolean; /** Who answers. */ character?: Character | null; /** Letters of a file that is being written. */ writing?: number; onrate?: (good: boolean | null, why?: { reasons: Complaint[]; note: string; all: boolean }) => void; onsave?: (file: { name: string; text: string }) => Promise<string | null>;
+    /** The part of a long result that is read now. */ partly?: { part: number; of: number } | null; /** Whether a tool may run, and with its name for the whole chat. */ onallow?: (yes: boolean, key?: string) => void }
+  let { message, live = false, last = false, canSpeak = false, speaking = false, onretry, onspeak, waiting, later = false, canAsk = false, onask, onbranch, times = false, character = null, writing = 0, onrate, onsave, partly = null, onallow }: Props = $props();
   const text = strings.chat;
   let copied = $state(false);
   /** The question while it is being changed. */
@@ -35,7 +38,7 @@
   const begin = (box: HTMLTextAreaElement) => { box.focus(); box.setSelectionRange(box.value.length, box.value.length); };
 
   /** Thoughts pass by in a low panel, until a person opens it. */
-  const thinks = $derived(live && !message.text && !message.error);
+  const thinks = $derived(live && !message.text && !message.error && !message.steps?.some((s) => s.state === 'asks'));
   /** Not the text itself, or each new word would start the clock again. */
   const ticks = $derived(thinks && Boolean(message.thinking));
   let whole = $state(false);
@@ -56,11 +59,11 @@
     if (at < reached - 1) follows = false; else if (scrollHeight - at - clientHeight < 24) follows = true;
     reached = at;
   }
-  let began = 0;
+  /** Seconds of thinking so far, without the time in which a tool works or asks. */
   let passed = $state(0);
   $effect(() => {
     if (!ticks) return;
-    began ||= Date.now();
+    const began = Date.now() - untrack(() => passed) * 1000;
     const timer = setInterval(() => (passed = Math.floor((Date.now() - began) / 1000)), 1000);
     return () => clearInterval(timer);
   });
@@ -70,6 +73,13 @@
     whole = !whole;
     follows = true;
   }
+
+  /** The answer in the order in which it came: words, a tool, and the words after it. */
+  const order = $derived.by(() => {
+    let from = 0;
+    const parts = (message.steps ?? []).map((step) => { const words = message.text.slice(from, Math.max(from, step.at ?? 0)); from += words.length; return { step, words }; });
+    return { parts, rest: message.text.slice(from) };
+  });
 
   async function copy() {
     await navigator.clipboard.writeText(message.text);
@@ -95,12 +105,11 @@
       </form>
     {:else}
       {#if message.text}<p class="bubble">{message.text}</p>{/if}
-      {#if canAsk || (times && message.at)}
+      <!-- It keeps its room while an answer is written, so that nothing jumps when it is ready. -->
         <div class="under">
           {#if canAsk}<button class="plain icon change" aria-label={text.edit} title={text.edit} onclick={() => (words = message.text)}><Icon name="edit" /></button>{/if}
           {#if times && message.at}<time datetime={new Date(message.at).toISOString()}>{sentAt(message.at)}</time>{/if}
         </div>
-      {/if}
     {/if}
   </div>
 {:else}
@@ -113,20 +122,21 @@
         <summary onclick={unfold}>{#if thinks}<Mark size={20} does="thinks" />{:else}<Icon name="right" />{/if}<span>{message.thinkingMs === undefined ? text.thinking : text.thought(seconds(message.thinkingMs))}</span>{#if thinks && passed}<span class="time">{text.thinkingFor(passed)}</span>{/if}{#if thinks}<span class="all">{whole ? text.thinkingLess : text.thinkingAll}<Icon name="down" /></span>{/if}</summary>
         <div class="thought scroll" bind:this={panel} onwheel={(e) => { if (e.deltaY < 0) follows = false; }} onscroll={scrolled}>{#if thinks && !whole}<p>{flowing}</p>{:else}<Formatted source={message.thinking} {live} />{/if}</div>
       </details>
-    {:else if live && !message.text}<p class="muted waits"><Mark size={20} does="thinks" />{waiting ?? text.reading}</p>{/if}
-    {#each message.steps ?? [] as step}
-      <details class="step">
+    {:else if live && !message.text && !message.steps?.some((s) => s.state === 'asks' || s.state === 'runs') && !partly}<p class="muted waits"><Mark size={20} does="thinks" />{waiting ?? text.reading}</p>{/if}
+    {#each order.parts as { step, words: said }, i}
+      {#if said.trim()}<Formatted source={said} />{/if}
+      {#if step.tool !== 'create_file'}<ChatStep {step} {onallow} partly={live && i === message.steps!.length - 1 ? partly : null} />
+      {:else}<details class="step">
         <summary><Icon name="right" /><span>{text.usedTool(step.tool, seconds(step.ms))}</span></summary>
         <div class="call"><p>{text.toolSent}</p><pre class="scroll">{step.input}</pre><p class={{ error: !step.file }}>{step.file ? text.toolMade(step.file.name, step.file.lines) : text.toolFailed}</p></div>
-      </details>
+      </details>{/if}
     {/each}
-    <Formatted source={message.text} {live} />
+    <Formatted source={order.rest} {live} />
     {#each message.made ?? [] as file}<MadeFile {file} onsave={onsave!} />{/each}
     {#if writing}<p class="muted waits" role="status"><Mark size={20} does="thinks" />{text.writingFile(writing)}</p>{/if}
     {#if message.error}<p class="error" role="alert">{message.error}</p>{/if}
     {#if message.shortened && !live}<p class="muted note">{text.shortened}</p>{/if}
     {#if message.end === 'full'}<p class="muted note">{text.full}</p>{/if}
-    {#if !live || message.stats}
       <div class="after">
         {#if message.text && !live}<button class="plain icon" aria-label={copied ? text.copied : text.copy} title={copied ? text.copied : text.copy} onclick={copy}><Icon name={copied ? 'check' : 'copy'} /></button>{/if}
         {#if canSpeak && message.text && !live}<button class="plain icon" aria-label={speaking ? text.silence : text.speak} title={speaking ? text.silence : text.speak} aria-pressed={speaking} onclick={onspeak}><Icon name={speaking ? 'square' : 'speaker'} /></button>{/if}
@@ -141,7 +151,6 @@
           </span>
         {/if}
       </div>
-    {/if}
   </div>
 {/if}
 
@@ -149,7 +158,7 @@
   .question { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; width: fit-content; max-width: 80%; margin: 32px 0 0 auto; }
   .question:first-child { margin-top: 0; }
   .question.editing { width: 100%; }
-  .under { display: flex; align-items: center; gap: 4px; margin: -4px 0 -10px; font-size: 13px; color: var(--muted); }
+  .under { display: flex; align-items: center; gap: 4px; min-height: 32px; margin: -4px 0 -10px; font-size: 13px; color: var(--muted); }
   .under time { min-height: 32px; line-height: 32px; font-variant-numeric: tabular-nums; }
   @media (hover: hover) { .change { opacity: 0; } .question:hover .change, .change:focus-visible { opacity: 1; } }
   form { display: grid; gap: 10px; width: 100%; padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); }
@@ -162,7 +171,7 @@
   .answer { min-width: 0; padding-top: 16px; }
   .played { position: relative; margin-top: 12px; padding-top: 5px; padding-left: 46px; }
   .of { position: absolute; top: 0; left: 0; }
-  .used { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13px; }
+  .used { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 4px 0; }
   .used :global(svg) { width: 16px; height: 16px; }
   .given { max-width: 100%; margin: 0; }
   .given summary { padding: 5px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; color: var(--text); font-size: 13px; }

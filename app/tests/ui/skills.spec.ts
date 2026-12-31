@@ -8,7 +8,7 @@ const button = (page: Page, name: string | RegExp) => page.getByRole('button', {
 const open = openPage;
 async function load(page: Page) {
   await pickModel(page, 'Alpha 1B');
-  await expect(page.locator('[popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.locator('.bottom .line')).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator('[popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.getByRole('region', { name: /^Loading / })).toHaveCount(0, { timeout: 15_000 });
 }
 async function ask(page: Page, text: string) { await page.getByLabel('Message').fill(text); await page.keyboard.press('Enter'); }
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -99,6 +99,32 @@ test('skills: / searches, the keys choose, and a whole line works at once', asyn
 
 test.describe('with a broken file', () => {
 test.use({ refusals: true });
+test('a program of a skill runs in a chat after a question, and an error is shown', async ({ page }) => {
+  await open(page, 'Skills');
+  const zip = Buffer.from(writeZip([{ path: 'count-words/SKILL.md', data: bytes('---\nname: count-words\ndescription: Counts words.\n---\nRun scripts/count.js with the text as input.') },
+    { path: 'count-words/scripts/count.js', data: bytes("const t = require('fs').readFileSync(0, 'utf8').trim(); if (!t) { console.error('There is no text to count.'); process.exit(2); } console.log(t.split(/\\s+/).length + ' words');") }]));
+  await page.locator('input[accept*=".zip"]').setInputFiles({ name: 'count-words.zip', mimeType: 'application/zip', buffer: zip });
+  const box = page.getByRole('dialog', { name: 'Add this skill?' });
+  await expect(box.getByText('Lomodo asks you each time', { exact: false })).toBeVisible();
+  await page.screenshot({ path: 'shots/skill-program-add.png' });
+  await button(page, 'Add and switch on').click();
+  await open(page, 'Chat');
+  await load(page);
+  await ask(page, 'Use the count-words skill: call run_skill_program {"program":"count-words/scripts/count.js","input":"one two three"}');
+  const asks = page.getByRole('group', { name: 'May the model use a program of the skill?' });
+  await expect(asks).toContainText('count-words/scripts/count.js');
+  // It asks each time, so nothing here allows it for good.
+  await expect(asks.getByRole('button')).toHaveText(['Allow', 'Do not allow']);
+  await page.screenshot({ path: 'shots/skill-program-ask.png' });
+  await asks.getByRole('button', { name: 'Allow', exact: true }).click();
+  await expect(page.locator('.answer').last()).toContainText('I got 3 words', { timeout: 30_000 });
+  await ask(page, 'call run_skill_program {"program":"count-words/scripts/count.js"}');
+  await asks.getByRole('button', { name: 'Allow', exact: true }).click();
+  const answer = page.locator('.answer').last();
+  await answer.getByText('A program of the skill did not work').click({ timeout: 30_000 });
+  await expect(answer).toContainText('There is no text to count.');
+  await page.screenshot({ path: 'shots/skill-program-error.png' });
+});
 test('skills: one from a file is looked at first, and its program is named', async ({ page }) => {
   await open(page, 'Skills');
   const zip = Buffer.from(writeZip([{ path: 'csv-check/SKILL.md', data: bytes('---\nname: csv-check\ndescription: Finds gaps in tables.\nlicense: MIT\ncompatibility: Python 3\n---\n# Check\n\nRun scripts/check.py.') }, { path: 'csv-check/scripts/check.py', data: bytes('print(1)') }]));
@@ -153,6 +179,57 @@ for (const theme of ['light', 'dark'] as const) test(`projects: chats, files and
   await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.getByRole('navigation').getByRole('button', { name: 'Which oil?', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation').getByRole('button', { name: 'Boat', exact: true })).toHaveCount(0);
+});
+
+test('tools: @ finds one, a no is a no, and a project gives its own', async ({ page }) => {
+  await load(page);
+  const box = page.getByLabel('Message');
+  const list = page.getByRole('listbox', { name: 'Your tools' });
+  await box.fill('@');
+  await expect(list.getByRole('option')).toHaveCount(7);
+  await page.screenshot({ path: 'shots/tools-at.png' });
+  // In the middle of a sentence too. An address of a mail or a lonely sign opens nothing.
+  await box.fill('write to me@example');
+  await expect(list).toBeHidden();
+  await box.fill('Work this out @calc');
+  await expect(list.getByRole('option')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(box).toHaveValue('Work this out');
+  await expect(button(page, 'Stop using Calculator')).toBeVisible();
+  await box.fill('call calculate {"sum":"12*7"}');
+  await page.keyboard.press('Enter');
+  const answer = page.locator('.answer').last();
+  await expect(answer).toContainText('I got 84');
+  await answer.getByText(/^Used Calculator/).click();
+  await expect(answer.getByText('What came back')).toBeVisible();
+  // What uses the internet asks first.
+  await ask(page, 'What is the weather? call weather {"place":"Pune, India"}');
+  const asks = page.getByRole('group', { name: 'May the model use Weather?' });
+  await expect(asks).toContainText('Pune, India');
+  await page.screenshot({ path: 'shots/tools-ask.png' });
+  await asks.getByRole('button', { name: 'Do not allow' }).click();
+  await expect(page.locator('.answer').last()).toContainText('Weather was not allowed');
+  await expect(page.locator('.answer').last()).toContainText('Refused');
+  await once(page, 'A chat with tools');
+  // Kept with the chat.
+  await page.reload();
+  await page.getByRole('button', { name: /^Work this out|call calculate/ }).first().click();
+  await expect(button(page, 'Stop using Calculator')).toBeVisible();
+  // In a project
+  await button(page, 'New project').click();
+  await page.getByLabel('Project name').fill('Sums');
+  await button(page, 'Create').click();
+  await button(page, 'Add a tool').click();
+  await page.locator('.menu:popover-open').getByRole('button', { name: /^Calculator/ }).click();
+  await expect(button(page, 'Stop using Calculator')).toBeVisible();
+  await once(page, 'A project with a tool');
+  await ask(page, 'call calculate {"sum":"2+2"}');
+  await expect(page.locator('.answer').last()).toContainText('I got 4');
+  // Switched off for the model, but still there to pick.
+  await openPart(page, 'Tools in chats');
+  await page.getByLabel('The model may use Calculator').uncheck();
+  await once(page, 'The tools of all chats');
+  await page.screenshot({ path: 'shots/tools-settings.png' });
 });
 
 test('text files: added, checked for size and kind, and kept with the question', async ({ page }) => {
@@ -272,7 +349,7 @@ test('agents use skills', async ({ page }) => {
   await load(page);
   await make(page);
   await open(page, 'Agents');
-  await button(page, /^Empty/).click();
+  await button(page, 'New agent').click();
   await button(page, /^Add a tool to|^Add$/).first().click();
   await page.locator('aside').getByRole('button', { name: /^Skills/ }).click();
   await page.locator('aside').getByRole('button', { name: /^short-mail/ }).click();

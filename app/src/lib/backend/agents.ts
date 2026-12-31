@@ -9,6 +9,8 @@ export interface ToolUse {
   ask: boolean;
   /** Switched off: it stays on the canvas, but the agent does not get it. */
   off?: boolean;
+  /** Of a skill: its programs run without asking, also for other apps. */
+  free?: boolean;
   /** Runs from the app get this answer, and the tool itself does not run. Other apps always get the real one. */
   pinned?: string;
 }
@@ -81,7 +83,7 @@ export interface ToolInfo {
 }
 export interface ServerState { id: string; state: 'off' | 'starting' | 'ready' | 'failed'; error?: string; tools: ToolInfo[] }
 /** Everything an agent can be given. */
-export interface Toolbox { own: ToolInfo[]; http: HttpTool[]; servers: (McpServer & { live: ServerState })[]; /** Instructions for kinds of work, only those that are switched on. */ skills?: { name: string; description: string; text: string }[] }
+export interface Toolbox { own: ToolInfo[]; http: HttpTool[]; servers: (McpServer & { live: ServerState })[]; /** Instructions for kinds of work, only those that are switched on. */ skills?: { name: string; description: string; text: string; /** It has some that can run. */ programs?: boolean }[] }
 
 export interface ToolResult { text: string; /** Pictures and sounds as data addresses. */ media?: string[] }
 

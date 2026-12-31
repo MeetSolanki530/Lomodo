@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import { groups } from '../../src/lib/endpoints.ts';
-import { example, languages, type Language } from '../../src/lib/examples.ts';
+import { type Kit, agentCode, kits } from '../../src/lib/agents/code.ts';
+import { installOf } from '../../src/lib/packages.ts';
+import { example, languages, liveExample, type Language } from '../../src/lib/examples.ts';
 import { strings } from '../../src/lib/strings.ts';
 import type { Model } from '../../src/lib/backend/types.ts';
 import { requestFor, trialsFor, turn } from '../../src/lib/trials.ts';
@@ -19,7 +21,7 @@ it('gives a full example for every language, call and test', () => {
       expect(code).toContain('sk-1');
       expect(code).not.toMatch(/undefined|:id/);
       if (language === 'curl') expect(code).toContain(path.replace(':id', 'my-model'));
-      if (!['models', 'upload', 'files', 'agents', 'makeAgent', 'runs', 'skills', 'makeSkill', 'characters', 'makeCharacter'].includes(id)) expect(code).toContain('my-model');
+      if (!['voices', 'models', 'upload', 'files', 'agents', 'makeAgent', 'runs', 'skills', 'makeSkill', 'characters', 'makeCharacter'].includes(id)) expect(code).toContain('my-model');
     }
   }
 });
@@ -63,4 +65,31 @@ it('reads the answer in the way the request asks for it', () => {
 
 it('explains every call and field', () => {
   for (const { id, fields } of calls) expect(Object.keys(strings.api.calls[id].fields), id).toEqual(expect.arrayContaining(Object.keys(fields).map((f) => f.replace('*', ''))));
+});
+
+it('names the packages that the code imports, with a version for each', () => {
+  for (const language of ['Python', 'JavaScript'] as const) for (const { id, body } of calls) {
+    if (id === 'realtime') continue;
+    const code = example(language, id, 'http://a', 'k', 'n', body?.('m') as Record<string, unknown> | undefined);
+    const own = language === 'Python' ? [...code.matchAll(/^(?:from|import) (\w+)/gm)].map((m) => m[1]!).filter((name) => name !== 'base64') : [...code.matchAll(/from "([^"]+)"/g)].map((m) => m[1]!).filter((name) => !name.startsWith('node:'));
+    const line = installOf(code, language);
+    if (!own.length) { expect(line, id).toBe(''); continue; }
+    const parts = line.split(' ').slice(2);
+    expect(parts, `${id} ${code}`).toHaveLength(new Set(own).size);
+    for (const part of parts) expect(part).toMatch(language === 'Python' ? /^[\w-]+==\d+(\.\d+)+$/ : /^(@[\w-]+\/)?[\w-]+@\d+\.\d+\.\d+$/);
+  }
+  for (const kit of Object.keys(kits) as Kit[]) expect(installOf(agentCode(kit, { name: 'a', address: 'http://a', key: 'k', question: 'q' }), 'Python'), kit).toMatch(/^pip install [\w-]+==/);
+  expect(installOf(agentCode('agents', { name: 'a', address: 'http://a', key: 'k', question: 'q' }), 'Python')).toBe('pip install openai-agents==0.30.0');
+});
+
+it('shows live voice as a program, and says nothing for curl, which cannot do it', () => {
+  for (const trial of ['typed', 'spoken'] as const) for (const language of ['Python', 'JavaScript'] as const) {
+    const code = liveExample(language, 'http://127.0.0.1:8080', 'sk-1', 'omni', requestFor('realtime', trial, 'omni'));
+    expect(code).toContain('ws://127.0.0.1:8080/v1/realtime?model=omni');
+    expect(code).toContain('session.update');
+    expect(code).not.toMatch(/undefined|SAMPLE/);
+    expect(code.includes('speech.pcm')).toBe(trial === 'spoken');
+    expect(installOf(code, language)).toMatch(language === 'Python' ? /^pip install websockets==/ : /^npm install ws@/);
+  }
+  expect(liveExample('curl', 'http://a', 'k', 'm', {})).toBe('');
 });

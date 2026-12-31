@@ -36,7 +36,7 @@ status, load and unload need a running Lomodo: the app, or "lomodo serve".`;
 /** The same with colours: the commands stand out, what one fills in is grey. */
 export const usageText = () => (inked() ? usage.replace(/^Lomodo (.*)$/m, `${sign()} ${bold('Lomodo')} ${grey('$1')}`).replace(/^  lomodo (\w+)(.*?)( {2,}|(?<=\]) )(.*)$/gm, (_, name, rest, gap, about) => `  ${grey('lomodo')} ${main(name)}${grey(rest)}${gap}${about}`) : usage);
 
-const job = (m: Model) => (m.embeds ? ', embeddings' : m.transcribes ? ', speech to text' : m.decides ? ', decisions' : '');
+const job = (m: Model) => (m.embeds ? ', embeddings' : m.transcribes ? ', speech to text' : m.reads ? ', text to speech' : m.decides ? ', decisions' : '');
 export const modelList = (models: Model[]) => {
   const wide = (pick: (m: Model) => string) => Math.max(...models.map((m) => pick(m).length));
   if (inked()) {

@@ -12,7 +12,7 @@
   let naming = $state(false);
   const fit = $derived(app.status && fitOf(model.bytes, app.status.memoryTotal, app.status.ramTotal));
   const reads = $derived([...(model.transcribes ? [] : [text.text]), ...(model.vision ? [text.images] : []), ...(model.audioIn ? [text.sound] : [])].join(', ').replace(/^./, (c) => c.toUpperCase()));
-  const answers = $derived(model.embeds ? text.embeddings : model.transcribes ? text.written : model.decides ? text.decisions(model.chats) : model.audioOut ? text.speech : text.text);
+  const answers = $derived(model.embeds ? text.embeddings : model.transcribes ? text.written : model.reads ? text.spoken : model.decides ? text.decisions(model.chats) : model.audioOut ? text.speech : text.text);
 
   const select = (input: HTMLInputElement) => { input.focus(); input.select(); };
   function save(name: string) {
@@ -50,9 +50,9 @@
   <div class="remove">
     {#if asking}
       <p>{text.sure}</p>
-      <button class="danger" onclick={() => { asking = false; app.attempt(() => app.backend.removeModel(model.id)); }}>{text.yes}</button>
+      <button class="danger" onclick={async () => { asking = false; const { id, name } = model; if (await app.attempt(() => app.backend.removeModel(id))) app.toasts.tell(strings.toasts.removed(name)); }}>{text.yes}</button>
       <button onclick={() => (asking = false)}>{text.keep}</button>
-    {:else}<button class="danger" onclick={() => (asking = true)}>{text.remove}</button>{/if}
+    {:else}<button class="danger" disabled={model.needed} aria-describedby={model.needed ? 'needed' : undefined} onclick={() => (asking = true)}>{text.remove}</button>{#if model.needed}<p id="needed" class="muted">{text.needed}</p>{/if}{/if}
   </div>
 </aside>
 

@@ -4,10 +4,12 @@
   import CharacterPage from '../components/CharacterPage.svelte';
   import Face from '../components/Face.svelte';
   import Icon from '../components/Icon.svelte';
+  import Samples from '../components/Samples.svelte';
   import Sign from '../components/Sign.svelte';
   import type { App } from '../lib/app.svelte.ts';
   import { type Draft, isPng, readCard } from '../lib/cards.ts';
   import { edge } from '../lib/edge.ts';
+  import { CHARACTERS } from '../lib/samples.ts';
   import { strings } from '../lib/strings.ts';
 
   /** All characters, and the one that is open. */
@@ -15,6 +17,8 @@
   const text = strings.characters;
   let picker = $state<HTMLInputElement>();
   let draft = $state.raw<{ card: Draft; picture: string } | null>(null);
+  /** Examples stay in sight until there are a few characters. */
+  const more = $derived(app.characters.length < 4 ? CHARACTERS.filter((one) => !app.characters.some((c) => c.name === one.name)) : []);
   const open = $derived(app.persona === null ? undefined : app.characters.find((c) => c.id === app.persona));
   /** Chosen on this PC, and it stays so. */
   let hidden = $state(localStorage.getItem('characters-list') === 'hidden');
@@ -46,7 +50,7 @@
 {#if app.persona === '' || open}{#key app.persona}<CharacterPage {app} character={open} />{/key}
 {:else if !app.characters.length}
   <!-- svelte-ignore a11y_no_static_element_interactions (the button does the same) -->
-  <section class="centre" ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); void look(e.dataTransfer?.files[0]); }}><Sign of="characters" size={44} /><h1>{text.firstOne}</h1><p class="muted">{text.what}</p><div class="two"><button class="primary opener" onclick={() => (app.persona = '')}><Icon name="plus" />{text.create}</button>{@render card()}</div></section>
+  <section class="centre fresh" ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); void look(e.dataTransfer?.files[0]); }}><Sign of="characters" size={44} /><h1>{text.firstOne}</h1><p class="muted">{text.what}</p><div class="ways"><button class="primary opener" onclick={() => (app.persona = '')}><Icon name="plus" />{text.create}</button>{@render card()}</div>{@render samples()}</section>
 {:else}
   <!-- svelte-ignore a11y_no_static_element_interactions (the button does the same) -->
   <section class={{ hidden, talks: app.character }} ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); void look(e.dataTransfer?.files[0]); }}>
@@ -61,16 +65,16 @@
       {@render card()}
     </aside>
     {#if app.character}{#key app.character.id}<CharacterChat {app} character={app.character} {hidden} onlist={() => { hide(false); if (matchMedia('(max-width: 760px)').matches) app.leaveCharacter(); }} />{/key}
-    {:else}<div class="centre"><p class="muted">{text.nobody}</p></div>{/if}
+    {:else}<div class="centre"><p class="muted">{text.nobody}</p>{#if more.length}{@render samples()}{/if}</div>{/if}
   </section>
 {/if}
 <input bind:this={picker} type="file" hidden accept=".png,.json" onchange={() => { void look(picker!.files?.[0]); picker!.value = ''; }} />
+{#snippet samples()}<Samples heading={strings.samples.characters} items={more} go={strings.samples.of} ontry={(i) => app.tryCharacter(more[i]!)}>{#snippet sign(i)}<Face character={more[i]!} size={40} />{/snippet}</Samples>{/snippet}
 {#snippet card()}<button class="opener card" onclick={() => picker!.click()}><Icon name="folder" />{text.openCard}</button>{/snippet}
 {#if draft}<AddCard {app} draft={draft.card} picture={draft.picture} onclose={() => (draft = null)} onadd={(id) => (app.persona = id)} />{/if}
 
 <style>
   section { flex: 1; min-width: 0; min-height: 0; display: flex; }
-  .two { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   /* Narrow, because the chat needs the room. */
   aside { flex: none; width: 224px; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
   header { flex: none; display: flex; align-items: center; min-height: 56px; padding: 0 6px 0 16px; }
@@ -84,7 +88,7 @@
   li:is(:hover, :focus-within) .icon { opacity: 1; }
   li:is(:hover, :focus-within) .who { padding-right: 40px; }
   .card { flex: none; justify-content: center; margin: 8px; }
-  .two .card { margin: 0; }
+  .ways .card { margin: 0; }
   .hidden.talks > aside { display: none; }
   .centre > :global(svg) { width: 32px; height: 32px; color: var(--muted); }
   /* Room for one of both only. */

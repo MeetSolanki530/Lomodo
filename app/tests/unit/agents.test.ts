@@ -647,6 +647,28 @@ describe('an agent with skills', () => {
     expect(asked[2].messages.at(-1).content).toMatch(/^Error: There is no/);
     expect(asked[3].messages.at(-1).content).toMatch(/no skill other/);
   });
+  it('runs the programs of its skills in the box: it asks, unless that was switched off, and says what went wrong', async () => {
+    const skills = skillsHere();
+    skills.addFile('table', 'scripts/check.py', Buffer.from('print(1)'));
+    const ran: unknown[] = [];
+    const programs = { use: async (...given: unknown[]) => { ran.push(given.slice(0, 3)); if (ran.length > 1) throw new Error('No column price'); return '3 rows'; } };
+    const go = { calls: [['run_skill_program', { program: 'table/scripts/check.py', input: 'a,b' }] as [string, unknown]] };
+    const { ask, asked } = script(go, 'Done.', go, 'It failed.', go, 'Not done.');
+    const at = withSkills(ask, skills);
+    at.runner.deps.programs = programs as never;
+    const free = add(at, { name: 'free', tools: [{ ...skill('table'), free: true }] });
+    const run = await finish(at, free, 'Go');
+    expect(asked[0].tools.map((t: any) => t.function.name)).toEqual(['read_skill_file', 'run_skill_program', 'install_package']);
+    expect(ran).toEqual([['run_skill_program', { program: 'table/scripts/check.py', input: 'a,b' }, ['table']]]);
+    expect(run.steps.find((s) => s.kind === 'tool')).toMatchObject({ name: 'table', from: 'skill', output: '3 rows', state: 'done' });
+    await finish(at, free, 'Again');
+    expect(asked[3].messages.at(-1).content).toMatch(/^The program failed[\s\S]*this reason in plain words[\s\S]*:\nNo column price$/);
+    // Without the switch it needs somebody who agrees. Through the API there is nobody.
+    const strict = add(at, { name: 'strict', tools: [skill('table')] });
+    const alone = await at.runner.done(at.runner.start({ agentId: strict.id, input: 'Go' }, { by: 'api', alone: true } as never).id);
+    expect(ran).toHaveLength(2);
+    expect(alone.steps.find((s) => s.kind === 'tool')).toMatchObject({ state: 'refused' });
+  });
   it('says at once when a skill is switched off', async () => {
     const skills = skillsHere();
     skills.set('mail', { on: false });

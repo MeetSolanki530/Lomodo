@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type App, PLAY, type Screen, inPlay } from '../lib/app.svelte.ts';
+  import { type App, type Screen, inPlay } from '../lib/app.svelte.ts';
   import { clock } from '../lib/format.ts';
   import { edge } from '../lib/edge.ts';
   import { strings } from '../lib/strings.ts';
@@ -13,18 +13,15 @@
   const text = strings.chats;
   const PAGES: Screen[] = ['chat', 'talk', 'downloads', 'models'];
   /** Settings begins with all its topics. */
-  function go(screen: Screen) { if (screen === 'settings') app.part = ''; app.visit(screen); over = false; }
+  function go(screen: Screen) { if (screen === 'settings') app.part = ''; if (screen === 'chat') app.newChat(); else if (screen === 'talk') app.newCall(); else app.visit(screen); over = false; }
   /** The tab that was open last. */
-  function play() { const last = localStorage.getItem('play') as Screen | null; go(last && inPlay(last) ? last : PLAY[0]); app.tabsOpen = true; }
+  function play() { const last = localStorage.getItem('play') as Screen | null; go(last && inPlay(last) ? last : 'api'); app.tabsOpen = true; }
   $effect(() => { if (inPlay(app.screen)) localStorage.setItem('play', app.screen); });
   const name = (screen: Screen) =>
-    screen === 'downloads' && app.running ? strings.running(app.running)
-    : screen === 'talk' && app.talking && app.screen !== 'talk' ? strings.talk.going(clock(app.call!.seconds))
+    screen === 'talk' && app.talking && app.screen !== 'talk' ? strings.talk.going(clock(app.call!.seconds))
     : strings.nav[screen] as string;
 
   // As in other Windows apps: in a narrow window only the icons stay, and the panel opens over the page.
-  /** In a project, the project is marked and not the page. */
-  const at = $derived(app.screen === 'chat' && app.project ? null : app.screen);
   const query = matchMedia('(max-width: 860px)');
   let narrow = $state(query.matches);
   let over = $state(false);
@@ -36,6 +33,8 @@
   /** The graph of an agent needs the room more than the names of the pages. */
   const graph = $derived(app.screen === 'agents' && app.studio.root !== null);
   const open = $derived(narrow ? over : app.settings?.sidebar !== false && !(graph && app.studio.wide));
+  /** An open chat or call is marked in the list, and in a project the project. Without the list, the icon stands for both. */
+  const at = $derived((app.screen === 'chat' && (app.project || (app.chat && open))) || (app.screen === 'talk' && app.openedCall && !app.talking && open) ? null : app.screen);
   function toggle() {
     if (narrow) over = !over;
     else if (graph && app.settings?.sidebar !== false) app.studio.wide = !app.studio.wide;
@@ -59,8 +58,8 @@
     <div class="group">{#each PAGES as screen, i (screen)}{@render page(screen, i)}{/each}
       <button class="plain item" aria-label={strings.nav.play} title={open ? undefined : strings.nav.play} aria-current={inPlay(app.screen) ? 'page' : undefined} onclick={play}><Sign of="play" on={inPlay(app.screen)} wait={PAGES.length * 90} />{#if open}<span>{strings.nav.play}</span>{/if}</button></div>
     {#if open}<ProjectList {app} onopen={() => (over = false)} /><ChatList {app} onopen={() => (over = false)} />
-    {:else}{#if app.projects.length}<button class="plain item new" aria-label={strings.projects.heading} title={strings.projects.heading} onclick={toggle}><Icon name="project" /></button>{/if}<button class={['plain', 'item', { new: !app.projects.length }]} aria-label={text.create} title={text.create} onclick={() => app.openChat(null)}><Icon name="plus" /></button>{/if}
-    <div class="last">{@render page('settings', PAGES.length + 1)}</div>
+    {:else}{#if app.projects.length}<button class="plain item new" aria-label={strings.projects.heading} title={strings.projects.heading} onclick={toggle}><Icon name="project" /></button>{/if}{/if}
+    <div class="last">{@render page('history', PAGES.length + 1)}{@render page('settings', PAGES.length + 2)}</div>
   </nav>
 </div>
 

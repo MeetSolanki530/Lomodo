@@ -24,8 +24,16 @@ export interface Model {
   embeds: boolean;
   /** Made to write down speech, and cannot chat. */
   transcribes: boolean;
+  /** Only reads texts aloud. It runs beside the model in use, and is never loaded in its place. */
+  reads?: boolean;
+  /** The kind of voice, by the names in src/lib/voices.ts. */
+  voice?: string;
   /** Runs with whisper.cpp instead of llama.cpp, and also knows when each word was said. */
   whisper: boolean;
+  /** TinyASR. It is asked like Whisper, but runs on the processor in the helper of the app, and only knows its languages. */
+  tiny?: boolean;
+  /** It came with Lomodo, and is the only kind of model here that writes down speech. So it cannot be deleted now. */
+  needed?: boolean;
   /** Answers typed questions about a text with probabilities. */
   decides: boolean;
   licence: string;
@@ -44,7 +52,7 @@ export interface Repo {
   /** How many numbers the model has, when its page or name tells. */
   parameters?: number;
   /** What it is made for, when its page says so. */
-  kind?: 'chat' | 'images' | 'speech' | 'omni' | 'embeddings' | 'decisions';
+  kind?: 'chat' | 'images' | 'speech' | 'voices' | 'omni' | 'embeddings' | 'decisions';
 }
 
 export interface RepoFile {
@@ -61,6 +69,10 @@ export interface RepoFiles {
   helper: (RepoFile & { vision: boolean; audioIn: boolean; audioOut: boolean }) | null;
   /** Useless without the second file, because it only writes down speech. */
   transcribes: boolean;
+  /** Only reads aloud, which also needs both files. */
+  reads?: boolean;
+  /** Each file knows other languages, and all run on the processor. */
+  tiny?: boolean;
 }
 
 export interface Download {
@@ -77,6 +89,25 @@ export interface Download {
   speed: number;
   state: 'downloading' | 'checking' | 'done' | 'failed';
   error?: string;
+}
+
+/** A download that has ended. */
+export interface PastDownload { id: number; name: string; repo: string; file: string; withHelper: boolean; modelId: string; bytes: number; state: 'done' | 'failed' | 'cancelled'; at: number; error?: string }
+
+/** A program of the engine that runs now, with the memory it takes. Null when Windows does not tell. */
+export interface EngineProgram { pid: number; program: 'llama' | 'whisper' | 'tiny'; name: string; use: 'model' | 'voice'; card: number | null; ram: number | null }
+/** What is installed, and what this PC has. */
+export interface EngineFacts {
+  app: string; node: string; folder: string;
+  /** Empty when the engine only knows the processor. */
+  cuda: string;
+  parts: { id: 'llama' | 'whisper' | 'tiny' | 'cuda' | 'node' | 'python' | 'npm'; version: string; bytes: number }[];
+  /** What was installed for the programs of skills, with versions: 'pyyaml 6.0.5'. */
+  packages: { python: string[]; node: string[]; bytes: number };
+  /** The Python that programs of skills run with. 'own' came with Lomodo or was got by it. Missing until one was needed. */
+  python?: { version: string; own: boolean };
+  card: { name: string; driver: string; chip: string; /** The newest CUDA that this driver knows. */ cuda: string; total: number; used: number; load: number | null; heat: number | null; power: number | null } | null;
+  processor: { name: string; threads: number }; ram: { total: number; free: number }; windows: string;
 }
 
 /** Progress of the engine download, in bytes. */
@@ -114,10 +145,16 @@ export interface Status {
   stale: boolean;
   /** The graphics card crashed the engine, so the model runs on the processor. */
   onlyCpu?: boolean;
+  /** Where the model in use runs, as its engine said. */
+  runs?: { on: 'cuda' | 'both' | 'cpu'; /** On the graphics card, and all. */ layers?: [number, number] };
   /** Tokens that the loaded model can keep in mind. */
   context: number;
   /** Other apps get an error from the API until it goes on. */
   paused?: boolean;
+  /** Other apps are answered now. False when it is switched off, or when another program has its port. */
+  serves?: boolean;
+  /** The model that reads aloud, beside the one in use. */
+  voice?: { state: 'off' | 'starting' | 'on'; modelId: string | null; place: 'gpu' | 'cpu' | null };
   error?: string;
 }
 
@@ -170,6 +207,12 @@ export interface Step {
   input: string;
   /** Missing when it did not work. */
   file?: { name: string; lines: number };
+  /** What a tool gave back. Long texts are shortened. */
+  output?: string;
+  /** 'asks' waits until the person agrees, 'runs' is at work, 'unused' was left without an answer. Without a state it is done. */
+  state?: 'asks' | 'runs' | 'failed' | 'refused' | 'unused' | 'stopped';
+  /** Letters of the answer that were written before it. */
+  at?: number;
   ms: number;
 }
 /** How something was said in a call. */
@@ -207,6 +250,8 @@ export interface Chat extends ChatSummary {
   messages: Message[];
   /** Skills that it follows, until they are taken off. */
   skills?: string[];
+  /** Tools that its model can always use, by the names of src/lib/tools.ts. */
+  tools?: string[];
   /** It began as a copy of another chat, until and with the message 'at'. */
   branch?: { chat: string; title: string; at: string };
 }
@@ -219,6 +264,8 @@ export interface Project {
   colour: string;
   instructions: string;
   skills: string[];
+  /** Tools that the model can use in all of them. */
+  tools?: string[];
   files: ProjectFile[];
 }
 /** The text of a file, kept by the app. The file itself is not touched. */
@@ -283,7 +330,10 @@ export interface Character {
   updated: number;
 }
 
-export interface SkillFile { path: string; bytes: number; /** It could be run. */ program: boolean }
+/** A tool that chats can use. */
+export interface ChatTool { key: string; name: string; /** For the model. */ description: string; /** It reaches other computers, or changes something. */ risky: boolean; from: 'own' | 'http' | 'mcp'; /** The name of its server. */ server?: string }
+
+export interface SkillFile { path: string; bytes: number; /** It could be run. */ program: boolean; /** Lomodo can run it. */ runs?: boolean }
 /** Instructions for one kind of work, in the open format of agentskills.io. */
 export interface Skill {
   name: string;
@@ -318,6 +368,8 @@ export interface Settings {
   context: number;
   /** Unloads a model that was not used for so long. 0 is never. */
   idleMinutes: number;
+  /** What models run on: 'auto' is the graphics card as far as they fit and the processor for the rest, 'gpu' only whole on the card, 'cpu' leaves the card alone. */
+  runOn: 'auto' | 'gpu' | 'cpu';
   /** Longest thinking, in tokens. 0 is no limit. */
   thinkTokens: number;
   /** How easily the microphone of a call hears somebody. */
@@ -358,6 +410,12 @@ export interface Settings {
   messageStyle: 'standard' | 'bubbles' | 'plain';
   /** Shows when a message was sent, and how long an answer took. */
   times: boolean;
+  /** Tools that the model may use by itself in every chat. */
+  chatTools: string[];
+  /** A person agrees before the model uses the internet by itself. */
+  toolsAsk: boolean;
+  /** The screens of the first start were seen or skipped. */
+  welcomed: boolean;
   /** The first name of the person, for the greeting. Empty is a greeting without a name. */
   userName: string;
   /** The model that is loaded when the app starts, so that the chat need not ask. Empty is none. */
@@ -371,14 +429,20 @@ export interface Settings {
   dictationModel: string;
   /** Two letters. Empty lets the model find out. */
   dictationLanguage: string;
+  /** On the page Transcribe. Empty means that the model finds it. */
+  transcribeLanguage?: string;
   /** The app starts with Windows, as the icon next to the clock. */
   startup: boolean;
+  /** The API answers other apps as soon as the app opens. Otherwise it waits until it is switched on. */
+  apiStart: boolean;
   /** A request of another app loads the model it names. */
   autoLoad: boolean;
   /** Closing the window leaves the API running, with an icon next to the clock. */
   tray: boolean;
   /** Later answers in chats follow what was rated. */
   learn: boolean;
+  /** Snow in winter, on an empty chat. */
+  season: boolean;
   /** Looks for a new version of the app at the start and once a day. */
   updates: boolean;
 }
@@ -450,12 +514,24 @@ export interface ChatRequest {
   project?: string;
   /** The id of a character, or one that is not saved yet. */
   character?: string | Character;
-  /** The model may choose more skills by itself. */
-  choose?: boolean;
+  /** The model may open more skills: 'auto' those that it may take by itself, 'all' also the others, because the question speaks of one. With 'names' it only knows that they are there. */
+  choose?: 'names' | 'auto' | 'all';
   /** The model may make files. */
   makes?: boolean;
   /** Follows what earlier answers were rated. */
   learn?: boolean;
+  /** Tools that the model can call, by the names of src/lib/tools.ts. */
+  uses?: string[];
+  /** Tools that the person chose for this question. The model begins with one of them. */
+  must?: string[];
+  /** The skills with programs that the page can run. */
+  programs?: string[];
+  /** A small model decides about tools without thinking, and thinks about the answer afterwards. While it thinks, it talks itself into searching for what it knows. */
+  small?: boolean;
+  /** Does what the model called. Gives its result, or null when the person refused. */
+  run?: (key: string, input: Record<string, unknown>, step: (change: Partial<Step>) => void) => Promise<string | null>;
+  /** Tokens that the model can keep in mind. */
+  context?: number;
 }
 
 export type Delta =
@@ -466,10 +542,17 @@ export type Delta =
   | { type: 'writing'; letters: number }
   | { type: 'file'; file: { name: string; text: string } }
   | { type: 'step'; step: Step }
+  /** The last step went on, or is done. */
+  | { type: 'stepped'; change: Partial<Step> }
+  /** A long text is read in parts. */
+  | { type: 'reading'; part: number; of: number }
   /** The model chose a skill, and answers with it. */
   | { type: 'skill'; name: string }
   | { type: 'shortened' }
   | { type: 'full' };
+
+/** A text for the page Text to speech. */
+export interface ReadRequest { model: string; input: string; voice: string; speed: number }
 
 export type StreamChat = (request: ChatRequest, signal: AbortSignal) => AsyncIterable<Delta>;
 
@@ -517,6 +600,10 @@ export interface Calls extends AgentCalls {
   nameModel(id: string, name: string): Promise<void>;
   load(id: string): Promise<void>;
   unload(): Promise<void>;
+  /** Loads a model that reads aloud, beside the one in use. By itself it only comes when there is something to read. */
+  loadVoice(id: string): Promise<void>;
+  /** Ends the model that reads aloud. The next text starts it again. */
+  stopVoice(): Promise<void>;
   /** Downloads the engine again after a failure. */
   setUpEngine(): Promise<void>;
   chats(): Promise<ChatSummary[]>;
@@ -554,6 +641,8 @@ export interface Calls extends AgentCalls {
   saveSkill(before: string | null, skill: NewSkill): Promise<void>;
   setSkill(name: string, change: { on?: boolean; auto?: boolean }): Promise<void>;
   removeSkill(name: string): Promise<void>;
+  /** Tools for chats. 'connect' also starts the servers of the person, which can take a moment. */
+  chatTools(connect: boolean): Promise<ChatTool[]>;
   /** Looks into a ZIP file, a SKILL.md or the files of a folder. Nothing is kept yet. */
   lookAtSkill(files: SkillUpload[]): Promise<SkillDraft>;
   /** Lets a person choose the folder of a skill. Null when they chose none, and 'browser' when only the browser can ask. */
@@ -561,6 +650,13 @@ export interface Calls extends AgentCalls {
   addSkill(draft: string, on: boolean): Promise<string>;
   addSkillFile(name: string, file: SkillUpload): Promise<void>;
   removeSkillFile(name: string, path: string): Promise<void>;
+  /** Runs a program of a skill, or installs a package for one, after the person agreed. 'id' is there to stop it. 'given' are the text files of the chat. */
+  useProgram(id: string, tool: string, input: unknown, given: { name: string; text: string }[]): Promise<string>;
+  stopProgram(id: string): Promise<void>;
+  /** Deletes all packages that were installed for programs of skills. */
+  clearPackages(): Promise<void>;
+  /** Deletes one of them. */
+  removePackage(kind: 'python' | 'node', name: string): Promise<void>;
   /** Saves it as a ZIP file in the folder for downloads, and tells where. */
   exportSkill(name: string): Promise<string>;
   settings(): Promise<Settings>;
@@ -571,6 +667,14 @@ export interface Calls extends AgentCalls {
   decide(state: string, questions: Record<string, Question>): Promise<Decisions>;
   /** Those installed in Windows, the usual one first. */
   windowsVoices(): Promise<WindowsVoice[]>;
+  /** The newest first. */
+  downloadHistory(): Promise<PastDownload[]>;
+  /** Forgets one line, or all of them. No file is deleted. */
+  forgetDownload(id: number | null): Promise<void>;
+  engineFacts(): Promise<EngineFacts>;
+  /** Takes some seconds, because Windows counts it. */
+  enginePrograms(): Promise<EngineProgram[]>;
+  openEngine(): Promise<void>;
   /** What runs now, for the commands in a terminal. */
   overview(): Promise<{ status: Status; downloads: Download[] }>;
   /** A call begins or ends, so that a small window can stay over other programs. 'show' brings the app to the front. */
@@ -596,11 +700,16 @@ export interface Backend extends Calls {
   /** Makes a WAV file with a voice of Windows. */
   readAloud(text: string, voice: string): Promise<ArrayBuffer>;
   /** Speaks a sentence with a voice of the model, and gives the sound while it is being made. */
+  /** The model for reading aloud. The sound comes in pieces while it is made. */
+  readText(wish: ReadRequest, signal: AbortSignal): AsyncIterable<{ samples: Float32Array; rate: number }>;
+  /** Makes an MP3 of a WAV file. */
+  pack(wav: Blob): Promise<Blob>;
   speakLive(text: string, voice: string, signal: AbortSignal): AsyncIterable<{ samples: Float32Array; rate: number }>;
   /** Makes a WAV file from a short text, with the voice of the model. */
   speak(text: string): Promise<Blob>;
   /** Sends a real request to the public address, with the API key. An answer with an error status is an answer too. */
   tryApi(request: ApiRequest, signal: AbortSignal): Promise<ApiAnswer>;
   /** Writes down a WAV file of at most half a minute. */
-  transcribe(sound: Blob, signal: AbortSignal): Promise<string>;
+  /** Without a language the model finds it. */
+  transcribe(sound: Blob, signal: AbortSignal, language?: string): Promise<string>;
 }

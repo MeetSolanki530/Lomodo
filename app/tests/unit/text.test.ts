@@ -16,7 +16,8 @@ describe('format', () => {
   it('shows a 4 GB card as 4.0', () => { expect(memoryGb(4_294_967_296)).toBe('4.0'); });
   it('compares a model with the memory', () => {
     const gb = 1024 ** 3;
-    expect([3, 5, 40].map((n) => fitOf(n * gb, 4 * gb, 16 * gb))).toEqual(['gpu', 'split', 'none']);
+    // The second is Qwen3.5 4B with its vision part, of which 23 of 33 layers were on a card of 4 GB.
+    expect([2.2, 2.94, 5, 40].map((n) => fitOf(n * gb, 4 * gb, 16 * gb))).toEqual(['gpu', 'split', 'split', 'none']);
   });
   it('tells the time left', () => {
     expect(timeLeft(2e9, 0)).toBeNull();

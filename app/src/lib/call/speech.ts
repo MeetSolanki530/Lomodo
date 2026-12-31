@@ -5,6 +5,9 @@ export const BLOCK = RATE / 20;
 const blocks = (seconds: number) => Math.round((seconds * RATE) / BLOCK);
 
 const PAUSE = blocks(0.6);
+/** After a few words people often stop to think, and go on. */
+const LONG_PAUSE = blocks(0.95);
+const FEW_WORDS = blocks(1.6);
 /** The engine takes no longer question. */
 export const LONGEST_QUESTION = 30;
 const LONGEST = blocks(LONGEST_QUESTION);
@@ -92,7 +95,7 @@ export class SpeechFinder {
         this.#total += level;
         if (isVoiced(block)) this.#voiced++;
       } else this.#quiet++;
-      if (this.#quiet >= PAUSE || this.#length >= LONGEST) {
+      if (this.#quiet >= (this.#hits < FEW_WORDS ? LONG_PAUSE : PAUSE) || this.#length >= LONGEST) {
         const pause = (this.#quiet * BLOCK) / RATE;
         const usual = this.#total / this.#hits;
         const enough = this.stop();
@@ -124,6 +127,9 @@ export class SpeechFinder {
     this.#quiet = this.#loud = 0;
     return { type: 'speech', sound, begins: true };
   }
+
+  /** This question began earlier: what was said before a pause belongs to it. */
+  longer(seconds: number) { this.#length += blocks(seconds); }
 
   /** Forgets the speaker. Says whether there was enough for a question. */
   stop(): boolean {

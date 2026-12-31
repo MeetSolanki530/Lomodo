@@ -8,6 +8,7 @@ import type { EngineSetup, Settings } from '../src/lib/backend/types.ts';
 import type { Menu } from './tray.ts';
 import { brandOf } from '../src/lib/accent.ts';
 import { version } from '../src/lib/releases.ts';
+import { capOn } from '../src/lib/season/days.ts';
 import * as actions from './actions.ts';
 import { pickModel, served, usage, usageText, waiting } from './command.ts';
 import { type Listeners, type Service, createService, folders, homeFolder } from './service.ts';
@@ -198,15 +199,17 @@ async function main() {
   }
   let painted = '';
   let begins: boolean | null = null;
-  const tray = ({ tray, accent, iconAccent, dictation, startup }: Settings) => {
+  const tray = ({ tray, accent, iconAccent, dictation, startup, season }: Settings) => {
     const colour = brandOf(iconAccent || accent);
-    if (colour !== painted) {
-      console.log(`colour ${colour}`);
+    const cap = capOn(season);
+    const look = `${colour}${cap ? ' cap' : ''}`;
+    if (look !== painted) {
+      console.log(`colour ${look}`);
       // The shortcuts too, which Windows shows while the app is closed. Without the helper they stay as they are.
       const helper = program();
-      if (helper) execFile(helper, ['--icon', colour], { windowsHide: true, timeout: 20_000 }, () => {});
+      if (helper) execFile(helper, ['--icon', look], { windowsHide: true, timeout: 20_000 }, () => {});
     }
-    painted = colour;
+    painted = look;
     if (startup !== begins) console.log(`startup ${startup ? 'on' : 'off'}`);
     begins = startup;
     // The keys only work while the app runs.
@@ -214,6 +217,8 @@ async function main() {
   };
   // The window reads these lines (core/src/service.rs). The first one must be the address.
   let told = false;
+  // The app may stay open over the first or the last day of a season.
+  setInterval(() => tray(service.settings()), 30 * 60_000).unref();
   let drawn: Menu | undefined;
   const { service, address } = await open({ window: true, onSettings: tray, onCall: (what) => console.log(`call ${what}`), onInstall: (file) => console.log(`install ${file}`), onFolder: () => console.log('folder'), onMenu: (menu) => { drawn = menu; if (told) console.log(`menu ${JSON.stringify(menu)}`); } });
   seat.tell(address);

@@ -1,11 +1,12 @@
 <script lang="ts">
   import type { App } from '../lib/app.svelte.ts';
   import type { ChatSummary } from '../lib/backend/types.ts';
+  import { clock } from '../lib/format.ts';
   import { strings } from '../lib/strings.ts';
   import Face from './Face.svelte';
   import Icon from './Icon.svelte';
 
-  /** A chat in the side panel. Its buttons lie over the end of the name, so nothing moves. */
+  /** A chat or a call in the side panel. Its buttons lie over the end of the name, so nothing moves. */
   let { app, chat, inner = false, onopen }: { app: App; chat: ChatSummary; /** Below its project. */ inner?: boolean; onopen: () => void } = $props();
   const text = strings.chats;
   const move = strings.projects;
@@ -14,7 +15,7 @@
   let menu = $state<HTMLElement>();
   const who = $derived(chat.character ? app.characters.find((c) => c.id === chat.character) : undefined);
   /** The chat is the one on the page now. */
-  const here = $derived(chat.id === app.chat?.id && app.screen === (app.ofCharacter(chat) ? 'characters' : 'chat'));
+  const here = $derived(chat.call ? app.screen === 'talk' && !app.talking && chat.id === app.openedCall : chat.id === app.chat?.id && app.screen === (app.ofCharacter(chat) ? 'characters' : 'chat'));
   const others = $derived(app.projects.filter((p) => p.id !== chat.project));
 
   const select = (input: HTMLInputElement) => { input.focus(); input.select(); };
@@ -41,9 +42,9 @@
   {:else if naming}
     <input class="name" aria-label={text.name} maxlength="100" value={chat.title} {@attach select} onkeydown={key} onblur={(e) => save(e.currentTarget.value)} />
   {:else}
-    <button class="plain title" data-content aria-current={here ? 'true' : undefined} onclick={() => { void app.openChat(chat.id); onopen(); }} title={who ? `${chat.title}, ${who.name}` : chat.title}><span class="words">{chat.title || text.untitled}</span>{#if who}<span class="tag"><Face character={who} size={18} /><span class="hidden-label">{who.name}</span></span>{/if}</button>
+    <button class="plain title" data-content aria-current={here ? 'true' : undefined} onclick={() => { if (chat.call) app.openCall(chat.id); else void app.openChat(chat.id); onopen(); }} title={who ? `${chat.title}, ${who.name}` : chat.title}><span class="words">{chat.title || text.untitled}</span>{#if who}<span class="tag"><Face character={who} size={18} /><span class="hidden-label">{who.name}</span></span>{:else if chat.call}<span class="tag call"><Icon name="phone" /><span class="hidden-label">{strings.talk.call}</span>{clock(chat.call.seconds)}</span>{/if}</button>
     <span class="tools">
-      {#if app.projects.length && !who}<button class="plain icon" aria-label={move.moveOf(chat.title)} title={move.move} popovertarget="move-{chat.id}"><Icon name="project" /></button>{/if}
+      {#if app.projects.length && !who && !chat.call}<button class="plain icon" aria-label={move.moveOf(chat.title)} title={move.move} popovertarget="move-{chat.id}"><Icon name="project" /></button>{/if}
       <button class="plain icon" aria-label={`${text.rename}: ${chat.title}`} title={text.rename} onclick={() => (naming = true)}><Icon name="edit" /></button>
       <button class="plain icon" aria-label={`${text.remove}: ${chat.title}`} title={text.remove} onclick={() => (asking = true)}><Icon name="remove" /></button>
     </span>
@@ -63,6 +64,8 @@
   .words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* Whose chat it is. It makes room for the buttons. */
   .tag { flex: none; display: grid; place-items: center; height: 24px; margin-left: auto; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 12px; }
+  .tag.call { grid-auto-flow: column; gap: 5px; height: 22px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .tag.call :global(svg) { width: 13px; height: 13px; }
   .words:has(+ .tag) { margin-right: 8px; }
   li:is(:hover, :focus-within) .tag { display: none; }
   .inner .title { padding-left: 41px; }

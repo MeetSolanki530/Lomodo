@@ -22,7 +22,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (moving it is only a comfort) -->
-<section aria-label={strings.talk.pop} style:right="{place.right}px" style:bottom="{place.bottom}px" onpointerdown={drag}>
+<section data-call-pop aria-label={strings.talk.pop} style:right="{place.right}px" style:bottom="{place.bottom}px" onpointerdown={drag}>
   <CallCard {call} name={call.model.name} seconds={call.seconds} said={caption.thought ? '' : caption.said} coming={caption.thought ? '' : caption.coming} onmute={() => call.mute()} oninterrupt={() => call.interrupt()} onhangup={() => call.hangUp()} onback={() => (app.screen = 'talk')} />
 </section>
 

@@ -1,11 +1,12 @@
 import { type IncomingMessage, request } from 'node:http';
+import { WHISPER_LANGUAGES } from '../../src/lib/heard.ts';
+import { languageName } from '../models/tiny.ts';
 import { ApiError } from './errors.ts';
 
 /** What OpenAI's own Whisper can answer with. */
 export const FORMATS = ['json', 'text', 'srt', 'vtt', 'verbose_json'] as const;
 export type Format = (typeof FORMATS)[number];
-export const LANGUAGES = new Set(('en zh de es ru ko fr ja pt tr pl ca nl ar sv it id hi fi vi he uk el ms cs ro da hu ta no th ur hr bg lt la mi ml cy sk te fa lv bn sr az sl kn et mk br eu is hy ne mn bs kk sq '
-  + 'sw gl mr pa si km sn yo so af oc ka be tg sd gu am yi lo uz fo ht ps tk nn mt sa lb my bo tl mg as tt haw ln ha ba jw su yue').split(' '));
+export const LANGUAGES = new Set(WHISPER_LANGUAGES);
 interface Word { word: string; start: number; end: number }
 interface Segment { id: number; text: string; start: number; end: number; tokens?: number[]; words?: Word[]; temperature: number; avg_logprob: number; no_speech_prob: number }
 export interface Written { language: string; duration: number; text: string; segments: Segment[] }
@@ -26,10 +27,12 @@ export async function write(url: string, sound: Blob, fields: Record<string, str
   for await (const chunk of answer) chunks.push(chunk);
   const said = Buffer.concat(chunks).toString('utf8');
   if (answer.statusCode === 400) throw new ApiError(400, 'invalid_audio', 'This file could not be read as sound.', 'file');
+  if (answer.statusCode === 422) throw new ApiError(400, 'language_not_installed', `This is ${languageName(String(JSON.parse(said).error))}, and no TinyASR on this PC knows it. Download the one for this language on the Models page, or load a Whisper model.`, 'language');
   if (answer.statusCode !== 200) throw new ApiError(502, 'engine_error', `The speech engine answered with status ${answer.statusCode}.`);
   const { language, duration, text, segments = [] } = JSON.parse(said) as Written;
   // Lines are cut anywhere, and each begins with its own space where the language has one.
-  return { language, duration, text: text.replaceAll('\n', '').trim(), segments };
+  // TinyASR gives the code, and Whisper the name.
+  return { language: /^[a-z]{2,3}$/.test(language) ? languageName(language).toLowerCase() : language, duration, text: text.replaceAll('\n', '').trim(), segments };
 }
 
 /** The engine gives pieces of words. The first piece of each begins with a space. */

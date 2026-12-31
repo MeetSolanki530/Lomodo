@@ -1,11 +1,11 @@
 /** Python programs that use an agent, each with one package. All of them were run (tests/real/agents_code.mjs). */
 export type Kit = 'openai' | 'anthropic' | 'agents' | 'adk' | 'requests';
-export const kits: Record<Kit, { name: string; install: string }> = {
-  openai: { name: 'OpenAI', install: 'pip install openai' },
-  anthropic: { name: 'Anthropic', install: 'pip install anthropic' },
-  agents: { name: 'OpenAI Agents SDK', install: 'pip install openai-agents' },
-  adk: { name: 'Google ADK', install: 'pip install google-adk anthropic' },
-  requests: { name: 'Requests, with steps', install: 'pip install requests' },
+export const kits: Record<Kit, { name: string }> = {
+  openai: { name: 'OpenAI' },
+  anthropic: { name: 'Anthropic' },
+  agents: { name: 'OpenAI Agents SDK' },
+  adk: { name: 'Google ADK' },
+  requests: { name: 'Requests, with steps' },
 };
 
 /** 'address' has no /v1 at the end. */

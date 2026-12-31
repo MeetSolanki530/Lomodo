@@ -16,7 +16,7 @@
     busy = true;
     const { left: _, version: __, ...rest } = $state.snapshot(draft) as Draft;
     const character: Character = { id: crypto.randomUUID(), short: '', face: '', picture, colour: '#454b47', starters: [], model: '', temperature: null, updated: 0, ...rest };
-    if (await app.attempt(() => app.backend.saveCharacter(character))) { onadd(character.id); onclose(); }
+    if (await app.attempt(() => app.backend.saveCharacter(character))) { app.toasts.tell(strings.toasts.added(character.name)); onadd(character.id); onclose(); }
     busy = false;
   }
 </script>

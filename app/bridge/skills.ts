@@ -3,11 +3,13 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameS
 import { basename, dirname, join, relative, sep } from 'node:path';
 import type { NewSkill, Skill, SkillDraft, SkillFile, SkillUpload } from '../src/lib/backend/types.ts';
 import { tokensIn } from '../src/lib/format.ts';
+import { RUN } from '../src/lib/tools.ts';
+import { canRun } from './box.ts';
 import { type Entry, readZip, writeZip } from '../src/lib/zip.ts';
 
 /**
  * Skills in the open format of agentskills.io: a folder with a SKILL.md, which has a name and a description on top, and instructions below.
- * Nothing in a skill is ever run here. Its text goes to a model, and only an agent with a console can start its programs, after asking.
+ * Nothing in a skill is run here. Its text goes to a model, and its programs run in the box (box.ts) after the person agreed.
  */
 export interface SkillState { on: boolean; auto: boolean; version: number }
 export interface SkillMemory {
@@ -77,7 +79,7 @@ function filesOf(folder: string): SkillFile[] {
       if (entry.isDirectory() && depth < 6) look(file, depth + 1);
       if (!entry.isFile()) continue;
       const path = relative(folder, file).split(sep).join('/');
-      if (path !== 'SKILL.md') found.push({ path, bytes: statSync(file).size, program: isProgram(path) });
+      if (path !== 'SKILL.md') found.push({ path, bytes: statSync(file).size, program: isProgram(path), ...(isProgram(path) && canRun(path) ? { runs: true } : {}) });
     }
   };
   look(folder, 0);
@@ -110,7 +112,7 @@ export class Skills {
           const known = facts(readFileSync(file, 'utf8'), entry.name);
           if (found.has(known.name)) continue;
           // What other programs brought is off until somebody has looked at it.
-          const { on, auto, version } = states[known.name] ?? { on: from === 'own', auto: false, version: 1 };
+          const { on, auto, version } = states[known.name] ?? { on: from === 'own', auto: from === 'own', version: 1 };
           found.set(known.name, { ...known, from, on: on && !known.problem, auto, version, changed: Math.floor(statSync(file).mtimeMs), files: filesOf(at) });
         } catch { /* No skill, or a file that cannot be read now. */ }
       }
@@ -143,13 +145,19 @@ export class Skills {
   folderOf(name: string) { return this.#folder(this.use(name)); }
 
   /** What a model reads of the skills with these names. 'room' for their files is in tokens. */
-  brief(names: string[], room: number): string {
-    return briefOf([...new Set(names)].map((name) => { const skill = this.use(name); return { ...skill, read: (path: string) => this.read(name, path) }; }), room);
+  brief(names: string[], room: number, runs: boolean | 'done' = false): string {
+    return briefOf([...new Set(names)].map((name) => { const skill = this.use(name); return { ...skill, read: (path: string) => this.read(name, path) }; }), room, runs);
   }
 
-  /** Those that a model may choose by itself, as a tool for it. Null when there are none. */
-  chooser(without: string[]): Record<string, unknown> | null {
-    const free = this.all().filter((s) => s.on && s.auto && !without.includes(s.name));
+  #free(without: string[]) { return this.all().filter((s) => s.on && !s.problem && !without.includes(s.name)); }
+  /** So that a model knows of all skills that are on, also of those that it does not open by itself. */
+  shelf(without: string[]): string {
+    const free = this.#free(without).map((s) => s.name);
+    return free.length ? `The user has ${without.length ? 'more ' : ''}skills, which are instructions for some kinds of work: ${free.slice(0, 40).join(', ')}. One is used when the user names it. Mention them only when the user asks about skills.` : '';
+  }
+  /** Those that a model may open, as a tool for it: some by itself, and with 'all' the others too, when the person asks for them. Null when there are none. */
+  chooser(without: string[], all = false): Record<string, unknown> | null {
+    const free = this.#free(without).filter((s) => all || s.auto);
     return free.length ? chooserOf(free) : null;
   }
 
@@ -166,7 +174,7 @@ export class Skills {
     if (old && next.name !== before) { const to = join(this.own, next.name); if (existsSync(to)) wrong(`There is already a folder ${next.name}.`); renameSync(folder, to); folder = to; }
     const rest = old ? readHead(readFileSync(join(folder, 'SKILL.md'), 'utf8'))?.rest : [];
     this.#write(folder, [{ path: 'SKILL.md', data: Buffer.from(writeHead(next, rest)) }]);
-    this.memory.setSkill(next.name, { on: old?.on ?? true, auto: old?.auto ?? false, version: (old?.version ?? 0) + 1 });
+    this.memory.setSkill(next.name, { on: old?.on ?? true, auto: old?.auto ?? true, version: (old?.version ?? 0) + 1 });
     if (before && before !== next.name) this.memory.dropSkill(before);
     this.onchange();
   }
@@ -243,7 +251,7 @@ export class Skills {
       renameSync(fresh, folder);
     } finally { rmSync(fresh, { recursive: true, force: true }); }
     this.#drafts.delete(id);
-    this.memory.setSkill(draft.name, { on, auto: old?.auto ?? false, version: (old?.version ?? 0) + 1 });
+    this.memory.setSkill(draft.name, { on, auto: old?.auto ?? true, version: (old?.version ?? 0) + 1 });
     this.onchange();
     return draft.name;
   }
@@ -259,7 +267,7 @@ export class Skills {
 /** A skill whose files can be read. */
 export type Source = Pick<Skill, 'name' | 'text' | 'tokens' | 'files'> & { read(path: string): string };
 /** The instructions, and the files they name while there is room for them. */
-export function briefOf(skills: Source[], room: number): string {
+export function briefOf(skills: Source[], room: number, runs: boolean | 'done' = false): string {
   let left = room;
   const parts = skills.map(({ name, text, files, read }) => {
     const texts = files.filter((f) => !f.program && f.bytes < 200_000 && text.includes(f.path)).flatMap((f) => {
@@ -270,11 +278,14 @@ export function briefOf(skills: Source[], room: number): string {
       left -= size;
       return [`<file path="${f.path}">\n${inside}\n</file>`];
     });
-    const programs = files.some((f) => f.program) ? '(You cannot run the programs of this skill here. Do the work yourself, and say so when that is not possible.)' : '';
+    const programs = !files.some((f) => f.program) ? '' : runs && files.some((f) => f.runs) ? (runs === 'done' ? '(The program of this skill has run already. Its result stands in the last message. Only do what comes after that.)' : howToRun(name, files)) : '(You cannot run the programs of this skill here. Do the work yourself, and say so when that is not possible.)';
     return `<skill name="${name}">\n${[text, ...texts, programs].filter(Boolean).join('\n\n')}\n</skill>`;
   });
   return parts.length ? `${parts.length > 1 ? 'The user chose these skills. Follow the one that fits the request' : 'The user chose this skill. Follow its instructions'}, and do not mention it.\n\n${parts.join('\n\n')}` : '';
 }
+
+/** For the model, below the text of a skill. */
+export const howToRun = (name: string, files: SkillFile[]) => `(You can run these programs of this skill with the tool ${RUN}: ${files.filter((f) => f.runs).slice(0, 20).map((f) => `${name}/${f.path}`).join(', ')}. Where the instructions say to run one, call the tool, and use what it really says.)`;
 
 /** A skill in a ZIP file that is used once and not kept. */
 export async function sourceOf(name: string, data: Uint8Array<ArrayBuffer>): Promise<Source> {
@@ -310,10 +321,11 @@ export function withPlaces(command: string, folder: string, files: Pick<SkillFil
   return /-ExecutionPolicy|-ep\b/i.test(next) ? next : next.replace(/\b(powershell(?:\.exe)?|pwsh(?:\.exe)?)(?=\s)/i, '$1 -ExecutionPolicy Bypass');
 }
 
-export const chooserOf = (skills: Pick<Skill, 'name' | 'description'>[]): Record<string, unknown> => ({
+const lineOf = ({ name, description }: Pick<Skill, 'name' | 'description'>, most: number) => `- ${name}: ${description.replace(/\s+/g, ' ').slice(0, most)}`;
+export const chooserOf = (skills: (Pick<Skill, 'name' | 'description'> & { auto?: boolean })[]): Record<string, unknown> => ({
   type: 'function',
   function: {
-    name: 'use_skill', description: `Opens instructions that were written for one kind of work. Call it first when the request fits one of these, and then follow them:\n${skills.map((s) => `- ${s.name}: ${s.description.replace(/\s+/g, ' ').slice(0, 300)}`).join('\n')}`,
+    name: 'use_skill', description: `Opens instructions that were written for one kind of work. ${[skills.filter((s) => s.auto !== false).map((s) => lineOf(s, 300)), skills.filter((s) => s.auto === false).map((s) => lineOf(s, 120))].map((lines, i) => (!lines.length ? '' : `${i ? 'Open one of these only when the user asks for it by its name, and never by yourself' : 'Call it first when the request fits one of these, and then follow them'}:\n${lines.join('\n')}`)).filter(Boolean).join('\n')}`,
     parameters: { type: 'object', properties: { name: { type: 'string', enum: skills.map((s) => s.name) } }, required: ['name'] },
   },
 });

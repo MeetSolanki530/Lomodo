@@ -1,11 +1,12 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, rmdirSync, statSync, statfsSync } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
-import type { Download, Model, Repo, RepoFile, RepoFiles } from '../../src/lib/backend/types.ts';
+import type { Download, Model, PastDownload, Repo, RepoFile, RepoFiles } from '../../src/lib/backend/types.ts';
 import { gigabytes, roughBytes } from '../../src/lib/format.ts';
 import { fetchFile } from './fetch.ts';
 import { readGguf, readRemoteGguf } from './gguf.ts';
 import { memoryBook, type NameBook, shortName, tidy } from './names.ts';
-import { DECISION_TAG, type Kind, TASKS, alsoWrites, decides, decisionOf, helperRuns, isForeign, isPart, kindOf, runs } from './supported.ts';
+import { DECISION_TAG, type Kind, TASKS, alsoWrites, decides, decisionOf, helperRuns, isForeign, isPart, kindOf, maySpeak, runs, voiceOf } from './supported.ts';
+import { TINY_PAGE, isPack, isPackFile, languagesOf, packName } from './tiny.ts';
 import { WHISPER_PAGE, isOffered, isWhisperFile, quantOfWhisper, versionOf, whisperName } from './whisper.ts';
 
 export interface LocalModel extends Model { file: string; visionFile: string | null; kind: string; pooling: number; decision: string; added: number }
@@ -41,8 +42,12 @@ export function talkOf(facts: Facts): { fixed: number; each: number } | null {
   const every = typeof pattern === 'number' ? pattern : WHOLE[kind] ?? 4;
   // The last layers of some models use the memory of others.
   const own = layers - (at('attention.shared_kv_layers', 0) || 0);
+  // Every fourth layer or so keeps the whole conversation. The others keep a state of one size, however long it gets.
+  const interval = at('full_attention_interval', 0) || 0;
+  const state = 4 * (at('ssm.state_size', 0) || 0) ** 2 * (at('ssm.group_count', 0) || 1);
   let [fixed, each] = [0, 0];
   for (let i = 0; i < own; i++) {
+    if (interval > 1 && (i + 1) % interval !== 0) { fixed += state; continue; }
     const heads = at('attention.head_count_kv', i);
     const count = Number.isNaN(heads) ? at('attention.head_count', i) : heads;
     if (!count) continue;
@@ -79,11 +84,12 @@ const abilities = (helper: Facts) => ({
 const isTranscriber = (all: Facts[], file: string, { audioIn, audioOut }: { audioIn: boolean; audioOut: boolean }) =>
   audioIn && !audioOut && (/(^|[-_. ])(asr|transcribe)([-_. ]|$)/i.test(basename(file)) || all.some((f) => has(f, 'automatic-speech-recognition')));
 /** What the short name is made from. The files of whisper.cpp do not say what they are. */
-const nameOf = (model: LocalModel) => (model.whisper ? `whisper-${versionOf(model.id).replace(/^whisper-?/i, '')}` : model.id);
+const nameOf = (model: LocalModel) => (model.tiny ? `tinyasr-${languagesOf(model.id).join('-')}` : model.whisper ? `whisper-${versionOf(model.id).replace(/^whisper-?/i, '')}` : model.id);
 const whisperModel = (name: string, file: string, bytes: number, changed: number): LocalModel => ({
   id: name.split(sep).join('/'), short: '', whisper: true, name: whisperName(name), file, bytes, quant: quantOfWhisper(name), added: Math.floor(changed / 1000),
-  chats: false, transcribes: true, embeds: false, decides: false, decision: '', vision: false, visionFile: null, audioIn: true, audioOut: false, thinking: false, kind: '', pooling: 0, contextMax: 0, licence: 'mit',
+  chats: false, transcribes: true, reads: false, embeds: false, decides: false, decision: '', vision: false, visionFile: null, audioIn: true, audioOut: false, thinking: false, kind: '', pooling: 0, contextMax: 0, licence: 'mit',
 });
+const tinyModel = (name: string, file: string, bytes: number, changed: number): LocalModel => ({ ...whisperModel(name, file, bytes, changed), tiny: true, name: `TinyASR ${packName(name)}`, quant: 'INT4', licence: 'apache-2.0', languages: languagesOf(name) });
 const message = (error: unknown) => ((error as NodeJS.ErrnoException)?.code === 'ENOSPC' ? 'The disk is full. Make room, then download again. It goes on where it stopped.' : error instanceof Error ? error.message : String(error));
 
 /** Bytes that a program may still use on the drive of this folder. Without an answer there is no reason to stop. */
@@ -116,13 +122,14 @@ export class Library {
   models(): LocalModel[] {
     const root = this.folder();
     if (!existsSync(root)) return [];
-    const names = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((n) => /\.(gguf|bin)$/i.test(n));
+    const names = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((n) => /\.(gguf|bin|tzf\.gz)$/i.test(n));
     const models: LocalModel[] = [];
     for (const name of names) {
       const file = join(root, name);
       // A .base file marks a download that is still being joined.
       if (isVision(basename(name)) || isPiece(name) || existsSync(`${file}.base`)) continue;
-      const packed = name.toLowerCase().endsWith('.bin');
+      const tiny = name.toLowerCase().endsWith('.gz');
+      const packed = tiny || name.toLowerCase().endsWith('.bin');
       const vision = packed ? undefined : names.find((n) => dirname(n) === dirname(name) && isVision(basename(n)) && n.toLowerCase().endsWith('.gguf') && !existsSync(`${join(root, n)}.base`));
       const { size, mtimeMs } = statSync(file);
       const stamp = `${size}:${mtimeMs}:${vision}`;
@@ -131,8 +138,8 @@ export class Library {
       try {
         if (packed) {
           // Many programs name their files .bin, so those that are no model say nothing.
-          if (!isWhisperFile(file)) continue;
-          const model = whisperModel(name, file, size, mtimeMs);
+          if (!(tiny ? isPackFile(file) : isWhisperFile(file))) continue;
+          const model = (tiny ? tinyModel : whisperModel)(name, file, size, mtimeMs);
           this.#known.set(file, { stamp, model });
           models.push(model);
           continue;
@@ -143,15 +150,19 @@ export class Library {
         const decision = decisionOf(facts);
         const pooling = decision ? 0 : poolingOf(facts);
         const embeds = pooling > 0 && pooling < RANK;
+        // Without its second file it has no voice, and no other use.
+        const voice = voiceOf(String(kind), helper);
+        const reads = voice !== null;
+        if (!reads && isPart(String(kind))) continue;
         const { audioIn, audioOut, vision: sees } = vision ? abilities(helper) : { audioIn: false, audioOut: false, vision: false };
         const transcribes = !decision && isTranscriber([facts, helper], name, { audioIn, audioOut });
-        const chats = !embeds && !transcribes && (!decision || alsoWrites(decision));
+        const chats = !embeds && !transcribes && !reads && (!decision || alsoWrites(decision));
         const model: LocalModel = {
-          id: name.split(sep).join('/'), short: '', whisper: false, chats, transcribes, decides: decision !== '', decision, added: Math.floor(mtimeMs / 1000), file, visionFile: vision ? join(root, vision) : null, kind: String(kind ?? ''), pooling, embeds,
+          id: name.split(sep).join('/'), short: '', whisper: false, chats, transcribes, reads, ...(voice ? { voice } : {}), decides: decision !== '', decision, added: Math.floor(mtimeMs / 1000), file, visionFile: vision ? join(root, vision) : null, kind: String(kind ?? ''), pooling, embeds,
           name: String(facts['general.name'] ?? basename(name, '.gguf')),
           bytes: size + (vision ? statSync(join(root, vision)).size : 0),
           quant: quantOf(name), contextMax: Number(facts[`${kind}.context_length`] ?? 0),
-          ...(embeds || (decision && !chats) ? {} : { talk: talkOf(facts) ?? undefined }),
+          ...(embeds || reads || (decision && !chats) ? {} : { talk: talkOf(facts) ?? undefined }),
           audioIn, audioOut,
           vision: sees,
           // The LFM3 models that speak share a template with those that think, but always answer directly.
@@ -206,17 +217,19 @@ export class Library {
   async search(query: string, kind?: Kind, { sort = 'downloads', room }: { sort?: 'downloads' | 'updated'; room?: (bytes: number) => boolean } = {}): Promise<Repo[]> {
     const lists = await Promise.all((kind && TASKS[kind].length ? TASKS[kind] : ['']).map(async (task) => {
       const url = new URL('/api/models', this.hub);
-      url.search = new URLSearchParams([['filter', 'gguf'], ['search', query.trim()], ['sort', sort === 'updated' ? 'lastModified' : 'downloads'], ['limit', kind === 'speech' || room ? '100' : kind ? '60' : '40'], ...(task ? [['pipeline_tag', task]] : []), ...(kind === 'decisions' ? [['filter', DECISION_TAG]] : []),
+      url.search = new URLSearchParams([['filter', 'gguf'], ['search', query.trim()], ['sort', sort === 'updated' ? 'lastModified' : 'downloads'], ['limit', kind === 'voices' ? '1000' : kind === 'speech' || room ? '100' : kind ? '60' : '40'], ...(task ? [['pipeline_tag', task]] : []), ...(kind === 'decisions' ? [['filter', DECISION_TAG]] : []),
         ...['gguf', 'siblings', 'downloads', 'lastModified', 'pipeline_tag', 'tags'].map((field) => ['expand[]', field])] as string[][]).toString();
       return (await this.#json(url)) as Listed[];
     }));
     // Files with random weights, which engine developers use for their own tests.
-    const useful = lists.flat().filter(({ id }) => /testing/i.test(query) || !/-for-testing\b/i.test(id));
+    const useful = lists.flat().filter(({ id }) => /testing/i.test(query) || !/-for-testing\b/i.test(id))
+      // The most popular voices are for other programs. They would fill the list before the first one that runs here.
+      .filter((repo) => repo.pipeline_tag !== TASKS.voices[0] || (maySpeak(repo.gguf?.architecture) && repo.siblings?.some((f) => isVision(f.rfilename))));
     const rank = (repo: Listed) => (sort === 'updated' ? Date.parse(repo.lastModified ?? '') || 0 : (repo.downloads ?? 0));
     // Looking into files takes time, so only as many as can be shown.
     const found = useful.filter((repo) => !room || room(roughBytes(parametersOf(repo) ?? 0))).sort((a, b) => rank(b) - rank(a)).slice(0, 60);
     // Its files have another format, so the site does not list it with the others.
-    const whisper = !kind || kind === 'speech' ? await this.#whisper(query, kind) : [];
+    const whisper = !kind || kind === 'speech' ? (await Promise.all([this.#whisper(query, kind), this.#tiny(query, kind)])).flat() : [];
     const suitable = await Promise.all(found.map((repo) => this.#suits(repo).catch(() => false)));
     return [...whisper, ...found.filter((_, i) => suitable[i]).slice(0, 40).map((repo) => {
       const { id, downloads = 0, pipeline_tag, tags, lastModified } = repo;
@@ -235,7 +248,20 @@ export class Library {
     return page ? [{ id: WHISPER_PAGE, name: 'Whisper', publisher: 'OpenAI, whisper.cpp', downloads: page.downloads ?? 0, kind: 'speech', parameters: 37_800_000, ...(page.lastModified ? { updated: Date.parse(page.lastModified) } : {}) }] : [];
   }
 
+  /** The page of TinyASR, in the same way. */
+  async #tiny(query: string, kind?: Kind): Promise<Repo[]> {
+    const wanted = query.trim().toLowerCase();
+    if (wanted ? !`telegram tinyasr tiny asr ${TINY_PAGE}`.toLowerCase().includes(wanted) : kind !== 'speech') return [];
+    const page = await this.#json(new URL(`/api/models/${TINY_PAGE}`, this.hub)).catch(() => null) as Listed | null;
+    return page ? [{ id: TINY_PAGE, name: 'TinyASR', publisher: 'Telegram', downloads: page.downloads ?? 0, kind: 'speech', parameters: 63_000_000, ...(page.lastModified ? { updated: Date.parse(page.lastModified) } : {}) }] : [];
+  }
+
   async #suits({ id, gguf, siblings = [], pipeline_tag: task, tags = [] }: Listed): Promise<boolean> {
+    if (task === TASKS.voices[0]) {
+      // Many programs have files of the same kind that only they can read, so both are looked into.
+      const [main, sound] = [siblings.find((f) => /^[^/]+\.gguf$/.test(f.rfilename) && !isVision(f.rfilename)), siblings.find((f) => /^[^/]+\.gguf$/.test(f.rfilename) && isVision(f.rfilename))];
+      return Boolean(gguf?.architecture && main && sound) && voiceOf(gguf!.architecture!, await this.#facts(id, sound!.rfilename, GLANCE)) !== null;
+    }
     if (isForeign(task)) return false;
     const files = siblings.map((f) => f.rfilename).filter((n) => n.toLowerCase().endsWith('.gguf') && !n.includes('/') && !isPiece(n));
     const main = files.filter((n) => !isVision(n) && !isPatch(n));
@@ -277,17 +303,27 @@ export class Library {
   async repoFiles(repo: string): Promise<RepoFiles> {
     if (!/^\w[\w.-]*\/\w[\w.-]*$/.test(repo)) throw new Error('This is not a Hugging Face model name.');
     const [tree, page] = await Promise.all([
-      this.#json(new URL(`/api/models/${repo}/tree/main`, this.hub)) as Promise<{ path: string; size: number; lfs?: { oid: string } }[]>,
+      this.#json(new URL(`/api/models/${repo}/tree/main${repo === TINY_PAGE ? '/models' : ''}`, this.hub)) as Promise<{ path: string; size: number; lfs?: { oid: string } }[]>,
       this.#json(new URL(`/api/models/${repo}`, this.hub)).catch(() => null) as Promise<Listed | null>,
     ]);
     if (repo === WHISPER_PAGE) {
       const files = tree.filter((f) => f.lfs && isOffered(f.path)).map((f) => ({ path: f.path, quant: versionOf(f.path), bytes: f.size, sha256: f.lfs!.oid }));
-      return { files: files.sort((a, b) => a.bytes - b.bytes), helper: null, transcribes: true };
+      return { files: files.sort((a, b) => a.bytes - b.bytes), helper: null, transcribes: true, reads: false };
+    }
+    if (repo === TINY_PAGE) {
+      const files = tree.filter((f) => f.lfs && isPack(f.path)).map((f) => ({ path: f.path, quant: packName(f.path), bytes: f.size, sha256: f.lfs!.oid }));
+      return { files: files.sort((a, b) => a.quant.localeCompare(b.quant)), helper: null, transcribes: true, reads: false, tiny: true };
     }
     const all: RepoFile[] = tree
       .filter((f) => f.path.toLowerCase().endsWith('.gguf') && f.lfs && !isPiece(f.path))
       .map((f) => ({ path: f.path, quant: quantOf(f.path) || basename(f.path, '.gguf'), bytes: f.size, sha256: f.lfs!.oid }))
       .sort((a, b) => a.bytes - b.bytes);
+    const voiced = all.filter((f) => !isVision(f.path));
+    const sound = all.find((f) => isVision(f.path));
+    if (sound && voiced.length && page?.pipeline_tag === TASKS.voices[0]) {
+      const reads = voiceOf(page!.gguf?.architecture ?? '', await this.#facts(repo, sound.path)) !== null;
+      return { files: reads ? voiced : [], helper: reads ? { ...sound, vision: false, audioIn: false, audioOut: true } : null, transcribes: false, reads };
+    }
     // Files that differ only in compression are the same model, so one of each is read.
     const stem = (path: string) => path.slice(0, path.length - '.gguf'.length - quantOf(path).length);
     const main = all.filter((f) => !isVision(f.path) && !isPatch(f.path));
@@ -306,7 +342,7 @@ export class Library {
     const isSpeech = kindOf(page?.pipeline_tag) === 'speech' && !page?.tags?.includes(DECISION_TAG);
     // Without its second file such a model hears nothing, so the two always go together.
     const transcribes = files.length > 0 && (isTranscriber([...facts.values(), seen], files[0]!.path, can) || (isSpeech && can.audioIn && !can.audioOut));
-    return { files: (transcribes || isSpeech) && !helper?.audioIn ? [] : files, helper, transcribes };
+    return { files: (transcribes || isSpeech) && !helper?.audioIn ? [] : files, helper, transcribes, reads: false };
   }
 
   downloads(): Download[] {
@@ -317,10 +353,10 @@ export class Library {
     const id = `${repo}/${path}`;
     const running = this.#downloads.get(id);
     if (running && running.state !== 'failed' && running.state !== 'done') return;
-    const { files, helper, transcribes } = await this.repoFiles(repo);
+    const { files, helper, transcribes, reads } = await this.repoFiles(repo);
     const file = files.find((f) => f.path === path);
     if (!file) throw new Error('This file cannot run here, or is no longer on Hugging Face.');
-    const wanted = (withHelper || transcribes) && helper ? [helper, file] : [file];
+    const wanted = (withHelper || transcribes || reads) && helper ? [helper, file] : [file];
     const entry = {
       id, name: `${repo === WHISPER_PAGE ? 'Whisper' : repo.split('/')[1]?.replace(/[-_]GGUF$/i, '')} ${file.quant}`, repo, file: path, withHelper,
       modelId: `${repo.split('/')[1]}/${basename(path)}`, done: 0, speed: 0,
@@ -330,14 +366,22 @@ export class Library {
     this.changed('downloads');
     // Runs in the background. Progress and errors arrive as events.
     void this.#fetchAll(repo, wanted, entry).then(
-      () => { entry.state = 'done'; this.changed('models'); this.changed('downloads'); },
+      () => { entry.state = 'done'; this.#ended(entry, 'done'); this.changed('models'); this.changed('downloads'); },
       (error) => {
+        this.#ended(entry, entry.control.signal.aborted ? 'cancelled' : 'failed', message(error));
         if (entry.control.signal.aborted) { if (this.#downloads.get(id) === entry) this.#downloads.delete(id); }
         else this.#downloads.set(id, { ...entry, state: 'failed', error: message(error) } as typeof entry);
         this.changed('downloads');
       },
     );
   }
+
+  /** Written down for the page of the downloads. When the app closes, a download only pauses. */
+  #ended({ name, repo, file, withHelper, modelId, total }: Download, state: PastDownload['state'], error = '') {
+    if (this.#closing) return;
+    this.book.addDownload?.({ name, repo, file, withHelper, modelId, bytes: total, state, at: Date.now(), ...(state === 'failed' ? { error } : {}) });
+  }
+  #closing = false;
 
   cancel(id: string) {
     const entry = this.#downloads.get(id);
@@ -346,6 +390,7 @@ export class Library {
   }
 
   close() {
+    this.#closing = true;
     this.#downloads.forEach((d) => d.control.abort());
   }
 

@@ -8,12 +8,22 @@
   let owner: HTMLElement | null = null;
   let timer: ReturnType<typeof setTimeout>;
   let closed = 0;
+  /** Where the mouse came to a border, which is as long as the page. */
+  let mouse = { x: 0, y: 0 };
+  /** The border that was just dragged. The hint has been read by then. */
+  let dragged: Element | null = null;
+  const border = (one: Element | null) => one?.closest('[role=separator]') ?? null;
 
   function show() {
     if (!owner?.isConnected) return hide();
     box.showPopover();
     const at = owner.getBoundingClientRect();
     const { width, height } = box.getBoundingClientRect();
+    if (border(owner) && !owner.matches(':focus-visible')) {
+      left = Math.max(8, Math.min(mouse.x + 14, innerWidth - width - 8));
+      top = Math.max(8, Math.min(mouse.y + 16, innerHeight - height - 8));
+      return;
+    }
     left = Math.max(8, Math.min(at.left + at.width / 2 - width / 2, innerWidth - width - 8));
     // Above when there is no room below.
     top = at.bottom + 8 + height > innerHeight ? Math.max(8, at.top - height - 8) : at.bottom + 8;
@@ -27,6 +37,8 @@
   }
   function begin(target: EventTarget | null, wait: number) {
     const next = target instanceof Element ? target.closest<HTMLElement>('[title]') : null;
+    if (dragged && target instanceof Node && dragged.contains(target)) return;
+    if (!document.documentElement.classList.contains('drags')) dragged = null;
     if (owner && (target instanceof Node && owner.contains(target)) && (!next || next === owner || next.contains(owner))) return;
     hide();
     const title = next?.getAttribute('title');
@@ -41,7 +53,7 @@
 </script>
 
 <svelte:document
-  onpointerover={(e) => { if (e.pointerType !== 'touch') begin(e.target, WAIT); }} onpointerleave={hide} onpointerdowncapture={hide} onkeydowncapture={hide} onscrollcapture={hide}
+  onpointerover={(e) => { if (e.pointerType !== 'touch') { mouse = { x: e.clientX, y: e.clientY }; begin(e.target, WAIT); } }} onpointermove={(e) => { if (owner && border(owner)) mouse = { x: e.clientX, y: e.clientY }; }} onpointerleave={hide} onpointerdowncapture={(e) => { hide(); dragged = border(e.target as Element); }} onkeydowncapture={hide} onscrollcapture={hide}
   onfocusin={(e) => { if ((e.target as Element).matches(':focus-visible') && !(e.target as Element).matches('input, textarea, select')) begin(e.target, WAIT); }} onfocusout={hide} />
 <div class="tip" popover="manual" aria-hidden="true" bind:this={box} style:left="{left}px" style:top="{top}px">{words}</div>
 

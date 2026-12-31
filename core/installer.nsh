@@ -118,12 +118,13 @@
   RMDir "$INSTDIR"
   ${If} $UpdateMode <> 1
     !insertmacro HOME_FOLDER $R0
-    ; The engine and the window's cache can be made again. Chats and models cannot.
+    ; The engine, the packages for programs of skills and the window's cache can be made again. Chats and models cannot.
     ; Windows may hold files for a moment after the app was closed.
     ${For} $R1 1 10
       RMDir /r "$R0\engine"
       RMDir /r "$R0\window"
       RMDir /r "$R0\icons"
+      RMDir /r "$R0\box"
       ${IfNot} ${FileExists} "$R0\engine\*.*"
       ${AndIfNot} ${FileExists} "$R0\window\*.*"
         ${ExitFor}

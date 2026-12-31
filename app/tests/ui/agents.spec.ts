@@ -18,9 +18,10 @@ const steps = (page: Page) => page.getByRole('region', { name: 'Logs' }).getByRo
 /** Opens the page with a new agent, and loads the model. */
 async function make(page: Page, kind: string | RegExp) {
   await pickModel(page, 'Alpha 1B');
-  await expect(page.locator('[popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.locator('.bottom .line')).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator('[popovertarget=chat-model-menu] .name')).toHaveText('Alpha 1B', { timeout: 15_000 }); await expect(page.getByRole('region', { name: /^Loading / })).toHaveCount(0, { timeout: 15_000 });
   await openPage(page, 'Agents');
-  await button(page, kind).click();
+  // The empty one has a button of its own.
+  await button(page, String(kind) === '/^Empty/' ? 'New agent' : kind).click();
   await expect(page.getByRole('region', { name: 'Graph' })).toBeVisible();
 }
 async function ask(page: Page, text: string) {
@@ -242,8 +243,7 @@ test.describe('with refused forms', () => {
   test('tools: a web request, and an MCP server from the settings on its page', async ({ page }) => {
   test.slow();
   await make(page, /^Empty/);
-  await button(page, 'All agents').click();
-  await page.getByRole('radio', { name: 'Their tools' }).click();
+  await openPage(page, 'Tools');
   await button(page, 'calculate').click();
   await page.getByLabel('sum required').fill('6*7');
   await button(page, 'Test it').click();
@@ -267,7 +267,8 @@ test.describe('with refused forms', () => {
   await button(page, 'Save').click();
   await expect(page.getByRole('row', { name: /^harbour/ })).toContainText('2 tools', { timeout: 20_000 });
   await page.screenshot({ path: 'shots/agent-tools.png' });
-  await page.getByRole('radio', { name: 'Your agents' }).click();
+  await openPage(page, 'Agents');
+  if (await button(page, 'All agents').count()) await button(page, 'All agents').click();
   await button(page, 'agent').click();
   await button(page, 'Add').click();
   await button(page, /^harbour/).click();
@@ -291,6 +292,52 @@ test('the answer after a tool appears word by word', async ({ page, app }) => {
   expect(await chat(page).locator('.said').innerText()).not.toContain('last.');
   await expect(button(page, 'Stop run')).toBeVisible();
   await expect(chat(page).locator('.said')).toHaveText('First word, then the last.');
+});
+
+test('the canvas: two fingers zoom, borders are easy to take, and the graph stays readable under a high lower part', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 820 });
+  await make(page, /^Empty/);
+  const zoom = () => page.locator('.svelte-flow__viewport').evaluate((v) => Number(/scale\(([\d.]+)\)/.exec((v as HTMLElement).style.transform)![1]));
+  const canvas = (await page.locator('.svelte-flow').boundingBox())!;
+  await page.waitForTimeout(300);
+  // A pinch arrives as small turns of a wheel with Ctrl held.
+  await page.mouse.move(canvas.x + 200, canvas.y + 150);
+  const before = await zoom();
+  await page.keyboard.down('Control');
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, 3);
+  await expect.poll(zoom).toBeLessThan(before * 0.8);
+  for (let i = 0; i < 16; i++) await page.mouse.wheel(0, -3);
+  await expect.poll(zoom).toBeGreaterThan(before * 0.95);
+  await page.keyboard.up('Control');
+  // The bar with the headings moves the border too. Nothing is marked on the way.
+  await page.getByRole('button', { name: /^Logs/ }).click();
+  const dock = page.locator('.dock');
+  const high = async () => (await dock.boundingBox())!.height;
+  const marked = () => page.evaluate(() => getSelection()!.toString());
+  const bar = (await dock.locator('.steps > header').boundingBox())!;
+  const first = await high();
+  await page.mouse.move(bar.x + 200, bar.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(bar.x + 180, bar.y - 60, { steps: 4 });
+  expect(await marked()).toBe('');
+  await page.mouse.up();
+  expect(Math.abs((await high()) - first - 80)).toBeLessThan(8);
+  // The mouse rests on the line first, and then takes it a few pixels beside.
+  const line = (await dock.locator('> .handle').boundingBox())!;
+  await page.mouse.move(700, line.y + 6);
+  await page.waitForTimeout(100);
+  await page.mouse.move(700, line.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(700, 60, { steps: 4 });
+  expect(await marked()).toBe('');
+  await page.mouse.up();
+  // As high as it goes, there is still room for the graph, and no button lies over it.
+  await expect.poll(async () => Math.round((await page.locator('.canvas').boundingBox())!.height)).toBe(210);
+  await expect.poll(zoom).toBeGreaterThan(0.55);
+  await page.waitForTimeout(200);
+  const over = await page.evaluate(() => { const boxes = (s: string) => [...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect()); const canvas = document.querySelector('.canvas')!.getBoundingClientRect(); const nodes = boxes('.svelte-flow__node'); const buttons = boxes('.canvas .run, .canvas .bar'); return { hit: nodes.some((n) => buttons.some((b) => n.left < b.right && n.right > b.left && n.top < b.bottom && n.bottom > b.top)), inside: nodes.every((n) => n.top >= canvas.top && n.bottom <= canvas.bottom + 1) }; });
+  expect(over).toEqual({ hit: false, inside: true });
+  await page.screenshot({ path: 'shots/agent-low-canvas.png' });
 });
 
 test('the chat gets wider with the mouse and with the keys, and stays so', async ({ page }) => {

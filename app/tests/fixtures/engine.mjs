@@ -17,6 +17,8 @@ if (secret && option('-m').includes('crowded') && !process.argv.includes('-ng'))
   console.error('ggml_backend_cuda_buffer_type_alloc_buffer: failed to allocate');
   process.exit(1);
 }
+// A part of this one has no room on the graphics card.
+if (option('-m').includes('half') && !process.argv.includes('--device')) console.error('0.04.157.689 I load_tensors: offloaded 10/33 layers to GPU');
 // The driver of the graphics card crashes, as Windows reports it.
 if (option('-m').includes('Driver') && process.env.CUDA_VISIBLE_DEVICES !== '-1') process.exit(0xc0000005);
 /** A quiet 440 Hz WAV file. */
@@ -65,6 +67,15 @@ createServer(async (request, response) => {
   let body = '';
   for await (const chunk of request) body += chunk;
   if (request.url === '/v1/audio/speech') {
+    // Reads aloud: plain samples, longer for a longer text. It says where it runs in the length of a beat.
+    if (option('-m').includes('Voice')) {
+      const { voice, input, speed = 1, response_format: format } = JSON.parse(body);
+      if (format !== 'pcm' || !/^[ab][fm]_/.test(voice)) return response.writeHead(400, { 'Content-Type': 'application/json' }).end('{"error":{"message":"bad voice or format"}}');
+      if (input.includes('crash')) return process.exit(3);
+      await wait(input.includes('slowly') ? 400 : 10);
+      const samples = new Int16Array(Math.round((input.split(/\s+/).length * 4800) / speed)).fill(process.argv.includes('--no-mmproj-offload') ? 1000 : 2000);
+      return response.setHeader('Content-Type', 'audio/pcm;rate=24000;encoding=signed-int;bits=16').end(Buffer.from(samples.buffer));
+    }
     const { voice = 'female', input: said } = JSON.parse(body);
     if (!['female', 'male'].includes(voice)) return response.writeHead(400, { 'Content-Type': 'application/json' }).end(`{"error":{"message":"unknown voice ${voice}"}}`);
     response.setHeader('X-Test', encodeURIComponent(`${voice}:${said}`));
@@ -152,6 +163,9 @@ createServer(async (request, response) => {
   const { tools: given, tool_choice: choice } = JSON.parse(body);
   // For agents: calls what the last question asks for, such as 'call read_file {"path":"a.txt"}', and then repeats the results.
   const from = messages.findLastIndex((m) => m.role === 'user' && typeof m.content === 'string');
+  // A small model gets the result of a program in words.
+  const [, told] = /\(The program was run for this\. It said:\)\n([^\n]*)/.exec(String(messages[from]?.content ?? '')) ?? [];
+  if (told) return response.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(`data: ${JSON.stringify({ model: option('--alias'), choices: [{ delta: { content: `I got **${told}**.` } }] })}\n\ndata: [DONE]\n\n`);
   const orders = [...String(messages[from]?.content ?? '').matchAll(/call (\w+) (\{.*?\})/g)];
   if (orders.length && (given?.length || messages.some((m) => m.role === 'tool'))) {
     const results = messages.slice(from + 1).filter((m) => m.role === 'tool');
@@ -167,7 +181,7 @@ createServer(async (request, response) => {
     return response.end('data: [DONE]\n\n');
   }
   // Tools that only the page of the app gives. They change nothing until a question asks for a file or fits a skill.
-  const own = given?.length > 0 && given.every((t) => ['use_skill', 'create_file'].includes(t.function.name));
+  const own = given?.length > 0 && given.every((t) => ['use_skill', 'create_file', 'run_skill_program', 'install_package', 'web_search', 'read_web_page', 'youtube_video', 'weather', 'current_time', 'calculate'].includes(t.function.name));
   if ((given?.length && !own) || choice === 'none') {
     const free = choice !== 'none';
     // Like the real one.

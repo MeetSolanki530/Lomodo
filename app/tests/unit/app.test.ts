@@ -20,7 +20,7 @@ beforeEach(async () => {
   [name, asked] = ['', []];
   saved = new Map();
   let emit: (event: AppEvent) => void = () => {};
-  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, thinkTokens: 0, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, callPace: 1, windowsVoice: '', voice: '', readAloud: false, theme: 'system', accent: 'green', iconAccent: '', cliAccent: '', tint: 'normal', textSize: 'medium' as const, chatWidth: 'narrow' as const, font: 'atkinson' as const, contrast: false, messageStyle: 'standard' as const, times: false, userName: 'User', startModel: '', sidebar: true, dictation: false, dictationKeys: 'ctrl+win', dictationModel: '', dictationLanguage: '', startup: false, autoLoad: true, tray: false, learn: true, updates: true };
+  let settings: Settings = { port: 8080, network: false, key: 'k', folder: '', context: 4096, idleMinutes: 10, runOn: 'auto' as const, thinkTokens: 0, efforts: {}, hearing: 'normal' as const, microphone: '', thinkingSound: 'bells' as const, callThinks: false, callMusic: true, captions: true, callPace: 1, windowsVoice: '', voice: '', readAloud: false, theme: 'system', accent: 'green', iconAccent: '', cliAccent: '', tint: 'normal', textSize: 'medium' as const, chatWidth: 'narrow' as const, font: 'atkinson' as const, contrast: false, messageStyle: 'standard' as const, times: false, userName: 'User', startModel: '', sidebar: true, dictation: false, dictationKeys: 'ctrl+win', dictationModel: '', dictationLanguage: '', startup: false, apiStart: true, welcomed: true, chatTools: [], toolsAsk: true, autoLoad: true, tray: false, learn: true, season: true, updates: true };
   backend = {
     onEvent(listener) { emit = tell = listener; return () => {}; },
     chats: async () => [...saved.values()].map(({ messages: _, ...rest }) => rest),
@@ -30,6 +30,7 @@ beforeEach(async () => {
     removeChat: async (id: string) => void saved.delete(id),
     settings: async () => settings,
     saveSettings: async (next: Partial<Settings>) => { if (next.port && next.port < 1024) throw new Error('bad port'); settings = { ...settings, ...next }; },
+    chatTools: async () => [{ key: 'own/weather', name: 'weather', description: 'w', risky: true, from: 'own' }, { key: 'own/calculate', name: 'calculate', description: 'c', risky: false, from: 'own' }, { key: 'http/send_mail', name: 'send_mail', description: 'm', risky: true, from: 'http' }],
     load: async (id: string) => emit(status(id)),
     unload: async () => emit(status(null)),
     async *streamChat({ messages }: ChatRequest) {
@@ -218,15 +219,131 @@ describe('App', () => {
     await app.pick('mail');
     await app.pick('off');
     await app.send('Hi', { files: [{ name: 'a.txt', text: 'x' }] });
-    expect(asked[0]).toMatchObject({ skills: ['mail'], project: 'p', choose: true, learn: true, makes: false });
+    expect(asked[0]).toMatchObject({ skills: ['mail'], project: 'p', choose: 'auto', learn: true, makes: false });
     expect(app.screen).toBe('chat');
     expect(app.chat).toMatchObject({ project: 'p', skills: ['mail', 'auto'], messages: [{ files: [{ name: 'a.txt' }] }, { skills: ['mail', 'auto'], read: 1 }] });
     await app.send('Make a file of it');
     // The name of the chat is asked for without all this.
-    expect(asked.findLast((a) => a.learn)).toMatchObject({ skills: ['mail', 'auto'], choose: false, makes: true });
+    expect(asked.findLast((a) => a.learn)).toMatchObject({ skills: ['mail', 'auto'], makes: true });
+    expect(asked.findLast((a) => a.learn)!.choose).toBeUndefined();
     expect(app.chat!.messages.at(-1)!.read).toBeUndefined();
     await app.openChat(null);
     expect(app.chosen).toEqual([]);
+  });
+  it('shows the progress of a download, but does not pull anybody back who went on', async () => {
+    let ready = () => {};
+    backend.download = () => new Promise<void>((done) => { ready = done; });
+    app.screen = 'models';
+    let going = app.download('a/b', 'c.gguf', false);
+    ready();
+    await going;
+    expect(app.screen).toBe('history');
+    app.screen = 'models';
+    going = app.download('a/b', 'c.gguf', false);
+    app.screen = 'transcribe';
+    ready();
+    await going;
+    expect(app.screen).toBe('transcribe');
+  });
+  it('follows a skill that is named in the middle of a sentence', async () => {
+    const skill = { description: '', licence: '', needs: '', text: '', tokens: 1, files: [], from: 'own' as const, on: true, auto: false, version: 1, changed: 0 };
+    tell({ type: 'skills', skills: [{ ...skill, name: 'personal-humanizer' }, { ...skill, name: 'mail-check' }] });
+    await app.send('use /personal humanizer skill on this: "sorry"');
+    expect(app.chat!.skills).toEqual(['personal-humanizer']);
+    expect(app.chat!.messages[1]).toMatchObject({ skills: ['personal-humanizer'] });
+  });
+  it('offers the tools that are switched on, for the model to choose, and asks before the internet is used', async () => {
+    const asked: ChatRequest[] = [];
+    const used: unknown[] = [];
+    backend.tryTool = async (use, input) => { used.push([use.name, input]); return { text: 'Rain' }; };
+    let told: string | null | undefined;
+    backend.streamChat = async function* (request) {
+      asked.push(request);
+      if (/story/.test(request.messages.at(-1)!.text) || request.messages.at(-1)!.text === REQUEST) { yield { type: 'text', text: 'ok' }; return; }
+      yield { type: 'step', step: { tool: 'own/weather', input: 'place: Pune', state: 'runs', ms: 0 } };
+      told = await request.run!('own/weather', { place: 'Pune' }, (change) => { Object.assign(app.chat!.messages.at(-1)!.steps!.at(-1)!, change); });
+      yield { type: 'stepped', change: { state: told === null ? 'refused' : undefined, ms: 5 } };
+      yield { type: 'text', text: 'ok' };
+    };
+    await app.change({ chatTools: ['own/weather', 'own/calculate'], toolsAsk: true });
+    await app.send('Tell me a story about a fox');
+    expect(asked[0]!.uses).toEqual(['own/weather', 'own/calculate']);
+    const asks = async () => { for (let i = 0; i < 100 && app.chat!.messages.at(-1)!.steps?.at(-1)?.state !== 'asks'; i++) await new Promise((r) => setTimeout(r, 2)); };
+    let going = app.send('Will it rain in Pune?');
+    await asks();
+    expect(used).toEqual([]);
+    await app.allow(false);
+    await going;
+    expect([told, used, asked.findLast((a) => a.uses)!.uses]).toEqual([null, [], ['own/weather', 'own/calculate']]);
+    going = app.send('And will it rain in Goa?');
+    await asks();
+    await app.allow(true, 'own/weather');
+    await going;
+    expect([told, used.length, app.chat!.tools]).toEqual(['Rain', 1, ['own/weather']]);
+    // Now it is always allowed in this chat, also for a question that does not look like it.
+    await app.send('Go on');
+    expect(used).toHaveLength(2);
+    // Picked for one question, the model begins with it. Something that changes things still asks.
+    await app.openChat(null);
+    await app.pickTool('own/weather');
+    await app.send('Goa', { must: ['own/weather'] });
+    expect(asked.findLast((a) => a.uses)).toMatchObject({ must: ['own/weather'], uses: ['own/weather', 'own/calculate'] });
+    expect(used).toHaveLength(3);
+  });
+  it('keeps a waiting question when the open chat is pressed again, and says so when another one is opened', async () => {
+    backend.tryTool = async () => ({ text: 'Rain' });
+    backend.streamChat = async function* (request, signal) {
+      if (!request.uses?.length) { yield { type: 'text', text: 'ok' }; return; }
+      yield { type: 'thinking', text: 'hm' };
+      yield { type: 'text', text: 'I look it up.' };
+      yield { type: 'step', step: { tool: 'own/weather', input: '', state: 'runs', ms: 0 } };
+      let change: ((c: object) => void) | undefined;
+      const work = request.run!('own/weather', {}, (c) => change?.(c));
+      change = (c) => { Object.assign(app.chat!.messages.at(-1)!.steps!.at(-1)!, c); };
+      yield { type: 'stepped', change: { state: 'asks' } };
+      const told = await work;
+      signal?.throwIfAborted();
+      yield { type: 'stepped', change: { state: told === null ? 'refused' : undefined, ms: 5 } };
+      yield { type: 'text', text: ' It rains.' };
+    };
+    await app.change({ chatTools: ['own/weather'], toolsAsk: true });
+    const asks = async () => { for (let i = 0; i < 200 && app.chat?.messages.at(-1)?.steps?.at(-1)?.state !== 'asks'; i++) await new Promise((r) => setTimeout(r, 2)); };
+    let going = app.send('Will it rain in Pune?');
+    await asks();
+    const { id } = app.chat!;
+    app.screen = 'settings';
+    await app.openChat(id);
+    expect([app.screen, app.replying, app.chat!.messages[1]!.steps![0]!.state]).toEqual(['chat', true, 'asks']);
+    await new Promise((r) => setTimeout(r, 150));
+    await app.allow(true);
+    await going;
+    // The time of the person is not the time of the answer, and the step stands where it came.
+    const [, answer] = saved.get(id)!.messages as [Message, Message];
+    expect(answer).toMatchObject({ text: 'I look it up. It rains.', steps: [{ at: 'I look it up.'.length }] });
+    expect(answer.tookMs).toBeLessThan(120);
+    expect(answer.thinkingMs).toBeLessThan(120);
+    going = app.send('And will it rain in Goa?');
+    await asks();
+    await app.openChat(null);
+    await going;
+    expect(saved.get(id)!.messages[3]).toMatchObject({ end: 'stopped', steps: [{ state: 'unused' }] });
+  });
+  it('tells what was done: a chat deleted or copied, and the API switched off', async () => {
+    await app.send('First');
+    const { id } = app.chat!;
+    await app.branch(app.chat!.messages[1]!.id);
+    await app.removeChat(id);
+    tell({ ...status('m'), status: { ...app.status!, paused: true } } as AppEvent);
+    expect(app.toasts.list.map((t) => t.text)).toEqual(['You go on in a new branch.', 'First is deleted.', 'The API is off.']);
+  });
+  it('gives the tools of a project to all of its chats, and none to a character by itself', async () => {
+    const asked: ChatRequest[] = [];
+    backend.streamChat = async function* (request) { asked.push(request); yield { type: 'text', text: 'ok' }; };
+    await app.change({ chatTools: ['own/calculate'] });
+    tell({ type: 'projects', projects: [{ id: 'p', name: 'Boat', colour: '#000000', instructions: '', skills: [], tools: ['own/weather'], files: [] }] });
+    await app.openProject('p');
+    await app.send('Hello');
+    expect(asked[0]!.uses).toEqual(['own/weather', 'own/calculate']);
   });
   it('keeps a rating with the answer, and takes it back', async () => {
     const rated: unknown[] = [];
@@ -263,7 +380,7 @@ describe('App', () => {
     expect(app.chat!.messages).toHaveLength(4);
     await app.ask(messages[2]!.id, ' Second, better? ', true);
     expect(app.chat!.id).not.toBe(id);
-    expect(saved.get(app.chat!.id)).toMatchObject({ title: 'First? (2)', messages: [{ text: 'First?' }, { text: 'answer' }, { text: 'Second, better?' }, { text: 'answer' }] });
+    expect(saved.get(app.chat!.id)).toMatchObject({ title: 'Branch: First?', messages: [{ text: 'First?' }, { text: 'answer' }, { text: 'Second, better?' }, { text: 'answer' }] });
     expect(saved.get(id)!.messages.map((m) => m.text)).toEqual(['First?', 'answer', 'Second?', 'answer']);
     await app.openChat(id);
     await app.ask(app.chat!.messages[0]!.id, 'Else?');
@@ -274,10 +391,10 @@ describe('App', () => {
     await app.send('Second?');
     const { id, messages } = app.chat!;
     await app.branch(messages[1]!.id);
-    expect(saved.get(app.chat!.id)).toMatchObject({ title: 'First? (2)', messages: [{ text: 'First?' }, { text: 'answer' }] });
+    expect(saved.get(app.chat!.id)).toMatchObject({ title: 'Branch: First?', messages: [{ text: 'First?' }, { text: 'answer' }] });
     expect(app.chat!.messages[0]!.id).not.toBe(messages[0]!.id);
     await app.branch(app.chat!.messages[1]!.id);
-    expect(app.chat!.title).toBe('First? (3)');
+    expect(app.chat!.title).toBe('Branch: First? 2');
     expect(saved.get(id)!.messages).toHaveLength(4);
     expect(app.chats).toHaveLength(3);
   });

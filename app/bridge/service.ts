@@ -6,16 +6,22 @@ import { join } from 'node:path';
 import { type Duplex, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { AgentCalls } from '../src/lib/backend/agents.ts';
-import type { AppEvent, Calls, Character, Download, Settings, Status } from '../src/lib/backend/types.ts';
+import type { AppEvent, Calls, Character, ChatTool, Download, Settings, Status } from '../src/lib/backend/types.ts';
 import { fitOf } from '../src/lib/format.ts';
 import { identity } from '../src/lib/identity.ts';
 import { version } from '../src/lib/releases.ts';
+import { FOR_CHATS, callNames, keyOf, useOf } from '../src/lib/tools.ts';
 import { AgentApi } from './agents/api.ts';
 import { AgentDesk } from './agents/desk.ts';
+import { ownTools } from './agents/own.ts';
 import { Awake } from './awake.ts';
 import { Engine } from './engine/engine.ts';
+import { engineFacts, memoryOf } from './engine/facts.ts';
 import { refuse } from './api/live.ts';
 import { Files } from './api/files.ts';
+import { Box } from './box.ts';
+import { Programs } from './programs.ts';
+import { neededOf, placeStarters } from './starters.ts';
 import { Reader } from './api/reader.ts';
 import { Gateway } from './api/gateway.ts';
 import { Library, type LocalModel } from './models/library.ts';
@@ -27,6 +33,8 @@ import { Dictation } from './dictation.ts';
 import { Store, checkSettings, createKey } from './store.ts';
 import { Skills, filesIn } from './skills.ts';
 import { SkillApi } from './api/skills.ts';
+import { pack, wishOf } from './api/speech.ts';
+import { VOICE_RATE } from './engine/voice.ts';
 import { CharacterApi } from './api/characters.ts';
 import { checkCharacter, shortFrom } from './characters.ts';
 import { briefed } from './briefing.ts';
@@ -38,7 +46,7 @@ export const homeFolder = () => process.env.APP_HOME ?? join(homedir(), identity
 
 /** Everything the app keeps is in one folder of the user, one subfolder per job. */
 export function folders(home = homeFolder()) {
-  const all = { data: join(home, 'data'), models: join(home, 'models'), engine: join(home, 'engine'), logs: join(home, 'logs'), skills: join(home, 'skills') };
+  const all = { data: join(home, 'data'), models: join(home, 'models'), engine: join(home, 'engine'), logs: join(home, 'logs'), skills: join(home, 'skills'), box: join(home, 'box') };
   Object.values(all).forEach((folder) => mkdirSync(folder, { recursive: true }));
   return all;
 }
@@ -106,10 +114,12 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
   const store = new Store(join(home.data, 'app.db'), { folder: home.models });
   const listeners = new Set<ServerResponse>();
   const visible = ({ file: _, visionFile: __, kind: ___, pooling: ____, decision: _____, added: ______, ...model }: LocalModel) => model;
+  const starters = join(home.data, 'starters.txt');
+  const withNeeds = (models: LocalModel[]) => { const needed = neededOf(starters, models); return models.map((m) => ({ ...visible(m), ...(needed.has(m.id) ? { needed: true } : {}) })); };
   const make = {
-    status: (): AppEvent => ({ type: 'status', status: engine.status }),
+    status: (): AppEvent => ({ type: 'status', status: { ...engine.status, voice: engine.voice.status } }),
     downloads: (): AppEvent => ({ type: 'downloads', downloads: library.downloads() }),
-    models: (): AppEvent => ({ type: 'models', models: library.models().map(visible) }),
+    models: (): AppEvent => ({ type: 'models', models: withNeeds(library.models()) }),
     settings: (): AppEvent => ({ type: 'settings', settings: store.settings() }),
     update: (): AppEvent => ({ type: 'update', update: updater.news }),
     skills: (): AppEvent => ({ type: 'skills', skills: skills.all() }),
@@ -121,7 +131,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
   let drawn = '';
   const menu = () => {
     if (!onMenu || !built) return;
-    const now = trayMenu({ status: engine.status, models: library.models(), settings: store.settings() });
+    const now = trayMenu({ status: engine.status, models: library.models().filter((m) => !m.reads), settings: store.settings() });
     const text = JSON.stringify(now);
     if (text !== drawn) onMenu(now);
     drawn = text;
@@ -158,6 +168,10 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
     listeners.forEach((listener) => listener.write(line));
   };
   const skills = new Skills(home.skills, sharedSkills(), store, () => send('skills'));
+  const programs = new Programs(new Box(home.box), skills);
+  /** Programs of skills that run for a chat now. */
+  const running = new Map<string, AbortController>();
+  const keepFile = (name: string, data: Buffer) => { const [, plain = name, type = 'txt'] = /^(.+)\.([^.]+)$/.exec(name) ?? []; const file = freeFile(plain, type); writeFileSync(file, data); return file; };
   const reader = new Reader();
   const updater = new Updater(join(homeFolder(), 'updates'), () => send('update'), onInstall);
   if (onInstall) updater.watch(() => store.settings().updates);
@@ -172,7 +186,10 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
   gateway.wake = async () => { if (gateway.resting) await load(gateway.resting, 'bring'); };
   const setup: Setup = new Setup(home.engine, (progress) => engine.report(progress));
   const library: Library = new Library(() => store.settings().folder, send, undefined, undefined, store);
+  try { for (const name of placeStarters(starters, store.settings().folder, () => library.models().some((m) => m.transcribes))) log.add('app', `Speech model of the installer: ${name}`); } catch (error) { log.add('app', `The speech models of the installer could not be copied: ${(error as Error).message}`, 'warn'); }
   built = true;
+  // A command in a terminal such as "lomodo serve" is there for the API, so it always answers.
+  if (window && !store.settings().apiStart) engine.pause(true);
   const inside = { 'x-lomodo-inside': gateway.inside };
   // Agents ask the model through the public API of the app, so loading, waking and errors are the same as for everybody.
   const agents = new AgentDesk(join(home.data, 'app.db'), {
@@ -191,6 +208,8 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
     senses: (id) => { const model = library.models().find((m) => m.id === (id || (engine.status.modelId ?? engine.status.resting))); return model ? { sees: model.vision, hears: model.audioIn } : null; },
     context: () => engine.status.context || store.settings().context,
     skills,
+    programs,
+    keep: keepFile,
   }, (name) => gateway.idOf(name));
   dictation = new Dictation({
     settings: () => store.settings(), models: () => library.models(), current: () => engine.status.modelId ?? engine.status.resting,
@@ -220,6 +239,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
   engine.keeps = (id) => dictate.keeps(id);
   engine.held = (id = '') => (dictate.speaking && !dictate.keeps(id) ? strings.dictation.inUse : '');
   const contextNow = () => engine.status.context || store.settings().context;
+  gateway.voice = engine.voice;
   gateway.skills = new SkillApi(skills, contextNow);
   gateway.characters = new CharacterApi(store, keepCharacter, (id) => { store.removeCharacter(id); send('characters'); }, (id) => library.models().find((m) => m.id === id)?.short ?? null, (name) => gateway.idOf(name));
   gateway.agents = new AgentApi(agents, store, gateway.say);
@@ -232,6 +252,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
     download: (repo, file, helper) => library.download(repo, file, helper),
     cancelDownload: (id) => library.cancel(id),
     async removeModel(id) {
+      if (neededOf(starters, library.models()).has(id)) throw new Error(strings.downloads.needed);
       if (engine.status.modelId === id) await engine.stop();
       library.remove(id);
       const settings = store.settings();
@@ -239,6 +260,19 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
     },
     nameModel: (id, name) => library.rename(id, name),
     load: (id) => load(id),
+    async loadVoice(id) {
+      const model = library.models().find((m) => m.id === id && m.reads);
+      if (!model) throw new Error('This voice is no longer on this PC.');
+      await engine.voice.load(model);
+      log.add('app', `${model.name} is loaded for reading aloud, ${engine.voice.status.place === 'gpu' ? 'graphics card' : 'processor'}`);
+    },
+    async stopVoice() {
+      // It may still be starting. What is read here was ended by the page, which takes a moment.
+      for (let i = 0; i < 200 && engine.voice.status.state === 'starting'; i++) await new Promise((done) => setTimeout(done, 100));
+      for (let i = 0; i < 15 && engine.voice.busy; i++) await new Promise((done) => setTimeout(done, 100));
+      if (engine.voice.busy) throw new Error('The voice is reading for another program. Try again when it has finished.');
+      await engine.voice.stop();
+    },
     unload() { const held = engine.held(); if (held) throw new Error(held); return engine.stop(); },
     setUpEngine() { void setup.start().then(() => engine.start()); },
     chats: () => store.chats(),
@@ -283,6 +317,17 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
       skills.remove(name);
       renamed(name, null);
     },
+    async chatTools(connect): Promise<ChatTool[]> {
+      const own = ownTools.filter((t) => FOR_CHATS.includes(t.name)).sort((a, b) => FOR_CHATS.indexOf(a.name) - FOR_CHATS.indexOf(b.name));
+      const servers = agents.book.servers();
+      // One slow server does not keep the others waiting. Its tools come the next time.
+      if (connect) await Promise.race([Promise.allSettled(servers.map((s) => agents.servers.connect(s.id))), new Promise((done) => setTimeout(done, 6000))]);
+      return [
+        ...own.map(({ name, description, risky }): ChatTool => ({ key: `own/${name}`, name, description, risky, from: 'own' })),
+        ...agents.book.httpTools().map(({ name, description, method }): ChatTool => ({ key: `http/${name}`, name, description, risky: method !== 'GET', from: 'http' })),
+        ...servers.flatMap((s) => { const live = agents.servers.state(s.id); return live.state === 'ready' ? live.tools.map((t): ChatTool => ({ key: keyOf(t), name: t.name, description: t.description, risky: true, from: 'mcp', server: s.name })) : []; }),
+      ];
+    },
     lookAtSkill: (files) => skills.look(files),
     async pickSkill() {
       if (!onFolder) return 'browser';
@@ -293,6 +338,17 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
     addSkill: (draft, on) => skills.add(draft, on),
     addSkillFile: (name, { path, data }) => skills.addFile(name, path, Buffer.from(data, 'base64')),
     removeSkillFile: (name, path) => skills.removeFile(name, path),
+    async useProgram(id, tool, input, given) {
+      const control = new AbortController();
+      running.set(id, control);
+      try { return await programs.use(tool, (input ?? {}) as Record<string, unknown>, skills.all().filter((s) => s.on).map((s) => s.name), { owner: 'chat', given, save: keepFile }, control.signal); }
+      // Without what the program said, because that may be private.
+      catch (error) { if (!control.signal.aborted) log.add('app', `A program of a skill failed: ${(error as Error).message.split('\n')[0]}`, 'warn'); throw error; }
+      finally { running.delete(id); }
+    },
+    stopProgram(id) { running.get(id)?.abort(); },
+    removePackage: (kind, name) => programs.box.remove(kind, name),
+    async clearPackages() { await programs.box.clear(); log.add('app', 'The packages for programs of skills are deleted'); },
     exportSkill(name) {
       const file = freeFile(name, 'zip');
       writeFileSync(file, skills.pack(name));
@@ -320,6 +376,11 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
     embed: (texts) => engine.embed(texts),
     decide: (state, questions) => engine.decide({ state, questions }),
     windowsVoices: () => reader.voices(),
+    downloadHistory: () => store.pastDownloads(),
+    forgetDownload: (id) => store.forgetDownload(id),
+    engineFacts: () => engineFacts(engine.root(), home.box),
+    enginePrograms: () => memoryOf(engine.programs(library.models())),
+    openEngine() { spawn('explorer.exe', [engine.root()], { detached: true, stdio: 'ignore' }).unref(); },
     async overview() {
       await engine.measure();
       return { status: engine.status, downloads: library.downloads() };
@@ -330,7 +391,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
     stopUpdate: () => updater.stop(),
     installUpdate: () => updater.start(),
     openLogs() { spawn('explorer.exe', [home.logs], { detached: true, stdio: 'ignore' }).unref(); },
-    pauseApi(on) { if (engine.status.paused !== on) log.add('app', on ? 'The API is paused' : 'The API goes on'); engine.pause(on); },
+    pauseApi(on) { if (engine.status.paused !== on) log.add('app', on ? 'The API is switched off' : 'The API is switched on'); engine.pause(on); },
     openFolder() { spawn('explorer.exe', [store.settings().folder], { detached: true, stdio: 'ignore' }).unref(); },
   };
 
@@ -359,6 +420,18 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
     send('projects');
   }
 
+  /** Tools as the model gets them. One that is gone or whose server does not start is left out, and the log says so. */
+  async function offersOf(body: string): Promise<Record<string, unknown>[]> {
+    const { uses = [], must = [] } = JSON.parse(body) as { uses?: string[]; must?: string[] };
+    const names = [...callNames(uses)].filter(([, key]) => !must.length || must.includes(key));
+    const offers = await Promise.all(names.map(async ([name, key]) => {
+      if (key.startsWith('own/') && !FOR_CHATS.includes(useOf(key).name)) return null;
+      try { const { description, schema } = await agents.runner.info(useOf(key)); return { type: 'function', function: { name, description, parameters: schema } }; }
+      catch (error) { log.add('app', `${name}: ${(error as Error).message}`, 'warn'); return null; }
+    }));
+    return offers.filter((o) => o !== null);
+  }
+
   // Every second while an answer is written, otherwise every four.
   let tick = 0;
   const awake = new Awake();
@@ -366,7 +439,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
     const slow = ++tick % 4 === 0;
     // Also when the page is closed, because other apps can still use the API.
     void engine.guard();
-    awake.tick(gateway.busy || engine.active > 0 || agents.runner.working || updater.news.state === 'downloading' || library.downloads().some((d) => d.state === 'downloading' || d.state === 'checking'));
+    awake.tick(gateway.busy || engine.active > 0 || engine.voice.busy || agents.runner.working || updater.news.state === 'downloading' || library.downloads().some((d) => d.state === 'downloading' || d.state === 'checking'));
     if (!listeners.size) return;
     if (slow || engine.active) void engine.measure();
     if (slow) send('models');
@@ -453,7 +526,11 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
       };
       if (request.url === '/transcribe' && request.method === 'POST' && request.headers['content-type'] === 'audio/wav') {
         const sound = await readBody(request);
-        return await whileOpen(async (signal) => reply(200, { text: await engine.transcribe(sound, signal) }));
+        return await whileOpen(async (signal) => reply(200, { text: await engine.transcribe(sound, signal, String(request.headers['x-language'] ?? '')) }));
+      }
+      if (request.url === '/pack' && request.method === 'POST' && request.headers['content-type'] === 'audio/wav') {
+        const wav = await readBody(request, 512 * 1024 * 1024);
+        return void response.writeHead(200, { 'Content-Type': 'audio/mpeg' }).end(await pack(wav.subarray(44), 'mp3', wav.readUInt32LE(24)));
       }
       if (request.method !== 'POST' || !request.headers['content-type']?.startsWith('application/json')) return reply(405, { error: { message: 'Not allowed.' } });
       const body = (await readBody(request)).toString('utf8');
@@ -471,9 +548,30 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
           await pipeline(Readable.fromWeb(answer.body as never), response);
         });
       }
+      if (request.url === '/read') {
+        // It has a process of its own, so it does not count as work of the model in use.
+        const control = new AbortController();
+        response.once('close', () => control.abort());
+        const { model: id, ...wish } = JSON.parse(body) as { model: string; input: string; voice: string; speed: number };
+        const model = library.find(id);
+        const began = Date.now();
+        try {
+          for await (const piece of engine.voice.speak(model, wishOf(model, wish), control.signal)) {
+            if (!response.headersSent) response.writeHead(200, { 'Content-Type': `audio/pcm;rate=${VOICE_RATE}` });
+            response.write(piece);
+          }
+          log.add('app', `Text to speech, ${((Date.now() - began) / 1000).toFixed(1)} s, ${engine.voice.status.place === 'gpu' ? 'graphics card' : 'processor'}`);
+          return void response.end();
+        } catch (error) {
+          if (control.signal.aborted) return;
+          // The sound has begun already. A cut connection tells the page that something is missing.
+          if (response.headersSent) { log.add('app', `Text to speech: ${(error as Error).message}`, 'error'); return void response.destroy(); }
+          throw error;
+        }
+      }
       if (request.url === '/chat' || request.url === '/speech') {
         return await whileOpen(async (signal) => {
-          const answer = request.url === '/chat' ? await engine.chat(briefed({ store, skills }, body, contextNow()), signal) : await (({ input, voice, live }: { input?: unknown; voice?: unknown; live?: unknown }) => engine.speak(String(input ?? ''), signal, { live: live === true, ...(typeof voice === 'string' && voice ? { voice } : {}) }))(JSON.parse(body));
+          const answer = request.url === '/chat' ? await engine.chat(briefed({ store, skills }, body, contextNow(), await offersOf(body)), signal) : await (({ input, voice, live }: { input?: unknown; voice?: unknown; live?: unknown }) => engine.speak(String(input ?? ''), signal, { live: live === true, ...(typeof voice === 'string' && voice ? { voice } : {}) }))(JSON.parse(body));
           response.writeHead(answer.status, { 'Content-Type': answer.headers.get('content-type') ?? 'application/json' });
           await pipeline(Readable.fromWeb(answer.body as never), response);
         });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { App } from '../../lib/app.svelte.ts';
   import type { Chat } from '../../lib/backend/types.ts';
   import { writesSpeech } from '../../lib/endpoints.ts';
@@ -10,7 +11,7 @@
   import Waves from './Waves.svelte';
 
   /** One call that is kept: what was said and when, with the sound of the person. */
-  let { app, id }: { app: App; id: string } = $props();
+  let { app, id, again }: { app: App; id: string; /** The button for the next call. */ again: Snippet } = $props();
   const text = strings.talk;
   let chat = $state<Chat | null>(null);
   let writing = $state<AbortController | null>(null);
@@ -40,6 +41,7 @@
       {#if writing}<button onclick={() => writing?.abort()}>{strings.transcribe.stop}</button>
       {:else if unwritten}<button class="opener" disabled={!canWrite} title={canWrite ? text.writeHelp : text.writeNeeds} onclick={write}><Icon name="transcribe" />{text.write}</button>{/if}
       <button class="opener" title={text.goOnHelp} onclick={() => app.goOnAsChat(id)}><Icon name="chat" />{text.goOn}</button>
+      {@render again()}
       <button class="plain icon" aria-label={text.remove} title={text.remove} onclick={() => (asking = true)}><Icon name="remove" /></button>
     </header>
     {#if asking}<div class="ask" role="alertdialog" aria-label={text.sure}><span>{text.sure}</span><button class="danger" onclick={() => app.removeChat(id)}>{strings.chats.remove}</button><button onclick={() => (asking = false)}>{strings.chats.keep}</button></div>{/if}

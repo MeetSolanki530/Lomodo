@@ -1,10 +1,12 @@
 <script lang="ts">
   import { looks, tints } from '../lib/accent.ts';
   import { languageName } from '../lib/call/languages.ts';
+  import { heardBy, writerFor } from '../lib/heard.ts';
   import { type Snippet, onMount } from 'svelte';
   import Choice from '../components/Choice.svelte';
   import Progress from '../components/Progress.svelte';
   import Colours from '../components/Colours.svelte';
+  import EngineInfo from '../components/EngineInfo.svelte';
   import Logs from '../components/Logs.svelte';
   import Icon from '../components/Icon.svelte';
   import Sign from '../components/Sign.svelte';
@@ -12,7 +14,10 @@
   import type { Settings } from '../lib/backend/types.ts';
   import { gigabytes, thousands } from '../lib/format.ts';
   import { release, version } from '../lib/releases.ts';
+  import { CONTEXTS, RUN_ON } from '../lib/room.ts';
   import { strings } from '../lib/strings.ts';
+  import { iconOf } from '../lib/agents/graph.ts';
+  import { aboutOf, labelOf, useOf } from '../lib/tools.ts';
 
   let { app }: { app: App } = $props();
   const text = strings.settings;
@@ -22,10 +27,11 @@
   onMount(() => void app.attempt(async () => { rated = (await app.backend.ratings()).length > 0; }));
   const s = $derived(app.settings);
   const speak = strings.dictation;
+  const tool = strings.tools;
   const writers = $derived(app.models.filter((m) => m.transcribes));
   /** The same choice as in bridge/dictation.ts. */
-  const usual = $derived((['base', 'small', 'tiny'].map((size) => writers.find((m) => m.short.startsWith(`whisper-${size}`))).find(Boolean) ?? writers[0])?.id);
-  const spokenOnes = ['ar', 'zh', 'nl', 'en', 'fr', 'de', 'gu', 'hi', 'it', 'ja', 'ko', 'mr', 'pl', 'pt', 'pa', 'ru', 'es', 'ta', 'te', 'tr', 'uk', 'ur'].sort((a, b) => languageName(a).localeCompare(languageName(b)));
+  const usual = $derived(writerFor(writers, '', s?.dictationLanguage)?.id);
+  const spokenOnes = $derived([...new Set([...heardBy(writers.find((m) => m.id === s?.dictationModel) ?? writers.find((m) => m.id === usual), app.models), ...(s?.dictationLanguage ? [s.dictationLanguage] : [])])]);
   const update = $derived(app.update);
   const news = text.updates;
   const about = $derived(
@@ -55,9 +61,11 @@
   {:else}<div class="topic">
   <header><button class="plain icon" aria-label={text.back} title={text.back} onclick={() => (app.part = '')}><Icon name="back" /></button><Sign of={`settings/${app.part}`} /><h1>{text.parts[app.part]}</h1></header>
   {#if app.part === 'logs'}<Logs {app} />
+  {:else if app.part === 'engine'}<div class="scroll"><div class="page"><EngineInfo {app} /></div></div>
   {:else}{#key app.part}<div class="scroll"><div class="page">
     {#if app.part === 'models'}<section>
       {@render row(text.context, 'context', text.contextHelp, context)}
+      {@render row(text.runOn, 'run-on', strings.runOn[s!.runOn][1], runOn)}
       {@render row(text.think, 'think', text.thinkHelp, think)}
       {@render row(text.idle, 'idle', text.idleHelp, unload)}
       {@render row(text.folder, 'folder', '', folder, true)}
@@ -77,11 +85,23 @@
         {@render row(speak.language, 'dictation-language', '', spoken)}
       {/if}
     </section>
+    {:else if app.part === 'tools'}<section>
+      {@render row(tool.ask, 'tools-ask', s.toolsAsk ? tool.askHelp : tool.askOff, toolsAsk)}
+    </section>
+    <section>
+      <h1>{tool.byItself}</h1>
+      {#each app.tools.filter((t) => t.from === 'own') as one (one.key)}
+        <label class="row"><span class="about tool"><Icon name={iconOf(useOf(one.key))} vivid /><span><span>{labelOf(one.key)}</span><span class="muted">{aboutOf(one)}</span></span></span>
+          <input type="checkbox" role="switch" aria-label={tool.turn(labelOf(one.key))} checked={s.chatTools.includes(one.key)} onchange={(e) => app.change({ chatTools: e.currentTarget.checked ? [...s.chatTools, one.key] : s.chatTools.filter((key) => key !== one.key) })} /></label>
+      {/each}
+      <p class="muted more">{tool.more}</p>
+    </section>
     {:else if app.part === 'ratings'}<section>
       {@render row(strings.ratings.learn, 'learn', strings.ratings.learnHelp, learn)}
       {#if rated}{@render row(strings.ratings.export, '', saved ? strings.ratings.exported(saved) : strings.ratings.exportHelp, training)}{/if}
     </section>
     {:else if app.part === 'apps'}<section>
+      {@render row(text.apiStart, 'api-start', s.apiStart ? text.apiStartHelp : text.apiWaitHelp, apiStart)}
       {@render row(text.auto, 'auto', s.autoLoad ? text.autoLoadHelp : text.autoRefuseHelp, auto)}
       {@render row(text.closing, 'closing', s.tray || s.dictation ? text.stayHelp : text.stopHelp, closing)}
       {@render row(speak.startup, 'startup', speak.startupHelp, startup)}
@@ -130,7 +150,12 @@
 
 {#snippet context()}
   <select id="context" aria-describedby="context-help" value={s!.context} onchange={(e) => app.change({ context: Number(e.currentTarget.value) })}>
-    {#each [4096, 8192, 16384, 32768, 65536] as n}<option value={n}>{text.tokens(thousands(n))}</option>{/each}
+    {#each CONTEXTS as n}<option value={n}>{text.tokens(thousands(n))}</option>{/each}
+  </select>
+{/snippet}
+{#snippet runOn()}
+  <select id="run-on" aria-describedby="run-on-help" value={s!.runOn} onchange={(e) => app.change({ runOn: e.currentTarget.value as Settings['runOn'] })}>
+    {#each RUN_ON as one}<option value={one} disabled={one === 'gpu' && !app.status?.memoryTotal}>{strings.runOn[one][0]}</option>{/each}
   </select>
 {/snippet}
 {#snippet think()}
@@ -155,7 +180,7 @@
     {#each app.status!.voices as name}<option value={name}>{name}</option>{/each}
   </select>
 {/snippet}
-{#snippet aloud()}<input id="aloud" type="checkbox" checked={s!.readAloud} onchange={(e) => app.change({ readAloud: e.currentTarget.checked })} />{/snippet}
+{#snippet aloud()}<input id="aloud" type="checkbox" role="switch" checked={s!.readAloud} onchange={(e) => app.change({ readAloud: e.currentTarget.checked })} />{/snippet}
 {#snippet dictation()}<input id="dictation" type="checkbox" role="switch" aria-describedby="dictation-help" checked={s!.dictation} onchange={(e) => app.change({ dictation: e.currentTarget.checked })} />{/snippet}
 {#snippet keys()}<select id="dictation-keys" value={s!.dictationKeys} onchange={(e) => app.change({ dictationKeys: e.currentTarget.value as Settings['dictationKeys'] })}>{#each Object.entries(speak.keysOf) as [value, name] (value)}<option {value}>{name}</option>{/each}</select>{/snippet}
 {#snippet writer()}
@@ -163,9 +188,16 @@
   {:else}<button onclick={() => app.findModels('speech')}>{speak.find}</button>{/if}
 {/snippet}
 {#snippet spoken()}<select id="dictation-language" value={s!.dictationLanguage} onchange={(e) => app.change({ dictationLanguage: e.currentTarget.value })}><option value="">{speak.anyLanguage}</option>{#each spokenOnes as code (code)}<option value={code}>{languageName(code)}</option>{/each}</select>{/snippet}
+{#snippet toolsAsk()}<input id="tools-ask" type="checkbox" role="switch" aria-describedby="tools-ask-help" checked={s!.toolsAsk} onchange={(e) => app.change({ toolsAsk: e.currentTarget.checked })} />{/snippet}
 {#snippet learn()}<input id="learn" type="checkbox" role="switch" aria-describedby="learn-help" checked={s!.learn} onchange={(e) => app.change({ learn: e.currentTarget.checked })} />{/snippet}
 {#snippet training()}<button onclick={() => app.attempt(async () => { saved = await app.backend.exportRatings(); })}>{strings.ratings.exportNow}</button>{/snippet}
 {#snippet startup()}<input id="startup" type="checkbox" role="switch" aria-describedby="startup-help" checked={s!.startup} onchange={(e) => app.change({ startup: e.currentTarget.checked })} />{/snippet}
+{#snippet apiStart()}
+  <select id="api-start" aria-describedby="api-start-help" value={s!.apiStart ? 'on' : 'off'} onchange={(e) => app.change({ apiStart: e.currentTarget.value === 'on' })}>
+    <option value="on">{text.apiStarts.on}</option>
+    <option value="off">{text.apiStarts.off}</option>
+  </select>
+{/snippet}
 {#snippet auto()}
   <select id="auto" aria-describedby="auto-help" value={s!.autoLoad ? 'load' : 'refuse'} onchange={(e) => app.change({ autoLoad: e.currentTarget.value === 'load' })}>
     <option value="load">{text.autoLoad}</option>
@@ -182,7 +214,7 @@
 {#snippet chatWidth()}<Choice label={text.chatWidth} options={looks.chatWidth} names={text.chatWidths} value={s!.chatWidth} onpick={(chatWidth) => app.change({ chatWidth })} />{/snippet}
 {#snippet messageStyle()}<Choice label={text.messageStyle} options={looks.messageStyle} names={text.messageStyles} value={s!.messageStyle} onpick={(messageStyle) => app.change({ messageStyle })} />{/snippet}
 {#snippet times()}<input id="times" type="checkbox" role="switch" aria-describedby="times-help" checked={s!.times} onchange={(e) => app.change({ times: e.currentTarget.checked })} />{/snippet}
-{#snippet look()}<input id="look" type="checkbox" aria-describedby="look-help" checked={s!.updates} onchange={(e) => app.change({ updates: e.currentTarget.checked })} />{/snippet}
+{#snippet look()}<input id="look" type="checkbox" role="switch" aria-describedby="look-help" checked={s!.updates} onchange={(e) => app.change({ updates: e.currentTarget.checked })} />{/snippet}
 {#snippet closing()}
   <select id="closing" aria-describedby="closing-help" disabled={s!.dictation} value={s!.tray || s!.dictation ? 'tray' : 'stop'} onchange={(e) => app.change({ tray: e.currentTarget.value === 'tray' })}>
     <option value="stop">{text.stopAll}</option>
@@ -214,6 +246,11 @@
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px 32px; min-height: 60px; padding: 12px 0; border-top: 1px solid var(--line); }
   .about { flex: 1 1 260px; min-width: 0; }
   .about p { margin-top: 2px; font-size: 13px; }
+  .tool { display: flex; align-items: center; gap: 14px; }
+  .tool > :global(svg) { flex: none; }
+  .tool > span { display: grid; }
+  .tool .muted, .more { font-size: 13px; }
+  .more { padding-top: 14px; border-top: 1px solid var(--line); }
   .control { flex: none; display: flex; align-items: center; gap: 8px; }
   .control select, #user-name { width: 210px; }
   :global(:root[data-font='dyslexic']) .control select { width: 270px; }
@@ -226,5 +263,6 @@
   .facts { padding-top: 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
   ul { margin: 10px 0 18px; padding-left: 20px; }
   li { margin-bottom: 5px; }
-  @container (max-width: 520px) { .row { flex-direction: column; align-items: stretch; } .about, .wide .about { flex: none; } }
+  /* A switch stays beside its words. Only what is wide goes below them. */
+  @container (max-width: 520px) { .row:not(:has([role='switch'])) { flex-direction: column; align-items: stretch; } .row:not(:has([role='switch'])) .about, .wide .about { flex: none; } }
 </style>

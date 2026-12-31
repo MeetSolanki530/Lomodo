@@ -8,8 +8,18 @@ const BASE = 512 * MB;
 const EACH = 2048;
 /** The engine leaves this free on the graphics card ('--fit-target'). */
 const MARGIN = 256 * MB;
+/** Windows keeps this part of the card for itself. Measured on an unused RTX 3050 Ti with 4096 MB, by asking the engine how many layers fit (tests/unit/room.test.ts). */
+const HELD = 640 * MB;
+/** What the part that sees and hears needs besides its file. Measured in the same way. */
+const SENSES = 250 * MB;
 /** Stays free for Windows. */
 export const RESERVE = 1024 * MB;
+
+/** The lengths that can be chosen, in Settings and in the bar at the bottom. */
+export const CONTEXTS = [4096, 8192, 16384, 32768, 65536];
+
+/** What models can run on, in the order of the menus. */
+export const RUN_ON = ['auto', 'gpu', 'cpu'] as const;
 
 /** What a model needs besides its own file, for a conversation of so many tokens. */
 export function roomFor(model: Pick<Model, 'talk'>, context: number): number {
@@ -17,14 +27,14 @@ export function roomFor(model: Pick<Model, 'talk'>, context: number): number {
 }
 
 export type Place = 'gpu' | 'split' | 'none';
-/** Where a model would run if it was loaded now. 'inUse' is the one that would leave. Null while nothing is measured, or without a graphics card. */
-export function placeNow(model: Pick<Model, 'talk' | 'bytes'>, status: Status, context: number, inUse: Pick<Model, 'talk' | 'bytes'> | null): Place | null {
+/** Where a model would run if it was loaded now. 'inUse' is the one that would leave, with the length it has now. Null while nothing is measured, or without a graphics card. */
+export function placeNow(model: Pick<Model, 'talk' | 'bytes'> & Partial<Pick<Model, 'vision' | 'audioIn'>>, status: Status, context: number, inUse: Pick<Model, 'talk' | 'bytes'> | null, length = context): Place | null {
   if (!status.ramTotal) return null;
-  const need = model.bytes + roomFor(model, context);
-  const leaves = inUse && status.state === 'running' ? inUse.bytes + roomFor(inUse, context) : 0;
+  const need = model.bytes + roomFor(model, context) + (model.vision || model.audioIn ? SENSES : 0);
+  const leaves = inUse && status.state === 'running' ? inUse.bytes + roomFor(inUse, length) : 0;
   // What does not come back from the card was in the RAM.
   const back = Math.min(status.memoryUsed, leaves);
-  const gpu = status.memoryTotal - status.memoryUsed + back;
+  const gpu = status.memoryTotal - Math.max(HELD, status.memoryUsed - back);
   const ram = status.ramTotal - status.ramUsed + leaves - back;
   if (status.memoryTotal && need + MARGIN <= gpu) return 'gpu';
   if (Math.max(0, need - Math.max(0, gpu)) + RESERVE > ram) return 'none';
