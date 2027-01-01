@@ -47,6 +47,7 @@ describe('choosing a model by name', () => {
     expect(statusText({ ...status, state: 'stopped', modelId: null, memoryTotal: 0 }, settings, [omni])).toMatch(/^Model +none, a request can load one\nAPI .*\nGPU +none found, models run on the processor\nRAM/);
     expect(statusText({ ...status, state: 'stopped', modelId: null, resting: omni.id }, settings, [omni])).toMatch(/^Model +lfm3-omni-2b \(2\.0 GB\), unloaded until it is needed/);
     expect(statusText({ ...status, state: 'failed', modelId: null, error: 'Too big.' }, settings, [omni])).toContain('none. Too big.');
+    expect(statusText(status, settings, [omni], [], { name: 'Vega', on: 'gpu' })).toMatch(/\nImages +Vega, loaded on the graphics card\n/);
   });
 });
 

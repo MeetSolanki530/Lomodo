@@ -51,6 +51,29 @@ test.describe('with an image model', () => {
     await expect(page.getByLabel(/^Seed/)).toHaveValue('42');
   });
 
+  test('the model for images is shown in the bar while it is loaded, and a message says when it comes and goes', async ({ page }) => {
+    await openPage(page, 'Images');
+    const opener = page.locator('footer [popovertarget=model-menu]');
+    await expect(opener).toHaveText('Choose a model');
+    await opener.click();
+    const menu = page.locator('#model-menu');
+    await expect(menu.getByText('Makes images')).toBeVisible();
+    await expect(menu.getByRole('button', { name: 'Use Draw-SDXL' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.getByLabel('What the image shows').fill('slowly a harbour');
+    await button(page, 'Make the image').click();
+    await expect(page.locator('.toasts').getByText('Draw-SDXL is loaded on the GPU.')).toBeVisible();
+    await expect(opener).toHaveText('Draw-SDXL');
+    await opener.click();
+    await expect(menu.getByText('Makes an image now')).toBeVisible();
+    await expect(menu.getByRole('button', { name: 'Unload: Draw-SDXL' })).toBeHidden();
+    await page.screenshot({ path: 'shots/images-loaded.png' });
+    await expect(menu.getByRole('button', { name: 'Unload: Draw-SDXL' })).toBeVisible({ timeout: 15_000 });
+    await menu.getByRole('button', { name: 'Unload: Draw-SDXL' }).click();
+    await expect(page.locator('.toasts').getByText('Draw-SDXL is unloaded.')).toBeVisible();
+    await expect(opener).toHaveText('Choose a model');
+  });
+
   test('wrong numbers are said at once, work can be stopped, and a picture can be the start', async ({ page }) => {
     await openPage(page, 'Images');
     await page.getByLabel('What the image shows').fill('slowly snow');
@@ -177,14 +200,47 @@ test.describe('with an image model', () => {
     await expect(cards.first()).not.toContainText('Harbour 70');
   });
 
+  test('another program makes an image: the bar, the messages, the list of the API, and the chat model that comes back', async ({ page }) => {
+    const { port, key } = await page.evaluate(() => fetch('/app/call/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '[]' }).then((r) => r.json())).then((r) => r.result as { port: number; key: string });
+    const api = (path: string, body?: object) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }).then((r) => r.json());
+    const draws = async () => { const one = (await api('models')).data.find((m: { architecture?: { output_modalities: string[] } }) => m.architecture?.output_modalities.includes('image')); return [one.id, one.status.value]; };
+    const opener = page.locator('footer [popovertarget=model-menu]');
+    const [id, before] = await draws();
+    expect(before).toBe('unloaded');
+    const made = api('images/generations', { model: id, prompt: 'slowly a harbour', size: '512x512' });
+    await expect(opener).toHaveText('Draw-SDXL');
+    await expect(page.locator('.toasts').getByText('Draw-SDXL is loaded on the GPU.')).toBeVisible();
+    expect((await made).data).toHaveLength(1);
+    expect(await draws()).toEqual([id, 'loaded']);
+    // My models says it too, and can unload it. The next image loads it again.
+    await openPage(page, 'Downloads');
+    const row = page.getByRole('row', { name: /Draw-SDXL/ });
+    await expect(row).toContainText('In use');
+    await row.getByRole('button', { name: 'Unload: Draw-SDXL' }).click();
+    await expect(row).not.toContainText('In use');
+    await expect.poll(draws).toEqual([id, 'unloaded']);
+    await api('images/generations', { model: id, prompt: 'a harbour', size: '512x512' });
+    await expect(row).toContainText('In use');
+    // A chat model that loads takes its place.
+    await opener.click();
+    await page.locator('#model-menu').getByRole('button', { name: /^Load Alpha 1B/ }).click();
+    await expect(opener).toHaveText('Alpha 1B');
+    await expect(page.locator('.toasts').getByText('Draw-SDXL is unloaded.')).toBeVisible();
+    await expect.poll(draws).toEqual([id, 'unloaded']);
+  });
+
   test('the API page makes an image with a size from its list', async ({ page }) => {
     await openPage(page, 'API');
     await page.getByRole('button', { name: /images\/generations/ }).click();
+    // As with other models: it says what has to be loaded, until it is there.
+    await expect(page.getByText('Loads Draw-SDXL first.')).toBeVisible();
     await page.getByLabel('Size', { exact: true }).selectOption('1536x1024');
     await page.getByLabel('Quality').selectOption('low');
     await page.getByRole('main').getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.locator('pre.answer')).toContainText('"size": "1536x1024"');
     await expect(page.locator('pre.answer')).toContainText('"steps": 12');
+    await expect(page.getByText('Loads Draw-SDXL first.')).toBeHidden();
+    await expect(page.locator('footer [popovertarget=model-menu]')).toHaveText('Draw-SDXL');
     await page.screenshot({ path: 'shots/images-api.png' });
     // A picture goes along, so the other call can be tried at once too.
     await page.getByRole('button', { name: /images\/edits/ }).click();

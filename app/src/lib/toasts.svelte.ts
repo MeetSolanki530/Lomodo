@@ -1,4 +1,4 @@
-import type { Download, Model, Status } from './backend/types.ts';
+import type { Download, ImageLoaded, ImageModel, Model, Status } from './backend/types.ts';
 import { placeNow } from './room.ts';
 import { strings } from './strings.ts';
 
@@ -88,6 +88,22 @@ export class Toasts {
     } else if (now.state === 'stopped' && there) {
       this.#settling = setTimeout(() => { this.#there = null; if (there.name) this.tell(text.unloaded(there.name), 'plain', 'model'); }, SETTLES);
     } else if (now.state === 'failed') this.#there = null;
+  }
+
+  /** The image model that is loaded, as far as it was told. Undefined until the app knows it. */
+  #image: { id: string; name: string } | null | undefined;
+  /** The same for the model that makes images. */
+  image(now: ImageLoaded | null, models: ImageModel[], /** The person wants the processor. */ chosen = false) {
+    const there = this.#image;
+    if (there !== undefined && there?.id === now?.id) return;
+    const nameOf = (id: string) => models.find((m) => m.id === id)?.name ?? '';
+    this.#image = now && { id: now.id, name: nameOf(now.id) };
+    if (there === undefined) return;
+    const text = strings.toasts;
+    const left = there ? text.unloaded(there.name || nameOf(there.id)) : '';
+    // That the processor does it although nobody chose that is said in words of its own.
+    if (now && (now.on === 'gpu' || chosen)) this.tell([(now.on === 'gpu' ? text.onCard : text.onCpu)(this.#image!.name), left].filter(Boolean).join(' '), now.on === 'gpu' ? 'gpu' : 'cpu', 'image');
+    else if (!now) this.tell(left, 'plain', 'image');
   }
 
   /** Tells when a download is over. Its page shows the rest. */

@@ -46,6 +46,21 @@ describe('making images', () => {
     expect(seen.some((s) => s?.on === 'gpu' && s.of === 4 && s.preview?.startsWith('data:image/png'))).toBe(true);
     expect([maker.now, maker.busy]).toEqual([null, false]);
   });
+  it('does not count the memory of the loaded model against the next image, and says what is loaded', async () => {
+    expect(maker.memory).toBe(null);
+    cards = [{ ...cards[0]!, free: 2 * GB }];
+    await maker.make(engine(), klein, wish('One'), never());
+    expect(maker.memory).toEqual({ id: 'klein', on: 'gpu' });
+    // What is missing now is what the model itself holds.
+    [cards, ram] = [[{ ...cards[0]!, free: 0.3 * GB }], 1.2];
+    await maker.make(engine(), klein, wish('Two'), never());
+    expect(starts()).toHaveLength(1);
+    // Another one gets that memory too. But when other programs fill the RAM, it is still refused.
+    ram = 0.7;
+    await expect(maker.make(engine(), klein, wish('Three'), never())).rejects.toThrow('of free RAM');
+    expect(await maker.leave()).toBe(true);
+    expect(maker.memory).toBe(null);
+  });
   it('does one thing at a time, and another model takes the place of the first', async () => {
     await Promise.all([maker.make(engine(), klein, wish('One'), never()), maker.make(engine(), other, wish('Two'), never())]);
     expect(starts()).toHaveLength(2);

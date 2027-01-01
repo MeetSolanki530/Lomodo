@@ -585,7 +585,7 @@ export type AppEvent =
   /** What Windows also shows. */
   | { type: 'notice'; title: string; text: string; tone: 'plain' | 'error' }
   /** What is being made now, and how far the engine for it is downloaded. */
-  | { type: 'making'; making: Making | null; coming: { done: number; total: number } | null }
+  | { type: 'making'; making: Making | null; coming: { done: number; total: number } | null; loaded: ImageLoaded | null }
   | { type: 'characters'; characters: Character[] }
   /** Something in the menu next to the clock opens this page. */
   | { type: 'show'; page: string }
@@ -700,6 +700,8 @@ export interface Made {
 }
 export interface KeptArtifact { name: string; text: string; /** What it is a version of, when it was opened from the library. */ id?: string; /** The person wrote this version. */ mine?: boolean; chat: string; model: string; /** What was asked for. */ prompt: string; /** Texts and pictures that came with the question. */ given?: { name: string; text: string }[]; images?: string[] }
 /** What is being made now. */
+/** The image model in the memory, and where it runs. */
+export interface ImageLoaded { id: string; on: 'gpu' | 'cpu' }
 export interface Making {
   state: 'waiting' | 'loading' | 'working'; kind: MadeKind; modelId: string;
   on: 'gpu' | 'cpu' | null;
@@ -778,6 +780,8 @@ export interface Calls extends AgentCalls {
   /** Makes images and puts them into the library. The answer comes when they are done. Null when they were stopped. */
   makeImage(ask: ImageAsk): Promise<Made | null>;
   stopImage(): Promise<void>;
+  /** Gives the memory of the image model back. */
+  unloadImageModel(): Promise<void>;
   /** The text of a file in the library. */
   madeText(id: string, path: string): Promise<string>;
   /** Saves a picture in the folder for downloads, and tells where. */
@@ -848,7 +852,7 @@ export interface Calls extends AgentCalls {
   enginePrograms(): Promise<EngineProgram[]>;
   openEngine(): Promise<void>;
   /** What runs now, for the commands in a terminal. */
-  overview(): Promise<{ status: Status; downloads: Download[] }>;
+  overview(): Promise<{ status: Status; downloads: Download[]; /** The model for images in the memory. */ image: { name: string; on: 'gpu' | 'cpu' } | null }>;
   /** A call begins or ends, so that a small window can stay over other programs. 'show' brings the app to the front. */
   callWindow(what: 'on' | 'off' | 'show'): Promise<void>;
   /** Asks for a new version of the app now. */

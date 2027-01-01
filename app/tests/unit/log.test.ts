@@ -74,6 +74,12 @@ describe('the menu next to the clock', () => {
     expect(menu({ state: 'loading', modelId: 'b/x.gguf' }).filter((i) => i.id?.startsWith('load ')).every((i) => i.off)).toBe(true);
   });
 
+  it('shows the model for images while it is loaded, and unloads it by itself', () => {
+    const items = all(trayMenu({ status, models, settings: { network: false }, image: 'Vega' }).items);
+    expect(items.some((i) => i.text === 'Vega is loaded' && i.off)).toBe(true);
+    expect([items.some((i) => i.id === 'unload-image'), items.some((i) => i.id === 'unload'), menu().some((i) => i.id === 'unload-image')]).toEqual([true, false, false]);
+  });
+
   it('shows the server, pauses it and lets it go on, and always opens and quits', () => {
     expect(menu().map((i) => i.id)).toEqual(expect.arrayContaining(['open', 'pause', 'copy address', 'copy key', 'network', 'show settings/logs', 'quit']));
     expect(menu().some((i) => i.text === 'Runs at http://127.0.0.1:8080/v1')).toBe(true);

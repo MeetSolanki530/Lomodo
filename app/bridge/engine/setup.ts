@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statfsSync, statSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statfsSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { EngineSetup } from '../../src/lib/backend/types.ts';
@@ -10,6 +10,31 @@ const run = promisify(execFile);
 
 const hasSize = (file: string, bytes: number) => existsSync(file) && statSync(file).size === bytes;
 const missingIn = (root: string, build: Build) => build.files.filter((f) => !existsSync(join(root, f.folder)));
+
+/**
+ * Removes the engines of earlier versions, which nothing uses after an update, and gives their names.
+ * Only folders that the app made itself: older releases of llama.cpp, and engines for images that are not in 'pictures'.
+ * Another build of the same release stays: the PC may change between CUDA and the processor.
+ */
+export function removeOld(folder: string, current: string, pictures: string[]): string[] {
+  const release = (name: string) => Number(/^b(\d+)-(?:cuda[\d.]+|cpu)(?:\.new|\.old)?$/.exec(name)?.[1] ?? NaN);
+  const isOld = (name: string) => release(name) < release(current) || (/^pictures-master-\d+-[\w-]+(?:\.new|\.old)?$/.test(name) && !pictures.some((p) => name.replace(/\.(?:new|old)$/, '') === `pictures-${p}`));
+  const gone: string[] = [];
+  for (const name of existsSync(folder) ? readdirSync(folder) : []) {
+    const at = join(folder, name);
+    const away = at.replace(/(?:\.new|\.old)?$/, '.old');
+    // A link could lead to files of somebody else.
+    if (!isOld(name) || !lstatSync(at).isDirectory()) continue;
+    try {
+      // Windows opens no program for writing while it runs. Then all of it stays until the next start.
+      for (const file of readdirSync(at, { recursive: true, encoding: 'utf8' })) if (/\.(?:exe|dll)$/i.test(file)) closeSync(openSync(join(at, file), 'r+'));
+      if (away !== at) { rmSync(away, { recursive: true, force: true }); renameSync(at, away); }
+      rmSync(away, { recursive: true, force: true });
+      gone.push(name);
+    } catch { /* The next start tries again. */ }
+  }
+  return gone;
+}
 
 /** Unpacks the engine that suits this PC from the installer, or downloads it when it is not there. A part that is there is never touched. */
 export class Setup {

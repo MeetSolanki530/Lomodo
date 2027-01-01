@@ -72,14 +72,16 @@
             {#each models as row (row.id)}
               {const model = $derived(row.model ?? { id: row.id, name: row.name, reads: false })}
               {const used = $derived(loaded === model.id)}
+              {const draws = $derived(row.image !== undefined && app.drawing.loaded?.id === model.id)}
               {const reads = $derived(app.reader?.id === model.id)}
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (the button with the name does the same) -->
               <tr class={{ selected: selected?.id === model.id }} onclick={() => choose(model.id)}>
-                <td class="name"><button class="plain" aria-expanded={selected?.id === model.id} onclick={(e) => { e.stopPropagation(); choose(model.id); }}>{model.name}</button>{#if used || reads}<span class="used">{app.status?.state === 'loading' ? text.loading : text.inUse}</span>{/if}{#if app.settings?.startModel === model.id}<span class="muted starts">{text.starts}</span>{/if}</td>
+                <td class="name"><button class="plain" aria-expanded={selected?.id === model.id} onclick={(e) => { e.stopPropagation(); choose(model.id); }}>{model.name}</button>{#if used || reads || draws}<span class="used">{used && app.status?.state === 'loading' ? text.loading : text.inUse}</span>{/if}{#if app.settings?.startModel === model.id}<span class="muted starts">{text.starts}</span>{/if}</td>
                 <td class="use">{row.use}{row.image?.missing ? `, ${strings.images.part}` : ''}</td>
                 <td class="quant">{row.quant}</td>
                 <td class="bytes">{size(row.bytes)}</td>
                 <td class="action">
+                  {#if draws}<button class="plain" aria-label={`${text.unload}: ${model.name}`} disabled={app.drawing.making !== null} onclick={(e) => { e.stopPropagation(); app.drawing.unload(); }}>{text.unload}</button>{/if}
                   {#if row.image}<button class="plain" aria-label={`${text.open}: ${model.name}`} disabled={row.image.missing > 0} onclick={(e) => { e.stopPropagation(); app.drawWith(model.id); }}>{text.open}</button>
                   {:else if used}<button class="plain" aria-label={`${text.unload}: ${model.name}`} onclick={(e) => { e.stopPropagation(); app.unload(); }}>{text.unload}</button>
                   {:else if reads}<button class="plain" aria-label={`${text.unload}: ${model.name}`} onclick={(e) => { e.stopPropagation(); void app.stopVoice(); }}>{text.unload}</button>

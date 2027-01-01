@@ -248,6 +248,47 @@ test('the calendar: month, day, what is planned and what waits for an answer', a
   await expect(page.locator('main .month')).toBeVisible();
 });
 
+test('a date and a time are picked in the look of the app, or typed', async ({ page }) => {
+  await openPage(page, 'Tasks');
+  await button(page, 'New task').click();
+  const sheet = page.getByRole('dialog', { name: 'New task' });
+  await sheet.getByLabel('Name', { exact: true }).fill('Early');
+  await sheet.getByLabel('Instructions', { exact: true }).fill('Say hello');
+  await sheet.getByRole('button', { name: 'Next', exact: true }).click();
+  const [date, time] = [sheet.getByLabel('Date', { exact: true }), sheet.getByLabel('Time', { exact: true })];
+  await date.fill('2027-03-15');
+  await time.fill('21:53');
+  const pick = (name: string) => sheet.getByRole('group', { name });
+  for (const [width, height] of [[1280, 800], [1000, 700], [680, 560]]) {
+    await page.setViewportSize({ width: width!, height: height! });
+    for (const name of ['Pick a date', 'Pick a time']) {
+      await sheet.getByRole('button', { name }).click();
+      const at = (await pick(name).boundingBox())!;
+      expect(at.y >= 0 && at.x >= 0 && at.y + at.height <= height! && at.x + at.width <= width!, `${name} at ${width}`).toBe(true);
+      expect(await pick(name).evaluate((e) => e.scrollHeight <= e.clientHeight && e.scrollWidth <= e.clientWidth), `${name} at ${width} fits`).toBe(true);
+      await page.screenshot({ path: `shots/tasks-${name.slice(7)}-${width}.png` });
+      // Esc closes only the list.
+      await page.keyboard.press('Escape');
+      await expect(pick(name)).toBeHidden();
+      await expect(sheet).toBeVisible();
+    }
+  }
+  await sheet.getByRole('button', { name: 'Pick a time' }).click();
+  await expect(pick('Hour').getByRole('button', { name: '21' })).toHaveAttribute('aria-pressed', 'true');
+  await pick('Hour').getByRole('button', { name: '07' }).click();
+  await expect(time).toHaveValue('07:53');
+  await pick('Minute').getByRole('button', { name: '30' }).click();
+  await expect(time).toHaveValue('07:30');
+  await expect(pick('Pick a time')).toBeHidden();
+  await sheet.getByRole('button', { name: 'Pick a date' }).click();
+  await expect(pick('Pick a date').getByText('March 2027')).toBeVisible();
+  await pick('Pick a date').getByRole('button', { name: 'Next month' }).click();
+  await pick('Pick a date').getByRole('button', { name: 'Thursday 1 April' }).press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(date).toHaveValue('2027-04-02');
+  await expect(pick('Pick a date')).toBeHidden();
+});
+
 test('a task runs by the clock while nobody does anything', async ({ page }) => {
   test.slow();
   await openPage(page, 'Tasks');

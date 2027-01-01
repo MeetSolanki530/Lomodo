@@ -121,13 +121,14 @@ export function modelDetails(m: Model): string {
 /** No graphics card that can be used, or one that crashed the engine. */
 export const onCpu = ({ memoryTotal, onlyCpu }: Status) => !memoryTotal || Boolean(onlyCpu);
 
-export function statusText(status: Status, settings: Settings, models: Model[], downloads: Download[] = []): string {
+export function statusText(status: Status, settings: Settings, models: Model[], downloads: Download[] = [], image: { name: string; on: 'gpu' | 'cpu' } | null = null): string {
   const model = models.find((m) => m.id === (status.modelId ?? status.resting));
   const named = model ? `${model.short} (${gigabytes(model.bytes)} GB)` : '';
   const state = { running: named, loading: `${named}, still loading`, failed: `none. ${status.error ?? ''}`, stopped: model ? `${named}, unloaded until it is needed` : settings.autoLoad ? 'none, a request can load one' : 'none' }[status.state];
   const memory = (used: number, all: number, paint = ram) => `${inked() ? `${bar(used / all, paint)}  ` : ''}${memoryGb(used)} of ${memoryGb(all)} GB in use`;
   return rows([
     ['Model', status.state === 'running' ? main(state) : state], ['API', `${status.address}/v1`],
+    ['Images', image !== null && `${image.name}, loaded on the ${image.on === 'gpu' ? 'graphics card' : 'processor'}`],
     ['Idle', status.state === 'running' && (settings.idleMinutes ? `unloads after ${settings.idleMinutes} min without use` : 'stays in memory')],
     ['GPU', !status.memoryTotal ? 'none found, models run on the processor' : (inked() ? `${memory(status.memoryUsed, status.memoryTotal, gpu)}  ${grey(status.device)}` : `${status.device}, ${memory(status.memoryUsed, status.memoryTotal)}`)], ['RAM', memory(status.ramUsed, status.ramTotal)],
     ['Runs on', status.state === 'running' && status.memoryTotal > 0 && Boolean(status.onlyCpu) && 'the processor, because the graphics card stopped the engine'],

@@ -97,8 +97,8 @@ export async function colour(wanted?: string) {
 export async function status() {
   const { store, library } = desk();
   const running = await mustRun();
-  const { status, downloads } = await running.overview();
-  console.log(statusText(status, store.settings(), library.models(), downloads));
+  const { status, downloads, image } = await running.overview();
+  console.log(statusText(status, store.settings(), library.models(), downloads, image));
 }
 
 export async function load(wanted?: string) {
@@ -113,8 +113,9 @@ export async function load(wanted?: string) {
 
 export async function unload() {
   const running = await mustRun();
-  const { status: { modelId } } = await running.overview();
+  const { status: { modelId }, image } = await running.overview();
   await running.unload();
+  if (image) { await running.unloadImageModel(); console.log(`${image.name} is unloaded.`); if (!modelId) return; }
   console.log(modelId ? `${desk().library.models().find((m) => m.id === modelId)?.name ?? modelId} is unloaded.` : 'No model was loaded.');
 }
 

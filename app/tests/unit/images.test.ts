@@ -72,6 +72,18 @@ describe('images through the API', () => {
     expect((await post('/edits', { prompt: 'In rain', images: [{ image_url: `data:image/png;base64,${PNG.toString('base64')}` }] })).status).toBe(200);
     expect(shelf.list({})[0]!.inputs).toHaveLength(1);
   });
+  it('say with 503 and why when the PC has no memory left, and work again later', async () => {
+    await atelier.maker.leave();
+    const deps = atelier.maker.deps as { ram?: unknown };
+    const before = deps.ram;
+    deps.ram = () => ({ free: 0.5 * GB, total: 16 * GB });
+    const answer = await post('/generations', { prompt: 'A harbour' });
+    expect(answer.status).toBe(503);
+    expect((await answer.json()).error).toMatchObject({ code: 'not_enough_memory', message: expect.stringContaining('Close other programs') });
+    expect(atelier.maker.memory).toBe(null);
+    deps.ram = before;
+    expect((await post('/generations', { prompt: 'A harbour' })).status).toBe(200);
+  });
   it('say what is wrong, and never fetch an address', async () => {
     const problem = async (path: string, body: object) => { const a = await post(path, body); return [a.status, ((await a.json()) as { error: { code: string } }).error.code]; };
     expect(await problem('/edits', { prompt: 'x' })).toEqual([400, 'image_missing']);

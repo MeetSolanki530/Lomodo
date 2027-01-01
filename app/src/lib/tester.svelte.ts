@@ -53,7 +53,13 @@ export class Tester {
     if (usable && can(call.need, model)) return model;
     return (settings?.autoLoad && call.need && models.find((m) => can(call.need, m))) || null;
   }
-  #nameFor(call: Endpoint) { if (call.need === 'draws') return this.app.imageModels.find((m) => !m.missing)?.short ?? 'image-model'; return (this.modelFor(call) ?? this.app.models.find((m) => call.need && can(call.need, m)))?.short ?? this.name; }
+  /** The model for images that the request names, or else the loaded one or the first. */
+  drawsFor(call: Endpoint) {
+    const all = this.app.imageModels.filter((m) => !m.missing);
+    const named = this.bodies[call.id] === undefined ? undefined : this.parsed(call)?.model;
+    return all.find((m) => m.short === named) ?? all.find((m) => m.id === this.app.drawing.loaded?.id) ?? all[0] ?? null;
+  }
+  #nameFor(call: Endpoint) { if (call.need === 'draws') return (this.bodies[call.id] === undefined ? this.drawsFor(call) : this.app.imageModels.find((m) => !m.missing))?.short ?? 'image-model'; return (this.modelFor(call) ?? this.app.models.find((m) => call.need && can(call.need, m)))?.short ?? this.name; }
 
   trialOf(call: Endpoint) { return this.#trials[call.id] ?? trialsFor(call.id, this.modelFor(call) ?? this.app.model)[0]; }
   bodyOf(call: Endpoint) { return this.bodies[call.id] ?? (call.body ? pretty(this.#plain(call)!) : ''); }

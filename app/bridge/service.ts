@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, mkdirSync, writeFileSync, statSync, rmSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { homedir } from 'node:os';
-import { join, isAbsolute } from 'node:path';
+import { basename, join, isAbsolute } from 'node:path';
 import { type Duplex, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { AgentCalls } from '../src/lib/backend/agents.ts';
@@ -22,7 +22,7 @@ import { Files } from './api/files.ts';
 import { Box } from './box.ts';
 import { Atelier } from './media/atelier.ts';
 import { Gallery } from './media/gallery.ts';
-import { CUDA_PICTURES, PictureProgram } from './media/program.ts';
+import { CUDA_PICTURES, PICTURES, PictureProgram } from './media/program.ts';
 import { PictureApi } from './api/pictures.ts';
 import { TaskBook } from './tasks/book.ts';
 import { Tasks } from './tasks/tasks.ts';
@@ -35,7 +35,7 @@ import { neededOf, placeStarters } from './starters.ts';
 import { Reader } from './api/reader.ts';
 import { Gateway } from './api/gateway.ts';
 import { Library, type LocalModel } from './models/library.ts';
-import { Setup } from './engine/setup.ts';
+import { Setup, removeOld } from './engine/setup.ts';
 import { Updater } from './update.ts';
 import { strings } from '../src/lib/strings.ts';
 import { write } from './api/whisper.ts';
@@ -152,14 +152,14 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
     library: (): AppEvent => ({ type: 'library' }),
     imageModels: (): AppEvent => ({ type: 'imageModels', models: gallery.list() }),
     tasks: (): AppEvent => ({ type: 'tasks', tasks: tasks.deps.book.tasks(), runs: tasks.deps.book.runs() }),
-    making: (): AppEvent => ({ type: 'making', making: atelier.now, coming: atelier.coming }),
+    making: (): AppEvent => ({ type: 'making', making: atelier.now, coming: atelier.coming, loaded: atelier.maker.memory }),
   };
   const log = new Log(join(home.logs, 'app.log'), () => store.settings().key);
   if (window) log.add('app', `Lomodo ${version} started`);
   let drawn = '';
   const menu = () => {
     if (!onMenu || !built) return;
-    const now = trayMenu({ status: engine.status, models: library.models().filter((m) => !m.reads), settings: store.settings() });
+    const now = trayMenu({ image: pictured.name, status: engine.status, models: library.models().filter((m) => !m.reads), settings: store.settings() });
     const text = JSON.stringify(now);
     if (text !== drawn) onMenu(now);
     drawn = text;
@@ -220,7 +220,9 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
   const library: Library = new Library(() => store.settings().folder, send, undefined, undefined, store);
   try { for (const name of placeStarters(starters, store.settings().folder, () => library.models().some((m) => m.transcribes))) log.add('app', `Speech model of the installer: ${name}`); } catch (error) { log.add('app', `The speech models of the installer could not be copied: ${(error as Error).message}`, 'warn'); }
   const gallery = new Gallery(() => store.settings().folder, () => send('imageModels'));
-  const atelier = new Atelier({
+  /** The image model that the log knows to be loaded. */
+  let pictured: { id: string; name: string; on?: 'gpu' | 'cpu' } = { id: '', name: '' };
+  const atelier: Atelier = new Atelier({
     gallery, program: new PictureProgram(home.engine), shelf,
     // It shares the files of CUDA 13 with llama.cpp. An engine for older cards brings those of CUDA 12, and one for the processor none.
     ...(process.env.PICTURES_COMMAND ? {} : { cuda: { program: new PictureProgram(home.engine, undefined, CUDA_PICTURES, ''), runtime: () => { const at = join(engine.root(), 'cudart'); return existsSync(join(at, 'cublas64_13.dll')) ? at : ''; } } }),  library, data: home.data,
@@ -242,7 +244,16 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
       const { modelId } = engine.status;
       if (modelId) await engine.leave(modelId, modelId);
     },
-    wish: () => store.settings().runOn, said: (text, level) => log.add('engine', text, level), changed: () => send('making'),
+    wish: () => store.settings().runOn, said: (text, level) => log.add('engine', text, level), changed() {
+      const { id = '', on } = atelier.maker.memory ?? {};
+      if (id !== pictured.id) {
+        if (pictured.id) log.add('app', `${pictured.name} is unloaded`);
+        pictured = { id, name: gallery.list().find((m) => m.id === id)?.name ?? id, on };
+        if (id) log.add('app', `${pictured.name} is loaded, on the ${on === 'gpu' ? 'graphics card' : 'processor'}`);
+      }
+      if (built) menu();
+      send('making');
+    },
   });
   gateway.pictures = new PictureApi(atelier);
   let anyTask = false;
@@ -421,6 +432,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
     async removeImageModel(id) { if (atelier.maker.loaded === id && !(await atelier.maker.leave())) throw new Error(strings.images.inUse); gallery.remove(id); },
     async makeImage(ask) { drawing?.abort(); const mine = drawing = new AbortController(); try { return await atelier.ask(ask, mine.signal); } catch (error) { if (mine.signal.aborted) return null; throw error; } finally { if (drawing === mine) drawing = null; } },
     stopImage() { drawing?.abort(); },
+    async unloadImageModel() { if (!(await atelier.maker.leave())) throw new Error(strings.images.inUse); },
     madeText(id, path) {
       const file = shelf.open(id, path);
       if (!file) throw new Error(strings.library.gone);
@@ -539,7 +551,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
     openEngine() { spawn('explorer.exe', [engine.root()], { detached: true, stdio: 'ignore' }).unref(); },
     async overview() {
       await engine.measure();
-      return { status: engine.status, downloads: library.downloads() };
+      return { status: engine.status, downloads: library.downloads(), image: pictured.id ? { name: pictured.name, on: pictured.on ?? 'gpu' } : null };
     },
     callWindow(what) { if (['on', 'off', 'show'].includes(what)) onCall?.(what); },
     checkUpdate: () => updater.check(),
@@ -639,6 +651,12 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
   process.once('exit', stop);
   const prepared = setup.start().then(() => engine.clearLeftover());
   const ready = prepared.then(() => engine.start());
+  // Only after the new engine has answered once.
+  if (window) void ready.then(() => {
+    if (engine.status.setup || !engine.status.engine) return;
+    const gone = removeOld(home.engine, basename(setup.root), [PICTURES.release, CUDA_PICTURES.release]);
+    if (gone.length) log.add('app', `Removed the engine of an earlier version: ${gone.join(', ')}`);
+  }).catch(() => {});
   // Commands in a terminal leave the tasks to the app.
   if (window) void ready.then(() => tasks.start(Number(process.env.TASKS_EVERY) || undefined), () => {});
   // The model of the dictation comes at once, when the engine is there.
@@ -672,6 +690,7 @@ export function createService({ onStatus, onSettings, onCall, onInstall, onFolde
     try {
       if (what === 'load') await load(about);
       else if (what === 'unload') await calls.unload();
+      else if (what === 'unload-image') await calls.unloadImageModel();
       else if (what === 'pause' || what === 'resume') await calls.pauseApi(what === 'pause');
       else if (what === 'copy') copy(about === 'key' ? store.settings().key : `${engine.address()}/v1`);
       else if (what === 'network') await calls.saveSettings({ network: !store.settings().network });

@@ -23,6 +23,8 @@ export interface Place {
   rests: boolean;
   /** Parts go to and fro between the card and the RAM. */
   moves: boolean;
+  /** What it takes of the RAM. While the model stays loaded, this must not be asked for a second time. */
+  holds: number;
 }
 export class NoRoom extends Error {}
 
@@ -54,7 +56,7 @@ export function placeFor(need: Need, pc: Pc, wish: Wish = 'auto', name = 'This m
       const moves = whole + need.work > room;
       // When nothing has to move, both models can stay.
       if (!rests && moves && held.card) { why ||= 'The model in use takes the room on the graphics card.'; continue; }
-      return { on: 'gpu', card, most: { card: room, ram: Math.max(0, ram - RESERVE) }, rests, moves };
+      return { on: 'gpu', card, most: { card: room, ram: Math.max(0, ram - RESERVE) }, rests, moves, holds: beside(room) - RESERVE };
     }
     why ||= 'There is no graphics card that it can use.';
     if (wish === 'gpu') throw new NoRoom(`${name} can’t run now. ${why} Close other programs, or choose a smaller model or picture.`);
@@ -63,7 +65,7 @@ export function placeFor(need: Need, pc: Pc, wish: Wish = 'auto', name = 'This m
   for (const rests of held.ram ? [false, true] : [false]) {
     const ram = pc.ram.free + (rests ? held.ram : 0);
     const needed = whole + need.work + PROGRAM + RESERVE;
-    if (ram >= needed) return { on: 'cpu', card: null, most: { card: 0, ram: ram - RESERVE }, rests, moves: false };
+    if (ram >= needed) return { on: 'cpu', card: null, most: { card: 0, ram: ram - RESERVE }, rests, moves: false, holds: whole };
     why = `On the processor it needs about ${says(needed)} of free RAM, and ${says(ram)} is free.`;
   }
   throw new NoRoom(`${name} can’t run now. ${card}${why} Close other programs, or choose a smaller model or picture.`);

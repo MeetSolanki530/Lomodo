@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { freemem, totalmem } from 'node:os';
-import type { LogLine, MadeKind, Making } from '../../src/lib/backend/types.ts';
+import type { ImageLoaded, LogLine, MadeKind, Making } from '../../src/lib/backend/types.ts';
 import { freePort } from '../engine/port.ts';
 import { type Card, type Need, type Place, type Wish, placeFor } from './place.ts';
 import { type Launch, Side } from './process.ts';
@@ -66,12 +66,13 @@ export class Maker {
   #why = '';
 
   constructor(readonly deps: Deps, pidFile: string) {
-    this.#side = new Side(pidFile, deps.said, () => { this.#loaded = ''; });
+    this.#side = new Side(pidFile, deps.said, () => { this.#loaded = ''; deps.changed(); });
   }
   get busy() { return this.#waiting > 0; }
   get pid() { return this.#side.pid; }
   /** The model in the memory. Empty when there is none. */
   get loaded() { return this.#loaded && this.#side.runs ? this.#model : ''; }
+  get memory(): ImageLoaded | null { return this.loaded ? { id: this.loaded, on: this.#held.card ? 'gpu' : 'cpu' } : null; }
   /** It runs through CUDA now. */
   get fast() { return this.#held.card.startsWith('CUDA'); }
   #model = '';
@@ -173,7 +174,7 @@ export class Maker {
     await this.#side.start(engine.launch(model, place, this.#inner), signal).catch((error: Error) => { throw place.card && !signal.aborted ? new NoStart(error.message, place) : error; });
     const whole = need.parts.reduce((a, b) => a + b, 0);
     [this.#loaded, this.#model] = [name, model.id];
-    this.#held = { card: place.card?.id ?? '', bytes: place.card ? Math.min(whole, place.most.card) : 0, ram: place.card ? 0 : whole };
+    this.#held = { card: place.card?.id ?? '', bytes: place.card ? Math.min(whole, place.most.card) : 0, ram: place.holds };
     return place;
   }
   #held = { card: '', bytes: 0, ram: 0 };

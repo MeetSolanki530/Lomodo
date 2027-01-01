@@ -9,7 +9,7 @@ export const strings = {
   memory: {
     again: 'Load again',
     choose: 'Choose a model', loading: (name: string) => `Loading ${name}`, menu: 'Your models',
-    load: 'Load', unload: 'Unload', resting: 'Loads when used', reads: 'Reads aloud', starts: 'Loading', find: 'Find more models',
+    load: 'Load', unload: 'Unload', resting: 'Loads when used', reads: 'Reads aloud', draws: 'Makes images', drawing: 'Makes an image now', open: 'Use', starts: 'Loading', find: 'Find more models',
     empty: 'No model files yet.', failed: 'Not loaded',
     isLoading: (name: string) => `${name} is loading`, passed: (now: number, last: number) => (last ? `${now} s, last time ${last} s` : `${now} s`), stop: 'Stop',
   },
@@ -251,7 +251,7 @@ export const strings = {
   tasks: {
     heading: 'Tasks', today: 'Today', before: 'Month before', after: 'Next month', dayBefore: 'Day before', dayAfter: 'Next day', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], month: 'Month', add: 'New task', none: 'No tasks on this day.', back: 'Back to the month', all: 'All tasks', more: (n: number) => `${n} more`,
     intro: 'A task gives a model work at a time you choose: a report, a search, a check, anything it can do with its tools and skills.', openDay: (day: string, n: number) => `${day}${n ? `, ${n} ${n === 1 ? 'task' : 'tasks'}` : ''}`,
-    name: 'Name', nameHint: 'Weekend plan', prompt: 'Instructions', promptHint: 'What should the model do each time?\n\nWrite @ for a tool and / for a skill.', model: 'Model', choose: 'Choose a model', findModel: 'Find a chat model', day: 'First date', dayOnce: 'Date', time: 'Time', repeat: 'Repeat',
+    name: 'Name', nameHint: 'Weekend plan', prompt: 'Instructions', promptHint: 'What should the model do each time?\n\nWrite @ for a tool and / for a skill.', model: 'Model', choose: 'Choose a model', findModel: 'Find a chat model', day: 'First date', dayOnce: 'Date', time: 'Time', pick: { date: 'Pick a date', time: 'Pick a time' }, hour: 'Hour', minute: 'Minute', repeat: 'Repeat',
     repeats: { once: 'Once', daily: 'Every day', weekdays: 'Monday to Friday', weekly: 'Every week', monthly: 'Every month' }, on: 'On', weekdays: 'Days of the week', weekday: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], short: ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'],
     noTool: (name: string) => `There is no tool ${name}. Pick one from the list.`, noPage: 'The model can’t open an address by itself. Write @read_web_page to let it, or @youtube_video for a video.', makes: 'Result', made: { document: 'Document', answer: 'Only the answer' }, file: 'File name', fileAbout: '{name}, {date} and {time} are filled in at each run.', files: 'Files', rename: 'Rename', renameOf: (name: string) => `Rename ${name}`, openFile: 'Open', fromTask: (name: string) => `From the task ${name}`, allSteps: 'Show all steps', log: 'Log', samples: 'Examples', nothingPlanned: 'Nothing is planned', tools: 'Tools and skills', approve: 'Everything named here runs without asking you.', thinks: 'The model thinks first, which takes longer',
     late: 'If the PC was off', lates: { run: 'Run later', ask: 'Ask me', skip: 'Leave it out' }, starts: 'Start with Windows, so none is missed', save: 'Save', cancel: 'Cancel', edit: 'Edit', remove: 'Delete', sure: (name: string) => `Delete “${name}” and its history?`, keep: 'Keep',

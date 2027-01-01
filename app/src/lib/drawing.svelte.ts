@@ -1,5 +1,5 @@
 import type { App } from './app.svelte.ts';
-import type { ImageAsk, ImageModel, Made, Making } from './backend/types.ts';
+import type { ImageAsk, ImageLoaded, ImageModel, Made, Making } from './backend/types.ts';
 import { strings } from './strings.ts';
 
 /** Shapes of a picture, as width to height. */
@@ -37,6 +37,8 @@ export class Drawing {
   /** What the service says about the work, also for another app that asked. */
   making = $state.raw<Making | null>(null);
   coming = $state.raw<{ done: number; total: number } | null>(null);
+  /** The model in the memory. It stays there for a while after an image. */
+  loaded = $state.raw<ImageLoaded | null>(null);
 
   constructor(readonly app: App) {
     try { this.from = String(JSON.parse(localStorage.getItem(KEPT) ?? '{}').from ?? ''); } catch { /* The first one. */ }
@@ -55,6 +57,7 @@ export class Drawing {
     return '';
   });
 
+  unload() { void this.app.attempt(() => this.app.backend.unloadImageModel()); }
   choose(id: string) { this.from = id; localStorage.setItem(KEPT, JSON.stringify({ from: id })); }
   /** As it is sent, also through the API. */
   ask = $derived.by((): Omit<ImageAsk, 'model'> => ({

@@ -10,6 +10,7 @@
   import Icon from '../Icon.svelte';
   import Sheet from '../Sheet.svelte';
   import Ticks from '../Ticks.svelte';
+  import When from './When.svelte';
 
   /** A task of any kind in one popup, which keeps its size. It is written by hand, or a model fills it in from a few words. */
   let { app }: { app: App } = $props();
@@ -124,8 +125,8 @@
       </div>
     {:else}
       <div class="rows">
-        <span><label for="task-day">{draft.time.repeat === 'once' ? text.dayOnce : text.day}</label><input id="task-day" type="date" bind:value={draft.time.date} /></span>
-        <span><label for="task-time">{text.time}</label><input id="task-time" type="time" bind:value={draft.time.time} /></span>
+        <span><label for="task-day">{draft.time.repeat === 'once' ? text.dayOnce : text.day}</label><When id="task-day" kind="date" bind:value={draft.time.date} /></span>
+        <span><label for="task-time">{text.time}</label><When id="task-time" kind="time" bind:value={draft.time.time} /></span>
         <span><label for="task-repeat">{text.repeat}</label><select id="task-repeat" bind:value={draft.time.repeat}>{#each Object.entries(text.repeats) as [id, name] (id)}<option value={id}>{name}</option>{/each}</select></span>
         <span><span class="label">{text.weekdays}</span><div class="line" role="group" aria-label={text.weekdays}>{#each [1, 2, 3, 4, 5, 6, 0] as day}<button type="button" aria-pressed={weekdays.includes(day)} aria-label={text.weekday[day]} onclick={() => pickDay(day)}>{text.short[day]}</button>{/each}</div></span>
         <span><label for="task-late">{text.late}</label><select id="task-late" bind:value={draft.late}>{#each Object.entries(text.lates) as [id, name] (id)}<option value={id}>{name}</option>{/each}</select></span>

@@ -27,7 +27,8 @@
   const known = $derived(trialsFor(call.id, model ?? app.model));
   const switches = $derived(switchesFor(call.id, model ?? app.model));
   const picks = $derived(tester.picksOf(call));
-  const able = $derived(!call.need || (call.need === 'draws' ? app.imageModels.some((m) => !m.missing) : model !== null));
+  const draws = $derived(call.need === 'draws' ? tester.drawsFor(call) : null);
+  const able = $derived(!call.need || (call.need === 'draws' ? draws !== null : model !== null));
   const ready = $derived(able && (!byId || tester.idOf(call).trim() !== ''));
   const sample = $derived(['transcription', 'upload'].includes(call.id) || ['spoken', 'recording'].includes(tester.trialOf(call) ?? ''));
   /** The request as it stands on the left. Null while its JSON is not complete. */
@@ -42,7 +43,7 @@
   /** The address around the id. */
   const [before, after] = $derived(call.path.split(':id') as [string, string | undefined]);
   /** Why it cannot be sent, or what goes along. */
-  const hint = $derived(!able ? text.needs[call.need!] : model && model !== app.model && call.need ? text.loads(model.name) : call.id === 'makeSkill' ? text.sampleSkill : call.id === 'editImage' && request?.image === 'data:image/png;base64,PICTURE' ? text.samplePicture : sample ? text.sample : '');
+  const hint = $derived(!able ? text.needs[call.need!] : model && model !== app.model && call.need ? text.loads(model.name) : draws && draws.id !== app.drawing.loaded?.id ? text.loads(draws.name) : call.id === 'makeSkill' ? text.sampleSkill : call.id === 'editImage' && request?.image === 'data:image/png;base64,PICTURE' ? text.samplePicture : sample ? text.sample : '');
   const code = (key: string) => (!request ? '' : call.id === 'realtime' ? liveExample(language, app.status?.address ?? '', key, model?.short ?? 'model-name', request) : example(language, call.id, app.status?.address ?? '', key, id, request));
 
   /** To the models that can do it: those on this PC to load one, or the search when there is none. */

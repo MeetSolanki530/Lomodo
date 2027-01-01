@@ -6,7 +6,7 @@ export type Item = { id?: string; text: string; /** With a tick, or room for one
 export interface Menu { tip: string; items: Item[] }
 
 /** What the menu shows now. The window program (core/src/tray.rs) draws it, and sends back the id of what was clicked. */
-export function trayMenu({ status, models, settings }: { status: Status; models: Pick<Model, 'id' | 'name'>[]; settings: Pick<Settings, 'network'> }): Menu {
+export function trayMenu({ status, models, settings, image = '' }: { /** The model for images, while it is loaded. */ image?: string; status: Status; models: Pick<Model, 'id' | 'name'>[]; settings: Pick<Settings, 'network'> }): Menu {
   const text = strings.tray;
   const model = models.find((m) => m.id === status.modelId);
   const state = status.state === 'loading' && model ? text.loading(model.name) : model ? text.loaded(model.name) : status.state === 'failed' ? text.failed : text.none;
@@ -18,6 +18,7 @@ export function trayMenu({ status, models, settings }: { status: Status; models:
       { text: text.models, items: [
         { text: state, off: true },
         ...(model ? [{ id: 'unload', text: text.unload }] : []),
+        ...(image ? [{ text: text.loaded(image), off: true }, { id: 'unload-image', text: text.unload }] : []),
         null,
         ...(models.length ? [...models].sort((a, b) => a.name.localeCompare(b.name)).map((m) => ({ id: `load ${m.id}`, text: m.name, on: m.id === status.modelId, off: status.state === 'loading' })) : [{ text: text.noModels, off: true }]),
         null,

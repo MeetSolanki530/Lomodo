@@ -232,7 +232,8 @@ export class App {
       else if (event.type === 'making') {
         // Also when another app asked for it, because it makes the whole PC slower.
         if (event.making?.on === 'cpu' && this.drawing.making?.on !== 'cpu' && this.settings?.runOn !== 'cpu') this.toasts.tell(strings.images.onCpu, 'cpu', 'image');
-        [this.drawing.making, this.drawing.coming, this.toasts.drawing] = [event.making, event.coming, event.making !== null];
+        this.toasts.image(event.loaded, this.imageModels, this.settings?.runOn === 'cpu');
+        [this.drawing.making, this.drawing.coming, this.drawing.loaded, this.toasts.drawing] = [event.making, event.coming, event.loaded, event.making !== null];
       }
       else if (event.type === 'characters') this.characters = event.characters;
       else this.studio.onEvent(event.event);

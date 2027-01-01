@@ -1,7 +1,7 @@
 // @vitest-environment node
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { type AddressInfo, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HEADER, newPageKey, takeKey, withKey } from '../../bridge/door.ts';
 import { chosenAtInstall, progressLine, servePage } from '../../bridge/main.ts';
 import { type Build, buildFor, builds } from '../../bridge/engine/builds.ts';
-import { Setup } from '../../bridge/engine/setup.ts';
+import { Setup, removeOld } from '../../bridge/engine/setup.ts';
 import type { EngineSetup } from '../../src/lib/backend/types.ts';
 import { startHub } from '../fixtures/hub.ts';
 
@@ -129,6 +129,39 @@ describe('engine setup', () => {
     await setup.start();
     expect(seen.at(-1)).toBeUndefined();
     expect(existsSync(join(setup.root, 'llama', 'llama-server.exe'))).toBe(true);
+  });
+
+  it('removes the engines of earlier versions, and nothing else', () => {
+    const engine = join(home, 'engine');
+    const mine = join(home, 'mine');
+    const make = (...names: string[]) => { for (const name of names) { mkdirSync(join(engine, name, 'llama'), { recursive: true }); writeFileSync(join(engine, name, 'llama', 'a.dll'), name); } };
+    const stays = ['b13865-cuda13.5', 'b13865-cpu', 'b14000-cpu', 'pictures-master-1352-400a530', 'base-python', 'b13368', 'my b13368-cpu', 'pictures'];
+    make(...stays, 'b13368-cuda13.5', 'b12000-cpu', 'b13368-cuda12.4.new', 'b11000-cpu.old', 'pictures-master-900-abc1234');
+    writeFileSync(join(engine, 'b100-cpu'), 'a file');
+    mkdirSync(mine);
+    writeFileSync(join(mine, 'photo.jpg'), 'mine');
+    symlinkSync(mine, join(engine, 'b200-cpu'), 'junction');
+    expect(removeOld(engine, 'b13865-cuda13.5', ['master-1352-400a530']).sort()).toEqual(['b11000-cpu.old', 'b12000-cpu', 'b13368-cuda12.4.new', 'b13368-cuda13.5', 'pictures-master-900-abc1234']);
+    expect(readdirSync(engine).sort()).toEqual([...stays, 'b100-cpu', 'b200-cpu'].sort());
+    expect(readFileSync(join(mine, 'photo.jpg'), 'utf8')).toBe('mine');
+    expect(removeOld(engine, 'b13865-cuda13.5', ['master-1352-400a530'])).toEqual([]);
+    expect(removeOld(join(home, 'nothing'), 'b13865-cpu', [])).toEqual([]);
+  });
+
+  it('leaves an old engine whole while a program runs from it, and removes it later', async () => {
+    const engine = join(home, 'engine');
+    const old = join(engine, 'b13368-cpu');
+    mkdirSync(old, { recursive: true });
+    writeFileSync(join(old, 'a.dll'), 'a');
+    copyFileSync(join(process.env.SystemRoot!, 'System32', 'PING.EXE'), join(old, 'server.exe'));
+    const program = spawn(join(old, 'server.exe'), ['-n', '60', '127.0.0.1'], { stdio: 'ignore', windowsHide: true });
+    await new Promise((done) => program.once('spawn', done));
+    expect(removeOld(engine, 'b13865-cpu', [])).toEqual([]);
+    expect(readdirSync(old).sort()).toEqual(['a.dll', 'server.exe']);
+    const ended = new Promise((done) => program.once('exit', done));
+    program.kill();
+    await ended;
+    await expect.poll(() => { removeOld(engine, 'b13865-cpu', []); return existsSync(old); }).toBe(false);
   });
 
   it('tells the installer how far it is', () => {
