@@ -2,95 +2,83 @@
 
 # Lomodo
 
-Run open AI models on your own Windows PC. Chat with them, call them, give them tasks, or point your own code at a local API that speaks OpenAI and Anthropic. Your chats stay on your disk.
+Windows app for running GGUF models locally. Chat window plus an OpenAI and Anthropic compatible API server, built on [llama.cpp](https://github.com/ggml-org/llama.cpp).
 
-**[Download for Windows](https://github.com/MeetSolanki530/Lomodo/releases/latest)** | [Guide](docs/guide.md) | [API](docs/API.md) | [Terminal](docs/terminal.md) | [Report a bug](https://github.com/MeetSolanki530/Lomodo/issues)
+[Download](https://github.com/MeetSolanki530/Lomodo/releases/latest) · [Guide](docs/guide.md) · [API](docs/API.md) · [Command line](docs/terminal.md) · [Issues](https://github.com/MeetSolanki530/Lomodo/issues)
 
-![Chatting with Qwen3.5 in Lomodo](docs/chat.png)
+![Chat with Qwen3.5](docs/chat.png)
+
+## Features
+
+- Chat with images, audio, PDF, Word and text files
+- Model search on Hugging Face, filtered by what fits your GPU and RAM
+- Tools: web search, web pages and RSS, YouTube, weather, calculator, MCP, custom Python/Node.js functions
+- Scheduled tasks with Windows notifications
+- Image generation: SDXL, SD 1.5, Anima (CUDA, Vulkan or CPU)
+- HTML, Markdown, CSV and SVG files next to the chat, export to Word and PDF
+- Voice calls, dictation into other programs, transcription (Whisper, TinyASR), text to speech (Kokoro)
+- Agents, skills, characters, projects
+- Embeddings and semantic search
+- `lomodo` command line tool
+
+## Requirements
+
+- Windows 10 or 11, x64
+- NVIDIA GPU for CUDA. Without one, chat models run on the CPU. Image generation also works on AMD and Intel GPUs.
+- Internet for downloads, updates and the web tools. Everything else works offline.
 
 ## Install
 
-Download the setup file (about 1.8 GB, CUDA is inside) and run it. Windows will warn you because the file isn't signed yet: click **More info**, then **Run anyway**.
+Get `Lomodo_x.x.x_x64-setup.exe` from [Releases](https://github.com/MeetSolanki530/Lomodo/releases/latest). It is about 1.8 GB because the CUDA files are included. The installer is not code signed, so SmartScreen shows a warning: More info > Run anyway.
 
-Windows 10 or 11, 64-bit. An NVIDIA card makes it fast, but it runs without one.
+Chats, settings and models are stored in `%USERPROFILE%\.lomodo`.
 
-On first start it offers you a small model. More are under **Find models**, which searches Hugging Face and hides what your PC can't run.
+## Models
 
-## What it does
+Any GGUF chat model that llama.cpp supports. These were tested on a laptop with a 4 GB RTX 3050 Ti:
 
-- Chat with text, pictures, sound, PDF and Word files
-- Tools in chats: web search, web pages, YouTube, weather, calculator, MCP servers, or your own Python and Node.js functions. Type `@` to pick one
-- Make web pages, documents and drawings next to the chat, and export them as Word or PDF
-- Plan tasks: "every morning at 8, sum up these feeds"
-- Make images with SDXL, Stable Diffusion 1.5 or Anima
-- Call a model and talk to it
-- Dictate into any Windows program
-- Transcribe recordings, read texts aloud
-- Build agents on a canvas, write skills and characters
-- Use it all from your own code, or from the terminal
-
-It uses llama.cpp, whisper.cpp and stable-diffusion.cpp underneath. When a model doesn't fit on your card, the rest goes to the processor and the app says so.
-
-![Planned tasks in the calendar](docs/tasks.png)
-
-![An image made on a laptop with 4 GB of GPU memory](docs/images.png)
-
-## Which model?
-
-Lomodo is developed on a laptop with a 4 GB RTX 3050 Ti, so these run on small cards:
-
-| For | Model | Download |
+| Model | Size | Used for |
 | --- | --- | --- |
-| Tasks and tools | LFM3-1.7B | 1.1 GB |
-| Chat and long texts | Qwen3.5-4B | 2.7 GB |
-| Calls | LFM3-Omni-2B | 2.4 GB |
-| Images | Segmind Vega | 3.3 GB |
+| LFM3-1.7B | 1.1 GB | tools, tasks |
+| Qwen3.5-4B | 2.7 GB | chat, long texts |
+| LFM3-Omni-2B | 2.4 GB | voice calls |
+| Segmind Vega | 3.3 GB | image generation |
 
-LFM3 is free unless your company makes more than 10 million dollars a year. Small models do get things wrong, so check numbers and links.
+If a model doesn't fit in GPU memory, the rest runs on the CPU. LFM3 needs a paid licence for companies with more than 10 million dollars of yearly revenue.
 
-## Use it from code
+![Scheduled tasks](docs/tasks.png)
+
+![Image generation](docs/images.png)
+
+## API
 
 ```python
 from openai import OpenAI
 
 client = OpenAI(base_url="http://127.0.0.1:8080/v1", api_key="YOUR_API_KEY")
-answer = client.responses.create(
-    model="qwen3.5",
-    input="Why do onions make me cry?",
-)
-print(answer.output_text)
+response = client.responses.create(model="qwen3.5", input="Hello")
+print(response.output_text)
 ```
 
-Your key is on the **API** tab in the **Playground**, or type `lomodo key`. Responses, chat completions, Anthropic Messages, embeddings, speech, transcription and images all work. [Every call with an example](docs/API.md).
+The key is in the app under Playground > API, or run `lomodo key`.
 
-There is a `lomodo` command too, for example `lomodo run qwen3.5`. [All commands](docs/terminal.md).
+Endpoints: `/v1/responses`, `/v1/chat/completions`, `/v1/messages`, `/v1/embeddings`, `/v1/images/generations`, `/v1/audio/speech`, `/v1/audio/transcriptions` and more, see [docs/API.md](docs/API.md).
 
-## Questions
+## Agents and file access
 
-**Does it work offline?** Yes, once you have a model. Downloads, updates and web tools need the internet.
+File tools only see the folder you pick, and writing or running something asks first. PowerShell and MCP servers can reach outside that folder.
 
-**Where are my chats?** In `%USERPROFILE%\.lomodo`, next to your models.
+## Build
 
-**AMD or Intel card?** Images use it. Chat models run on the processor for now.
-
-**Can an agent break something?** File tools only see the folder you pick, and anything that writes or runs asks first. PowerShell and MCP servers can reach further, so read what they want before you allow it.
-
-More in the [guide](docs/guide.md#more-questions).
-
-## Build it
-
-Node 26, Rust and the Visual C++ Build Tools.
+Needs Node.js 26, Rust and the Visual C++ Build Tools.
 
 ```
 cd app
 npm install
-npm run dev
+npm run dev        # development
+npm run installer  # setup file
 ```
-
-`npm run installer` makes the setup file.
 
 ## Licence
 
 [MIT](LICENSE). Models have their own licences.
-
-The setup file also brings the work of others: [llama.cpp](https://github.com/ggml-org/llama.cpp), [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) and [its CUDA build by Unsloth](https://github.com/unslothai/stable-diffusion.cpp), [TinyASR](https://github.com/dkaraush/tinyasr) (its code is in `core/tinyasr`, Apache 2.0), Silero VAD, Node.js, npm, Python and the CUDA runtime. Their licences are in `service\licences.txt` in the folder of the app.
