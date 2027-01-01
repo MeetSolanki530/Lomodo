@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { type Server, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, resolve, sep } from 'node:path';
@@ -100,7 +100,7 @@ async function open(listeners: Listeners) {
 async function prepared(service: Service) {
   await service.ready;
   const failed = service.status().setup?.error;
-  if (failed) throw new Error(`The engine is not installed. ${failed}`);
+  if (failed) throw new Error(`The engine isn’t installed. ${failed}`);
 }
 
 /** For "lomodo run" while no Lomodo runs: one that ends with the chat. */
@@ -169,6 +169,13 @@ async function command([name, ...rest]: string[]): Promise<boolean> {
   process.exit(0);
 }
 
+/** The installer leaves one word, which counts once. */
+export function chosenAtInstall(folder: string): boolean | null {
+  const file = join(folder, 'startup');
+  if (!existsSync(file)) return null;
+  try { return readFileSync(file, 'utf8').trim() === 'on'; } finally { rmSync(file, { force: true }); }
+}
+
 async function main() {
   const [mode, file] = process.argv.slice(2);
   if (mode === '--setup' && file) {
@@ -199,6 +206,7 @@ async function main() {
   }
   let painted = '';
   let begins: boolean | null = null;
+  let running: Service | undefined;
   const tray = ({ tray, accent, iconAccent, dictation, startup, season }: Settings) => {
     const colour = brandOf(iconAccent || accent);
     const cap = capOn(season);
@@ -213,20 +221,25 @@ async function main() {
     if (startup !== begins) console.log(`startup ${startup ? 'on' : 'off'}`);
     begins = startup;
     // The keys only work while the app runs.
-    console.log(`tray ${tray || dictation ? 'on' : 'off'}`);
+    console.log(`tray ${tray || dictation || running?.waits() ? 'on' : 'off'}`);
   };
   // The window reads these lines (core/src/service.rs). The first one must be the address.
   let told = false;
   // The app may stay open over the first or the last day of a season.
   setInterval(() => tray(service.settings()), 30 * 60_000).unref();
   let drawn: Menu | undefined;
-  const { service, address } = await open({ window: true, onSettings: tray, onCall: (what) => console.log(`call ${what}`), onInstall: (file) => console.log(`install ${file}`), onFolder: () => console.log('folder'), onMenu: (menu) => { drawn = menu; if (told) console.log(`menu ${JSON.stringify(menu)}`); } });
+  const { service, address } = await open({ window: true, onSettings: tray, onTasks: () => { if (told) tray(service.settings()); }, onNotice: (notice) => console.log(`notice ${JSON.stringify(notice)}`), onCall: (what) => console.log(`call ${what}`), onInstall: (file) => console.log(`install ${file}`), onFolder: () => console.log('folder'), onPrint: (job) => console.log(`print ${JSON.stringify(job)}`), onMenu: (menu) => { drawn = menu; if (told) console.log(`menu ${JSON.stringify(menu)}`); } });
+  running = service;
+  // What was ticked in the installer.
+  const choice = chosenAtInstall(here);
+  if (choice !== null && choice !== service.settings().startup) service.saveStartup(choice);
   seat.tell(address);
   untilClosed(() => { service.close(); process.exit(0); });
   // The window writes back what was clicked in the menu next to the clock (core/src/tray.rs), and which folder was chosen (core/src/folder.rs).
   createInterface({ input: process.stdin }).on('line', (line) => {
     if (line.startsWith('tray ')) void service.tray(line.slice(5));
     if (line.startsWith('folder ')) service.chosen(line.slice(7));
+    if (line.startsWith('printed ')) service.printed(line.slice(8));
   });
   // The reason of a crash is in the log too, and not only in service.log.
   process.on('uncaughtExceptionMonitor', (error) => { service.log.add('app', `Crash: ${error.stack ?? error}`, 'error'); service.log.flush(); });

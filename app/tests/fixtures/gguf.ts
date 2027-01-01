@@ -54,3 +54,12 @@ export function testWhisper(padding = 0, { sound = 1500, width = 384 } = {}): Bu
   numbers.forEach((n, i) => head.writeInt32LE(n, 4 + 4 * i));
   return Buffer.concat([head, Buffer.alloc(padding, 7)]);
 }
+
+/** The head of an image model of the kind SDXL. */
+export function testPictures(size = 0): Buffer {
+  const names = ['conditioner.embedders.1.model.ln_final.bias', 'first_stage_model.decoder.conv_in.bias', 'model.diffusion_model.input_blocks.0.0.bias'];
+  const head = Buffer.from(JSON.stringify(Object.fromEntries(names.map((n) => [n, { dtype: 'F16', shape: [1], data_offsets: [0, 2] }]))));
+  const length = Buffer.alloc(8);
+  length.writeBigUInt64LE(BigInt(head.length));
+  return Buffer.concat([length, head, Buffer.alloc(Math.max(2, size))]);
+}

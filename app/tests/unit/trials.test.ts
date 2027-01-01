@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Answer } from '../../src/lib/answer.ts';
 import type { Model } from '../../src/lib/backend/types.ts';
 import { can } from '../../src/lib/endpoints.ts';
-import { isOn, requestFor, switchesFor, trialsFor, turn } from '../../src/lib/trials.ts';
+import { isOn, picked, picksFor, requestFor, switchesFor, trialsFor, turn } from '../../src/lib/trials.ts';
 
 const model = { vision: true, thinking: true } as Model;
 
@@ -77,4 +77,22 @@ describe('Answer', () => {
 it('offers a recording only to models that can write down what they hear', () => {
   const hears = { audioIn: true, chats: false, transcribes: false, decides: true } as Model;
   expect([hears, { ...hears, chats: true }, { ...hears, transcribes: true }, { ...hears, chats: true, audioIn: false }].map((m) => can('hears', m))).toEqual([false, true, true, false]);
+});
+
+describe('lists beside a request', () => {
+  const tiny = (...languages: string[]) => ({ short: `tinyasr-${languages.join('-')}`, whisper: true, tiny: true, languages }) as never;
+  it('offer the languages of all TinyASR files on this PC, and those of Whisper', () => {
+    const all = [tiny('en', 'es'), tiny('gu', 'hi')];
+    expect(picksFor('transcription', all[0], all)).toEqual([{ field: 'language', options: [['en', 'English'], ['gu', 'Gujarati'], ['hi', 'Hindi'], ['es', 'Spanish']] }]);
+    expect(picksFor('transcription', { short: 'whisper-base', whisper: true } as never, all)[0]!.options.length).toBeGreaterThan(90);
+    // A chat model that hears gets no such field, and other calls have none.
+    expect(picksFor('transcription', { short: 'lfm3-omni', whisper: false } as never, all)).toEqual([]);
+    expect(picksFor('chat', all[0], all)).toEqual([]);
+  });
+  it('fill in the field, take it out again, and keep it when the trial changes', () => {
+    const body = picked('language', 'gu', { model: 'm', response_format: 'json' });
+    expect(body).toEqual({ model: 'm', response_format: 'json', language: 'gu' });
+    expect(picked('language', '', body)).toEqual({ model: 'm', response_format: 'json' });
+    expect(requestFor('transcription', 'subtitles', 'm', { ...body, stream: true })).toEqual({ model: 'm', response_format: 'srt', language: 'gu', stream: true });
+  });
 });

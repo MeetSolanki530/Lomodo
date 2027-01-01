@@ -26,7 +26,7 @@
   .opening.ready { animation: leave 180ms 820ms ease-in forwards; }
   .logo { position: relative; width: min(160px, 34vmin); aspect-ratio: 1; }
   i { position: absolute; }
-  .ground { inset: 0; border-radius: 25%; background: var(--logo, var(--brand)); animation: grow 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards; }
+  .ground { inset: 0; border-radius: 25%; background: var(--logo, var(--brand)); animation: grow 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
   /* The same places as in Mark.svelte, in parts of 32. */
   .down { left: 21.9%; top: 18.75%; width: 15.6%; height: 62.5%; border-radius: 99px; background: #fff; transform-origin: top; animation: down 200ms 180ms ease-out backwards; }
   .along { left: 21.9%; top: 65.6%; width: 56.25%; height: 15.6%; border-radius: 99px; background: #fff; transform-origin: left; animation: along 180ms 340ms ease-out backwards; }

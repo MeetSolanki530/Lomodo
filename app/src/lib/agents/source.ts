@@ -1,4 +1,5 @@
-import type { Agent, HttpTool, Toolbox, ToolUse } from '../backend/agents.ts';
+import { signatureOf } from './functions.ts';
+import type { Agent, CodeTool, HttpTool, Toolbox, ToolUse } from '../backend/agents.ts';
 
 /** The packages in which a whole agent can be written down. */
 export type Maker = 'agents' | 'adk';
@@ -10,6 +11,19 @@ const text = (value: string) => JSON.stringify(value);
 const long = (value: string) => (!value.includes('\n') ? text(value) : `"""${value.replaceAll('\\', '\\\\').replaceAll('"""', '\\"\\"\\"').replace(/"$/, '\\"')}"""`);
 const raw = (path: string) => text(path.replaceAll('\\', '/'));
 const indent = (code: string, by = 4) => code.split('\n').map((l) => (l ? ' '.repeat(by) + l : l)).join('\n');
+
+/** A function of the user, in a space of its own so that its names do not meet those of the program. */
+function coded(tool: CodeTool): ReturnType<typeof web> & { waits: boolean } {
+  const waits = signatureOf('python', tool.code, tool.name)?.waits ?? false;
+  const kinds = { string: 'str', number: 'float', boolean: 'bool' };
+  const values = [...tool.values].sort((a, b) => Number(b.required) - Number(a.required));
+  return {
+    head: values.map((v) => `${v.name}: ${kinds[v.type]}${v.required ? '' : ' | None = None'}`).join(', '),
+    about: [tool.description, ...values.filter((v) => v.about).map((v) => `${v.name}: ${v.about}`)].join('\n'),
+    body: `space = {"__name__": "${tool.name}"}\nexec(${text(tool.code)}, space)\ngiven = {${values.map((v) => `${text(v.name)}: ${v.name}`).join(', ')}}\nresult = ${waits ? 'await ' : ''}space[${text(tool.name)}](**{name: value for name, value in given.items() if value is not None})\nreturn result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, default=str)`,
+    ask: `"use ${tool.name}"`, waits,
+  };
+}
 
 /** The tools of the app in a few lines of Python. 'uses' are the modules they need. */
 const own: Record<string, { uses: string[]; head: string; about: string; body: string; ask?: string }> = {
@@ -76,10 +90,10 @@ export function sourceOf(maker: Maker, team: Agent[], { toolbox, model, address,
   const loops = used.some((a) => a.kind === 'loop');
   let asks = false;
 
-  const write = (key_: string, title: string, { head, about, body, ask }: { head: string; about: string; body: string; ask?: string }, asking: boolean) => {
+  const write = (key_: string, title: string, { head, about, body, ask, waits }: { head: string; about: string; body: string; ask?: string; waits?: boolean }, asking: boolean) => {
     if (functions.has(key_)) return;
     if (asking) asks = true;
-    functions.set(key_, `${sdk ? '@function_tool\n' : ''}def ${title}(${head}) -> str:\n    """${about.replaceAll('"""', "'''")}"""\n${asking ? `    if not allowed(${ask ?? text(`use ${title}`)}):\n        return "The user did not agree, so nothing was done."\n` : ''}${indent(body)}`);
+    functions.set(key_, `${sdk ? '@function_tool\n' : ''}${waits ? 'async ' : ''}def ${title}(${head}) -> str:\n    """${about.replaceAll('"""', "'''")}"""\n${asking ? `    if not allowed(${ask ?? text(`use ${title}`)}):\n        return "The user did not agree, so nothing was done."\n` : ''}${indent(body)}`);
   };
   const listOf = (agent: Agent): string[] => {
     const all: string[] = [];
@@ -92,6 +106,14 @@ export function sourceOf(maker: Maker, team: Agent[], { toolbox, model, address,
         write(use.name, use.name, mine, use.ask);
         all.push(use.name);
       } else if (use.from === 'skill') { continue;
+      } else if (use.from === 'code') {
+        const tool = toolbox?.code.find((t) => t.name === use.name);
+        if (!tool) continue;
+        if (tool.language !== 'python') { notes.push(`${agent.name} also uses ${use.name}, a function in JavaScript, which only Lomodo runs.`); continue; }
+        if (tool.packages.length) notes.push(`${use.name} needs these packages too: ${tool.packages.join(' ')}`);
+        uses.add('import json');
+        write(`code/${use.name}`, use.name, coded(tool), use.ask);
+        all.push(use.name);
       } else if (use.from === 'http') {
         const tool = toolbox?.http.find((t) => t.name === use.name);
         if (!tool) continue;

@@ -492,7 +492,7 @@ dependencies = [
 
 [[package]]
 name = "cli"
-version = "1.7.3"
+version = "1.7.4"
 dependencies = [
  "flate2",
  "tinyasr",
@@ -537,12 +537,13 @@ dependencies = [
 
 [[package]]
 name = "core"
-version = "1.7.3"
+version = "1.7.4"
 dependencies = [
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
+ "webview2-com",
  "windows",
  "windows-sys 0.61.2",
 ]

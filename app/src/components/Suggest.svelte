@@ -38,7 +38,7 @@
     {const file = $derived(found[id])}
     {const load = $derived(coming(one.repo, one.file))}
     <li data-content>
-      <span class="what">{wordsOf(id)[0]}</span><span class="muted">{wordsOf(id)[1]}</span>
+      <span class="what">{wordsOf(id)[0]}</span><span class="muted">{wordsOf(id)[1]}{#if wordsOf(id)[2]}<br />{wordsOf(id)[2]}{/if}</span>
       <span class="muted size" data-content>{#if file}<FitTag fit={fitOf(file.bytes, gpu, ram)} />{/if}{#if voices && one.speaks !== undefined}<VoiceTag own={one.speaks} />{/if}{#if file}{size(file.bytes)}{/if}</span>
       <div class="get">
         {#if own(one.repo, one.file)}<span>{text.here}</span>

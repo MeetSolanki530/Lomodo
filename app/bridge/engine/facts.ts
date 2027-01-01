@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import type { PictureProgram } from '../media/program.ts';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { cpus, freemem, release, totalmem } from 'node:os';
 import { basename, join } from 'node:path';
@@ -14,7 +15,7 @@ const quiet = { windowsHide: true, timeout: 20_000 };
 
 /** A file that cannot be read, such as a link to nowhere, counts nothing. */
 const bytesOf = (file: string) => { try { return statSync(file).size; } catch { return 0; } };
-const sizeOf = (folder: string): number => (existsSync(folder) ? readdirSync(folder, { withFileTypes: true }).reduce((sum, f) => sum + (f.isDirectory() ? sizeOf(join(folder, f.name)) : f.isFile() ? bytesOf(join(folder, f.name)) : 0), 0) : 0);
+export const sizeOf = (folder: string): number => (existsSync(folder) ? readdirSync(folder, { withFileTypes: true }).reduce((sum, f) => sum + (f.isDirectory() ? sizeOf(join(folder, f.name)) : f.isFile() ? bytesOf(join(folder, f.name)) : 0), 0) : 0);
 
 /** The card as its driver describes it. Null without a card of NVIDIA. */
 async function cardOf(): Promise<EngineFacts['card']> {
@@ -50,7 +51,7 @@ export function pythonIn(box: string): EngineFacts['python'] {
 }
 
 /** What is installed and what this PC has. Everything is read now, and what cannot be read is left out. */
-export async function engineFacts(root: string, box = '', shelf = join(import.meta.dirname, 'packs')): Promise<EngineFacts> {
+export async function engineFacts(root: string, box = '', shelf = join(import.meta.dirname, 'packs'), pictures: readonly (readonly ['pictures' | 'cudaPictures', Pick<PictureProgram, 'bytes' | 'build'>])[] = []): Promise<EngineFacts> {
   // What came with the installer, or was fetched later, and then lies in the box.
   const packed = ({ name, folder, file }: (typeof packs)['npm']) => { for (const at of [join(shelf, name), join(box, folder, file)]) try { return statSync(at).size; } catch { /* Not here. */ } return 0; };
   const python = box ? pythonIn(box) : undefined;
@@ -58,6 +59,7 @@ export async function engineFacts(root: string, box = '', shelf = join(import.me
   const parts: EngineFacts['parts'] = [
     { id: 'llama', version: RELEASE, bytes: sizeOf(join(root, 'llama')) }, { id: 'whisper', version: WHISPER.version, bytes: sizeOf(join(root, 'whisper')) },
     { id: 'tiny', version: '0.1.0', bytes: commonFolder() ? COMMON.reduce((sum, name) => sum + statSync(join(commonFolder(), name)).size, 0) : 0 },
+    ...pictures.map(([id, { build, bytes }]) => ({ id, version: build, bytes })),
     ...(cuda ? [{ id: 'cuda' as const, version: cuda, bytes: sizeOf(join(root, 'cudart')) }] : []),
     { id: 'node', version: process.version.slice(1), bytes: statSync(process.execPath).size },
     { id: 'python', version: packs.python.version, bytes: packed(packs.python) }, { id: 'npm', version: packs.npm.version, bytes: packed(packs.npm) },

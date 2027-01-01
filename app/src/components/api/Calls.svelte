@@ -14,7 +14,7 @@
   let { app, language = $bindable() }: { app: App; language: Language } = $props();
   const text = strings.api;
   /** The sign of the page that does the same in the app. */
-  const SIGNS = { text: 'chat', anthropic: 'chat', agents: 'agents', numbers: 'embeddings', decisions: 'decisions', sound: 'speech', characters: 'characters', skills: 'skills', files: 'settings/apps', list: 'downloads' } as const;
+  const SIGNS = { text: 'chat', anthropic: 'chat', agents: 'agents', numbers: 'embeddings', decisions: 'decisions', sound: 'speech', images: 'images', characters: 'characters', skills: 'skills', files: 'settings/apps', list: 'downloads' } as const;
   // svelte-ignore state_referenced_locally
   const tester = new Tester(app);
   onDestroy(() => tester.close());
@@ -67,5 +67,5 @@
   td:first-child { font-variant-numeric: tabular-nums; }
   @media (max-width: 1100px) { .list { width: 292px; } }
   /* Too narrow for two columns: the list stands above the call. */
-  @media (max-width: 760px) { .list { width: 100%; height: 44%; border-right: 0; border-bottom: 1px solid var(--line); } }
+  @media (max-width: 760px) { .list { width: 100%; height: 58%; min-height: 290px; border-right: 0; border-bottom: 1px solid var(--line); } }
 </style>

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { gzipSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
@@ -82,6 +83,24 @@ describe('a request that names a model', () => {
     await service.ready;
     await pause(200);
     expect(service.status()).toMatchObject({ state: 'stopped', modelId: null, resting: null });
+  });
+
+  it('ends the loading with its reason, whatever fails before the engine runs, and loads the next one', async () => {
+    await start({});
+    mkdirSync(join(home, 'models/TinyASR'));
+    writeFileSync(join(home, 'models/TinyASR/gu-bn.tzf.gz'), gzipSync('x'));
+    // The part that runs it is not there.
+    vi.stubEnv('APP_TINY', '');
+    const load = async (id: string) => {
+      const answer = { text: '', headersSent: false, writeHead() { return this; }, end(text: string) { this.text = text; } };
+      await service.handle(Object.assign(Readable.from([Buffer.from(JSON.stringify([id]))]), { url: '/call/load', method: 'POST', headers: { host: '127.0.0.1:1', 'content-type': 'application/json' } }) as never, answer as never);
+      return JSON.parse(answer.text).error?.message ?? 'loaded';
+    };
+    expect(await load('TinyASR/gu-bn.tzf.gz')).toContain('The part of Lomodo that runs TinyASR is missing.');
+    expect(service.status()).toMatchObject({ state: 'failed', modelId: null, error: expect.stringContaining('TinyASR is missing') });
+    expect(await load('alpha/alpha.gguf')).toBe('loaded');
+    expect(service.status()).toMatchObject({ state: 'running', modelId: 'alpha/alpha.gguf' });
+    expect(service.status().error).toBeUndefined();
   });
 
   it('asks the window for the folder of a skill', async () => {

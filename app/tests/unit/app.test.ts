@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/lib/app.svelte.ts';
 import { REQUEST, cleanName } from '../../src/lib/naming.ts';
-import type { AppEvent, Backend, Chat, ChatRequest, Message, Settings, Status } from '../../src/lib/backend/types.ts';
+import type { AppEvent, Backend, Chat, ChatRequest, Delta, KeptArtifact, Message, Settings, Status } from '../../src/lib/backend/types.ts';
 
 const model = { id: 'm', name: 'Test', short: 'test', chats: true, transcribes: false, whisper: false, decides: false, bytes: 1, quant: '', contextMax: 0, vision: true, audioIn: true, audioOut: false, thinking: true, embeds: false, licence: '' };
 const status = (modelId: string | null): AppEvent => ({
@@ -290,7 +290,7 @@ describe('App', () => {
     expect(asked.findLast((a) => a.uses)).toMatchObject({ must: ['own/weather'], uses: ['own/weather', 'own/calculate'] });
     expect(used).toHaveLength(3);
   });
-  it('keeps a waiting question when the open chat is pressed again, and says so when another one is opened', async () => {
+  it('keeps a waiting question when the open chat is pressed again, and when another one is opened', async () => {
     backend.tryTool = async () => ({ text: 'Rain' });
     backend.streamChat = async function* (request, signal) {
       if (!request.uses?.length) { yield { type: 'text', text: 'ok' }; return; }
@@ -324,9 +324,46 @@ describe('App', () => {
     expect(answer.thinkingMs).toBeLessThan(120);
     going = app.send('And will it rain in Goa?');
     await asks();
+    // Another chat is looked at. The question waits, and nothing else can be asked meanwhile.
     await app.openChat(null);
+    expect([app.answering, app.replying]).toEqual([id, false]);
+    await app.send('In between');
+    expect(app.chat).toBeNull();
+    await app.openChat(id);
+    expect([app.replying, app.chat!.messages[3]!.steps![0]!.state]).toEqual([true, 'asks']);
+    await app.allow(true);
     await going;
-    expect(saved.get(id)!.messages[3]).toMatchObject({ end: 'stopped', steps: [{ state: 'unused' }] });
+    expect(saved.get(id)!.messages[3]).toMatchObject({ text: 'I look it up. It rains.' });
+    expect(app.answering).toBeNull();
+    // Stopped while it waits, it says so.
+    going = app.send('And in Delhi?');
+    await asks();
+    app.stop();
+    await going;
+    expect(saved.get(id)!.messages[5]).toMatchObject({ end: 'stopped', steps: [{ state: 'unused' }] });
+  });
+  it('goes on with an answer while another chat is open, keeps what is written, and never brings a deleted chat back', async () => {
+    let next: (() => void) | undefined;
+    const word = (text: string) => ({ type: 'text' as const, text });
+    backend.streamChat = async function* (_, signal) { for (const part of ['One ', 'two ', 'three.']) { yield word(part); await new Promise<void>((go) => { next = go; if (signal?.aborted) go(); signal?.addEventListener('abort', () => go(), { once: true }); }); signal?.throwIfAborted(); } };
+    const step = async () => { const now = next!; next = undefined; now(); for (let i = 0; i < 100 && !next; i++) await new Promise((r) => setTimeout(r, 1)); };
+    const going = app.send('Count');
+    for (let i = 0; i < 100 && !next; i++) await new Promise((r) => setTimeout(r, 1));
+    const { id } = app.chat!;
+    await app.openChat(null);
+    await step();
+    await app.openChat(id);
+    // Further than what is saved of it.
+    expect([app.replying, app.chat!.messages[1]!.text]).toEqual([true, 'One two ']);
+    await step(); next!(); await going;
+    expect(saved.get(id)!.messages[1]).toMatchObject({ text: 'One two three.' });
+    expect(saved.get(id)!.messages[1]!.end).toBeUndefined();
+    next = undefined;
+    const second = app.send('Again');
+    for (let i = 0; i < 100 && !next; i++) await new Promise((r) => setTimeout(r, 1));
+    await app.removeChat(id);
+    await second;
+    expect([app.chats, saved.has(id), app.answering]).toEqual([[], false, null]);
   });
   it('tells what was done: a chat deleted or copied, and the API switched off', async () => {
     await app.send('First');
@@ -334,7 +371,7 @@ describe('App', () => {
     await app.branch(app.chat!.messages[1]!.id);
     await app.removeChat(id);
     tell({ ...status('m'), status: { ...app.status!, paused: true } } as AppEvent);
-    expect(app.toasts.list.map((t) => t.text)).toEqual(['You go on in a new branch.', 'First is deleted.', 'The API is off.']);
+    expect(app.toasts.list.map((t) => t.text)).toEqual(['You are now in a new branch of this chat.', 'First is deleted.', 'The API is off.']);
   });
   it('gives the tools of a project to all of its chats, and none to a character by itself', async () => {
     const asked: ChatRequest[] = [];
@@ -442,5 +479,124 @@ describe('App', () => {
     await app.change({ port: 1 });
     expect(app.settings!.port).toBe(8080);
     expect(app.problem).toBe('bad port');
+  });
+});
+
+describe('artifacts', () => {
+  const kept: KeptArtifact[] = [];
+  /** What the model says when it is asked for a change. */
+  let says: Delta[] = [];
+  let wished: ChatRequest[] = [];
+  beforeEach(async () => {
+    [kept.length, says, wished] = [0, [{ type: 'text', text: 'New part' }], []];
+    backend.keepArtifact = async (one) => void kept.push(one);
+    const usual = backend.streamChat;
+    backend.streamChat = async function* (request, signal) {
+      if (request.messages[0]!.id === 'change') { wished.push(request); yield* says; return; }
+      if (request.messages.at(-1)!.text !== 'Make it') { yield* usual(request, signal); return; }
+      yield { type: 'file', file: { name: 'Plan.md', text: '# One\n\nTwo' } };
+      yield { type: 'text', text: 'Done.' };
+    };
+    await app.send('Make it', { files: [{ name: 'notes.txt', text: 'Skye' }] });
+  });
+  it('are kept in the library with the question and its files', () => {
+    expect(kept).toEqual([{ name: 'Plan.md', text: '# One\n\nTwo', chat: app.chat!.id, model: 'Test', prompt: 'Make it', given: [{ name: 'notes.txt', text: 'Skye' }] }]);
+    app.openArtifact('plan.md');
+    expect(app.artifact).toMatchObject({ name: 'Plan.md', at: 0, versions: [{ by: 'Test', at: expect.any(Number) }] });
+  });
+  it('get versions from the person, which stay in the chat and in the library', async () => {
+    app.openArtifact('Plan.md', 0);
+    await app.saveVersion({ name: 'Plan.md', text: 'Mine', mine: true, chat: app.chat!.id });
+    expect(app.artifact).toMatchObject({ at: 1, versions: [{ by: 'Test' }, { text: 'Mine', mine: true }] });
+    expect(saved.get(app.chat!.id)!.messages.flatMap((m) => m.made ?? []).map((f) => f.text)).toEqual(['# One\n\nTwo', 'Mine']);
+    expect(kept.at(-1)).toMatchObject({ text: 'Mine', mine: true, chat: app.chat!.id });
+    // From the library, while another chat is open.
+    const id = app.chat!.id;
+    await app.openChat(null);
+    expect(app.artifact).toBeNull();
+    await app.saveVersion({ name: 'plan.MD', text: 'Later', mine: true, chat: id });
+    expect(saved.get(id)!.messages.flatMap((m) => m.made ?? [])).toHaveLength(3);
+    // Its chat is gone: the library still keeps it.
+    await app.saveVersion({ name: 'Plan.md', text: 'Alone', mine: true, chat: 'gone' });
+    expect([kept.at(-1)!.text, app.problem]).toEqual(['Alone', '']);
+  });
+  it('are changed by the model only at the marked place, and never by half', async () => {
+    const text = '# One\n\nTwo';
+    const part = { start: 7, end: 10 };
+    expect(await app.rewrite('Plan.md', text, part, 'shorter')).toEqual({ text: '# One\n\nNew part' });
+    // It may ask back. Then nothing is changed.
+    says = [{ type: 'text', text: 'How short should it be?' }];
+    expect(await app.rewrite('Plan.md', text, part, 'shorter')).toEqual({ question: 'How short should it be?' });
+    expect(wished[0]).toMatchObject({ modelId: 'm', effort: 'off' });
+    expect(wished[0]!.messages[0]!.text).toContain('\nTwo\n</file>\n\nRewrite this text: shorter. Answer');
+    for (const [answer, why] of [[[{ type: 'text', text: 'Half' }, { type: 'full' }], 'had no room'], [[{ type: 'text', text: '  ' }], 'nothing that can be used'], [[{ type: 'text', text: 'Two' }], 'changed nothing']] as [Delta[], string][]) {
+      says = answer;
+      expect(await app.rewrite('Plan.md', text, part, 'x')).toBeNull();
+      expect(app.problem).toContain(why);
+      expect(app.rewriting).toBeNull();
+    }
+  });
+  it('changed at a marked part, leave the wish and the answer in the chat', async () => {
+    app.openArtifact('Plan.md');
+    expect(await app.changePart({ start: 7, end: 10 }, ' shorter ')).toBe(true);
+    const all = app.chat!.messages;
+    expect(all.slice(-2)).toMatchObject([{ role: 'user', text: 'shorter', part: { name: 'Plan.md', text: 'Two' } }, { role: 'assistant', made: [{ name: 'Plan.md', text: '# One\n\nNew part', by: 'Test' }] }]);
+    expect(app.artifact).toMatchObject({ at: 1, versions: [{}, { text: '# One\n\nNew part' }] });
+    expect(kept.at(-1)).toMatchObject({ name: 'Plan.md', text: '# One\n\nNew part' });
+    expect(saved.get(app.chat!.id)!.messages).toHaveLength(all.length);
+    // A question back stands in the chat too, without a new version.
+    says = [{ type: 'text', text: 'How short?' }];
+    await app.changePart({ start: 7, end: 15 }, 'shorter');
+    expect(app.chat!.messages.at(-1)).toMatchObject({ role: 'assistant', text: 'How short?' });
+    expect(app.artifact!.versions).toHaveLength(2);
+    // Nothing came of it: nothing stands there.
+    const before = app.chat!.messages.length;
+    says = [{ type: 'text', text: ' ' }];
+    expect([await app.changePart({ start: 0, end: 5 }, 'x'), app.chat!.messages.length]).toEqual([false, before]);
+  });
+  it('open from the library with their chat, also when that is gone', async () => {
+    const made = { id: 'lib1', at: 5, began: 4, kind: 'artifact' as const, star: false, prompt: 'Make it', model: 'Test', settings: {}, by: 'app' as const, ms: 0, chat: app.chat!.id, files: [{ path: 'a', type: 'text/markdown', bytes: 1, name: 'Plan.md', by: 'Test' }, { path: 'b', type: 'text/markdown', bytes: 1, name: 'Plan.md', mine: true, at: 5 }], inputs: [{ path: 'c', type: 'text/plain', bytes: 1, name: 'notes.txt' }] };
+    backend.madeText = async (_, path) => ({ a: 'first', b: 'second', c: 'Skye' })[path]!;
+    const id = app.chat!.id;
+    app.screen = 'library';
+    await app.openChat(null);
+    app.screen = 'library';
+    await app.openMade(made);
+    // Its own chat, and the page stays the library.
+    expect([app.chat!.id, app.artifact!.name, app.screen]).toEqual([id, 'Plan.md', 'library']);
+    app.leaveMade();
+    expect([app.artifact, app.chat?.id]).toEqual([null, id]);
+    await app.removeChat(id);
+    await app.openMade(made);
+    expect(app.chat!.messages).toMatchObject([{ role: 'user', text: 'Make it', files: [{ name: 'notes.txt', text: 'Skye' }] }, { role: 'assistant', made: [{ text: 'first', library: 'lib1' }, { text: 'second', mine: true }] }]);
+    expect(app.artifact).toMatchObject({ at: 1, versions: [{}, { text: 'second' }] });
+    // Only looked at: no chat comes of it.
+    expect(app.chats).toEqual([]);
+    app.leaveMade();
+    expect(app.chat).toBeNull();
+    // Changed, it is a version of the same thing in the library, and a real chat.
+    await app.openMade(made);
+    await app.changePart({ start: 0, end: 6 }, 'new');
+    expect(kept.at(-1)).toMatchObject({ id: 'lib1', text: 'New part', chat: app.chat!.id });
+    expect(app.chats).toHaveLength(1);
+  });
+  it('come from an answer too, when a page was asked for and only written down', async () => {
+    const usual = backend.streamChat;
+    backend.streamChat = async function* (request, signal) { if (/page|HTML/.test(request.messages.at(-1)!.text)) yield { type: 'text', text: 'Here:\n\n```html\n<!doctype html><title>Crust</title>\n```' }; else yield* usual(request, signal); };
+    await app.openChat(null);
+    await app.send('Build a web page for my bakery');
+    expect(app.chat!.messages.at(-1)!.made).toMatchObject([{ name: 'Crust.html', by: 'Test' }]);
+    expect(kept.at(-1)).toMatchObject({ name: 'Crust.html', prompt: 'Build a web page for my bakery' });
+    // A question about HTML is only answered.
+    await app.openChat(null);
+    await app.send('What does HTML stand for?');
+    expect(app.chat!.messages.at(-1)!.made).toBeUndefined();
+  });
+  it('made of a page in an answer become a file of the chat, once', async () => {
+    const message = app.chat!.messages.at(-1)!;
+    app.openCode(message, '<title>Tide clock</title>', 'html');
+    app.openCode(message, '<title>Tide clock</title>\n', 'html');
+    expect(app.artifact).toMatchObject({ name: 'Tide clock.html', versions: [{}] });
+    expect(kept.filter((k) => k.name === 'Tide clock.html')).toHaveLength(1);
   });
 });

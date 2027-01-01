@@ -38,7 +38,7 @@
   li > :global(svg) { flex: none; }
   li span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   li .muted { font-size: 13px; }
-  .program > :global(svg) { color: var(--spill); }
+  .program > :global(svg) { color: var(--spill-text); }
   .warn { padding: 12px 14px; border: 1px solid var(--spill); border-radius: 4px; }
   .warn p { margin-top: 2px; font-size: 13px; }
   pre { max-height: 240px; margin: 0; padding: 12px 14px; background: var(--code); border: 1px solid var(--line); border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }

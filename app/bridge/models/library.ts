@@ -108,6 +108,8 @@ export class Library {
   #known = new Map<string, { stamp: string; model: LocalModel }>();
   readonly #remote = new Map<string, Promise<Facts>>();
   #downloads = new Map<string, Download & { control: AbortController }>();
+  /** Downloads that wait for an answer of Hugging Face before they begin. */
+  readonly #asking = new Set<string>();
 
   constructor(
     readonly folder: () => string,
@@ -122,7 +124,8 @@ export class Library {
   models(): LocalModel[] {
     const root = this.folder();
     if (!existsSync(root)) return [];
-    const names = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((n) => /\.(gguf|bin|tzf\.gz)$/i.test(n));
+    // Models for images are kept by media/gallery.ts.
+    const names = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((n) => /\.(gguf|bin|tzf\.gz)$/i.test(n) && !/^Images[\\/]/.test(n));
     const models: LocalModel[] = [];
     for (const name of names) {
       const file = join(root, name);
@@ -189,6 +192,7 @@ export class Library {
   rename(id: string, wanted: string) {
     const model = this.find(id);
     const others = this.models().filter((m) => m.id !== id);
+    if (wanted.trim() && !tidy(wanted)) throw new Error('Other apps need a name with letters a to z or digits.');
     const short = tidy(wanted) || shortName(nameOf(model), model.quant, others.map((m) => m.short));
     const taken = others.find((m) => m.short === short);
     if (taken) throw new Error(`${taken.name} already has the name '${short}'.`);
@@ -198,7 +202,7 @@ export class Library {
 
   find(id: string): LocalModel {
     const model = this.models().find((m) => m.id === id);
-    if (!model) throw new Error('This model file is no longer in the model folder.');
+    if (!model) throw new Error('This model file is no longer in the model folder. Download it again under Find models.');
     return model;
   }
 
@@ -301,7 +305,7 @@ export class Library {
 
   /** The files of a page that the engine can run. */
   async repoFiles(repo: string): Promise<RepoFiles> {
-    if (!/^\w[\w.-]*\/\w[\w.-]*$/.test(repo)) throw new Error('This is not a Hugging Face model name.');
+    if (!/^\w[\w.-]*\/\w[\w.-]*$/.test(repo)) throw new Error('This isn’t a Hugging Face model name.');
     const [tree, page] = await Promise.all([
       this.#json(new URL(`/api/models/${repo}/tree/main${repo === TINY_PAGE ? '/models' : ''}`, this.hub)) as Promise<{ path: string; size: number; lfs?: { oid: string } }[]>,
       this.#json(new URL(`/api/models/${repo}`, this.hub)).catch(() => null) as Promise<Listed | null>,
@@ -352,10 +356,12 @@ export class Library {
   async download(repo: string, path: string, withHelper: boolean) {
     const id = `${repo}/${path}`;
     const running = this.#downloads.get(id);
-    if (running && running.state !== 'failed' && running.state !== 'done') return;
-    const { files, helper, transcribes, reads } = await this.repoFiles(repo);
+    if ((running && running.state !== 'failed' && running.state !== 'done') || this.#asking.has(id)) return;
+    // Hugging Face is asked first. Another press in the meantime must not begin the same download again.
+    this.#asking.add(id);
+    const { files, helper, transcribes, reads } = await this.repoFiles(repo).finally(() => this.#asking.delete(id));
     const file = files.find((f) => f.path === path);
-    if (!file) throw new Error('This file cannot run here, or is no longer on Hugging Face.');
+    if (!file) throw new Error('This file can’t run here, or is no longer on Hugging Face.');
     const wanted = (withHelper || transcribes || reads) && helper ? [helper, file] : [file];
     const entry = {
       id, name: `${repo === WHISPER_PAGE ? 'Whisper' : repo.split('/')[1]?.replace(/[-_]GGUF$/i, '')} ${file.quant}`, repo, file: path, withHelper,
@@ -377,6 +383,24 @@ export class Library {
   }
 
   /** Written down for the page of the downloads. When the app closes, a download only pauses. */
+  /** Several files from anywhere as one download, such as a model for images with its text encoder. */
+  downloadSet({ id, name, repo, file, modelId }: Pick<Download, 'id' | 'name' | 'repo' | 'file' | 'modelId'>, files: { url: URL; target: string; bytes: number; sha256: string }[], done: () => void) {
+    const running = this.#downloads.get(id);
+    if (running && running.state !== 'failed' && running.state !== 'done') return;
+    const entry = { id, name, repo, file, withHelper: false, modelId, done: 0, speed: 0, total: files.reduce((sum, f) => sum + f.bytes, 0), state: 'downloading' as Download['state'], control: new AbortController() };
+    this.#downloads.set(id, entry);
+    this.changed('downloads');
+    void this.#fetchSet(files, entry).then(
+      () => { entry.state = 'done'; this.#ended(entry, 'done'); done(); this.changed('downloads'); },
+      (error) => {
+        this.#ended(entry, entry.control.signal.aborted ? 'cancelled' : 'failed', message(error));
+        if (entry.control.signal.aborted) { if (this.#downloads.get(id) === entry) this.#downloads.delete(id); }
+        else this.#downloads.set(id, { ...entry, state: 'failed', error: message(error) } as typeof entry);
+        this.changed('downloads');
+      },
+    );
+  }
+
   #ended({ name, repo, file, withHelper, modelId, total }: Download, state: PastDownload['state'], error = '') {
     if (this.#closing) return;
     this.book.addDownload?.({ name, repo, file, withHelper, modelId, bytes: total, state, at: Date.now(), ...(state === 'failed' ? { error } : {}) });
@@ -394,9 +418,13 @@ export class Library {
     this.#downloads.forEach((d) => d.control.abort());
   }
 
-  async #fetchAll(repo: string, files: RepoFile[], entry: Download & { control: AbortController }) {
+  #fetchAll(repo: string, files: RepoFile[], entry: Download & { control: AbortController }) {
     const folder = join(this.folder(), repo.split('/')[1]!);
     mkdirSync(folder, { recursive: true });
+    return this.#fetchSet(files.map((f) => ({ url: this.#fileUrl(repo, f.path), target: join(folder, basename(f.path)), bytes: f.bytes, sha256: f.sha256 })), entry);
+  }
+  async #fetchSet(files: { url: URL; target: string; bytes: number; sha256: string }[], entry: Download & { control: AbortController }) {
+    const folder = dirname(files[0]!.target);
     let last = 0;
     let from = Date.now();
     let arrived = 0;
@@ -414,15 +442,13 @@ export class Library {
       if (now - last > 400) { last = now; this.changed('downloads'); }
     };
     // The pieces of a file are joined at the end, which takes its size a second time.
-    const here = (path: string) => readdirSync(folder).filter((n) => n.startsWith(`${basename(path)}.part`)).reduce((sum, n) => sum + statSync(join(folder, n)).size, 0);
-    const missing = files.filter((f) => !existsSync(join(folder, basename(f.path))));
-    const need = missing.reduce((sum, f) => sum + f.bytes - here(f.path), 0) + Math.max(0, ...missing.map((f) => f.bytes));
+    const here = (target: string) => readdirSync(dirname(target)).filter((n) => n.startsWith(`${basename(target)}.part`)).reduce((sum, n) => sum + statSync(join(dirname(target), n)).size, 0);
+    const missing = files.filter((f) => !existsSync(f.target));
+    const need = missing.reduce((sum, f) => sum + f.bytes - here(f.target), 0) + Math.max(0, ...missing.map((f) => f.bytes));
     const free = this.space(folder);
-    if (need > free) throw new Error(`There is not enough room on ${folder.slice(0, 2)}. The download needs ${gigabytes(need)} GB for a moment, and ${gigabytes(free)} GB is free. Make room, or choose a smaller size.`);
-    for (const file of files) {
-      const target = join(folder, basename(file.path));
+    if (need > free) throw new Error(`There isn’t enough room on ${folder.slice(0, 2)}. The download needs ${gigabytes(need)} GB for a moment, and ${gigabytes(free)} GB is free. Make room, or choose a smaller size.`);
+    for (const { url, target, ...file } of files) {
       if (existsSync(target) && !existsSync(`${target}.base`) && statSync(target).size === file.bytes) { progress(file.bytes, true); continue; }
-      const url = this.#fileUrl(repo, file.path);
       await fetchFile({ url, target, bytes: file.bytes, sha256: file.sha256, site: 'Hugging Face', connections: this.connections, signal: entry.control.signal, progress,
         checking: () => { entry.state = 'checking'; this.changed('downloads'); } });
       entry.state = 'downloading';
@@ -431,12 +457,12 @@ export class Library {
 
   async #json(url: URL) {
     const response = await fetch(url, { signal: AbortSignal.timeout(20_000) }).catch(unreachable);
-    if (!response.ok) throw new Error(`Hugging Face answered with status ${response.status}.`);
+    if (!response.ok) throw new Error(`Hugging Face isn’t working right now (error ${response.status}). Try again later.`);
     // The answer itself can be slow or break off too.
     return response.json().catch(unreachable);
   }
 }
 
 function unreachable(error: Error): never {
-  throw new Error(error.name === 'TimeoutError' ? 'Hugging Face took too long to answer. Try again.' : 'Cannot reach Hugging Face. Check your internet connection.');
+  throw new Error(error.name === 'TimeoutError' ? 'Hugging Face took too long to answer. Try again.' : 'Can’t reach Hugging Face. Check your internet connection.');
 }

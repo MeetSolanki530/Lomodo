@@ -60,7 +60,7 @@ it('refuses a download with another checksum, and a release without one', async 
   hub!.close();
   const none = await make('1.7.0', 'md5:1');
   await none.check();
-  expect(none.news.error).toContain('cannot be checked');
+  expect(none.news.error).toContain('can’t be checked');
 });
 
 it('stops in the middle and goes on later', async () => {
@@ -85,7 +85,7 @@ it('says when there is nothing newer, is quiet without the internet, and tidies 
   await updater.check(true);
   expect(updater.news.state).toBe('current');
   await updater.check();
-  expect(updater.news.error).toContain('Cannot reach GitHub');
+  expect(updater.news.error).toContain('Can’t reach GitHub');
 });
 
 it('cannot install without a window', async () => {

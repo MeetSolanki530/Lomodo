@@ -3,12 +3,15 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Agent, Decision, ModelInput, ModelOutput, Run, RunEvent, RunRequest, RunSummary, Step, ToolInfo, ToolResult, ToolUse } from '../../src/lib/backend/agents.ts';
 import { failedTool } from '../../src/lib/tools.ts';
+import { addressesIn } from '../../src/lib/tasks.ts';
 import type { AgentBook } from './book.ts';
 import { team } from './check.ts';
 import type { Servers } from './mcp.ts';
 import { needs, partOf, refsIn, stow } from './media.ts';
+import { schemaOf } from '../../src/lib/agents/config.ts';
+import { runFunction } from './code.ts';
 import { askModel } from './model.ts';
-import { ownTools, useOwn } from './own.ts';
+import { ownTools, taught, useOwn } from './own.ts';
 import { sendRequest } from './web.ts';
 import { type Programs, hasPrograms, programTools, skillIn } from '../programs.ts';
 import { type Skills, chooserOf, howToRun, startOf, withPlaces } from '../skills.ts';
@@ -35,9 +38,9 @@ export interface Deps {
   keep?(name: string, data: Buffer): string;
 }
 /** What else a run can start with, when it comes through the API. */
-export interface Start { by?: 'app' | 'api'; /** The conversation before the question. */ before?: Message[]; /** The question with its pictures and sounds, in the parts of chat completions. */ content?: Message[]; /** Instructions of the app that asks. */ extra?: string; /** Nobody can be asked, so tools that ask are refused. */ alone?: boolean }
+export interface Start { by?: 'app' | 'api'; /** One that is not saved, such as for a task. */ agent?: Agent; /** Tokens of one answer at most. What was written until then is kept. */ longest?: number; /** After each result the model reads its instructions again, because small ones lose sight of them behind long texts. */ remind?: boolean; /** The conversation before the question. */ before?: Message[]; /** The question with its pictures and sounds, in the parts of chat completions. */ content?: Message[]; /** Instructions of the app that asks. */ extra?: string; /** Nobody can be asked, so tools that ask are refused. */ alone?: boolean }
 
-interface Live { run: Run; control: AbortController; waiting: Map<string, (decision: Decision) => void>; allowed: Set<string>; stepwise: boolean; start: Start; done: Promise<Run>; /** What was said in the recordings, by their reference. */ heard: Map<string, string> }
+interface Live { run: Run; control: AbortController; waiting: Map<string, (decision: Decision) => void>; allowed: Set<string>; stepwise: boolean; start: Start; done: Promise<Run>; /** What was said in the recordings, by their reference. */ heard: Map<string, string>; /** Letters that the model has to read so far, and how many of them are one token, as this model counts. */ filled?: number; each?: number }
 interface Outcome { text: string; /** An agent ended the loop. */ finished?: boolean }
 /** A tool as the model sees it, and what happens when it is called. */
 interface Offer { schema: Message; use?: ToolUse; job?: Agent; to?: Agent; finish?: boolean; /** Opens a skill, or one of its files. */ skill?: 'use' | 'read'; /** Runs a program of a skill, or installs a package for one. */ program?: string; required: string[] }
@@ -46,6 +49,36 @@ const MOST_HANDOFFS = 10;
 const DEEPEST = 6;
 /** The same call so often ends the run. The third time it is only told so. */
 const STUBBORN = 4;
+/** So often a model is asked to begin with a tool, and so many tokens a call can have when it does not think. */
+const [ASKED, CALL] = [2, 1024];
+/** Measured: with these words also models that ignore 'required' call a tool at once (Qwen without thinking). */
+const TOOL_FIRST = 'First get what the task needs: your next message is only a call of a tool, without any text. You write the answer later, when you have its result.';
+const toolFirst = (messages: Message[], again: boolean): Message[] => [...(messages[0]?.role === 'system' ? [{ ...messages[0], content: `${messages[0].content}\n\n${TOOL_FIRST}` }, ...messages.slice(1)] : [{ role: 'system', content: TOOL_FIRST }, ...messages]), ...(again ? [{ role: 'user', content: 'You have not used a tool yet. Call the one that fits now.' }] : [])];
+/** Tokens that one more call and a short result need. */
+const ONE_MORE = 700;
+/** A call that a model wrote as words, because it may call nothing any more. */
+const CALL_IN_WORDS = /<tool_call>|<function=\w/;
+/** For a model without tools that calls one all the same. */
+const ALONE = 'You have no tools. Write the answer itself now, in words.';
+const ENOUGH = 'There is no room for more tools. Write the whole answer now, with what you have found until here. Say in one line what you could not look up, if something important is missing.';
+/** Measured with LFM3 1.7B: with these words it keeps the other values of its call, such as the hours, 6 times of 6. With the address alone never. What is opened already is left out, because small models else open the first address again and again. */
+const again = (question: string, open: string[], ending: boolean, chosen = '') => {
+  if (open.length && !ending) return `The result stands above. ${open.length === 1 ? 'One address is' : `${open.length} addresses are`} not opened yet. Call the tool again in the same way as before, with the same other values${chosen && ` (${chosen})`}, for the next one: ${open[0]}`;
+  const rest = addressesIn(question).reduce((text, address) => text.replaceAll(address, ''), question).replace(/^[\s\-*•]*$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+  return `${addressesIn(question).length ? 'All addresses are opened, and the results stand above. ' : ''}The instructions again:\n${rest}\n\n${ending ? ENOUGH : 'If something is still missing, get it with a tool. Otherwise write the whole result now, exactly as the instructions say.'}`;
+};
+const TOO_LONG = /request has \d+ tokens|exceeds? the (available )?context/i;
+/** The longest results of tools are cut until all of it fits. */
+function fitted(messages: Message[], most: number): Message[] {
+  const all = messages.map((m) => ({ ...m }));
+  const length = () => JSON.stringify(all).length;
+  for (let i = 0; i < 400 && length() > most; i++) {
+    const long = all.filter((m) => m.role === 'tool' && typeof m.content === 'string' && m.content.length > 400).sort((a, b) => String(b.content).length - String(a.content).length)[0];
+    if (!long) break;
+    long.content = `${String(long.content).slice(0, Math.max(300, Math.floor(String(long.content).length * 0.7)))}\n(Shortened.)`;
+  }
+  return all;
+}
 export const SKILL = 'skill';
 const SAID = '(What is said in this recording: ';
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -82,15 +115,15 @@ export class Runner {
 
   decide(id: string, step: string, decision: Decision) {
     const answer = this.#live.get(id)?.waiting.get(step);
-    if (!answer) throw new Error('This step is not waiting for an answer.');
+    if (!answer) throw new Error('This step isn’t waiting for an answer.');
     answer(decision);
   }
 
   /** Starts at once and goes on by itself. */
   start(request: RunRequest, start: Start = {}): Run {
     const agents = this.deps.book.agents();
-    const root = agents.find((a) => a.id === request.agentId);
-    if (!root) throw new Error('This agent does not exist.');
+    const root = start.agent ?? agents.find((a) => a.id === request.agentId);
+    if (!root) throw new Error('This agent doesn’t exist.');
     const seed = request.from ? this.#seed(request.from, agents) : null;
     const input = seed?.input ?? request.input.trim();
     const files = [...(request.images ?? []), ...(request.audio ?? [])].map(partOf);
@@ -137,8 +170,8 @@ export class Runner {
   #fits(agent: Agent, talk: Message[]) {
     const senses = agent.kind === 'model' ? this.deps.senses(agent.model) : null;
     const { sees, hears } = needs(talk);
-    if (senses && sees && !senses.sees) throw new Error(`The model of ${agent.name} cannot see pictures. Choose one that can.`);
-    if (senses && hears && !senses.hears) throw new Error(`The model of ${agent.name} cannot hear. Choose one that can.`);
+    if (senses && sees && !senses.sees) throw new Error(`The model of ${agent.name} can’t see pictures. Choose one that can.`);
+    if (senses && hears && !senses.hears) throw new Error(`The model of ${agent.name} can’t hear. Choose one that can.`);
   }
 
   /** Where a new run goes on from an old one. */
@@ -181,7 +214,7 @@ export class Runner {
   }
 
   async #agent(live: Live, agent: Agent, messages: Message[], parent: string | null, depth: number, inLoop = false): Promise<Outcome> {
-    if (depth > DEEPEST) throw new Error('The agents use each other too deeply.');
+    if (depth > DEEPEST) throw new Error('Too many agents call each other in a row. Remove a link between them.');
     const question = asText(messages.findLast((m) => m.role === 'user')?.content);
     let now = agent;
     let talk = messages;
@@ -235,7 +268,7 @@ export class Runner {
     if (this.deps.programs) for (const { function: f } of programTools(skills)) add(f.name, f.description, f.parameters, { program: f.name });
     for (const use of agent.tools.filter((t) => !t.off && t.from !== SKILL)) {
       const info = await this.info(use, mine);
-      add(info.name, info.description, info.schema, { use });
+      add(info.name, taught(info), info.schema, { use });
     }
     for (const { id, how } of agent.agents.filter((a) => !a.off)) {
       const other = live.run.design.find((a) => a.id === id);
@@ -269,10 +302,15 @@ export class Runner {
     if (from === 'http') {
       const tool = http.find((t) => t.name === name);
       if (!tool) throw gone();
-      return { from, name, description: tool.description, risky: tool.method !== 'GET', schema: { type: 'object', properties: Object.fromEntries(tool.values.map((v) => [v.name, { type: v.type, description: v.about }])), required: tool.values.filter((v) => v.required).map((v) => v.name) } };
+      return { from, name, description: tool.description, risky: tool.method !== 'GET', schema: schemaOf(tool.values) };
+    }
+    if (from === 'code') {
+      const tool = this.deps.book.codeTools().find((t) => t.name === name);
+      if (!tool) throw gone();
+      return { from, name, description: tool.description, risky: true, schema: schemaOf(tool.values) };
     }
     const server = await this.deps.servers.connect(from.slice('mcp:'.length));
-    if (server.state !== 'ready') throw new Error(server.error ?? 'The server of a tool is not ready.');
+    if (server.state !== 'ready') throw new Error(server.error ?? 'The server of a tool isn’t ready.');
     const found = server.tools.find((t) => t.name === name);
     if (!found) throw gone();
     return found;
@@ -280,6 +318,11 @@ export class Runner {
 
   async useTool({ from, name }: ToolUse, input: Record<string, unknown>, folder: string, signal: AbortSignal): Promise<ToolResult> {
     if (from === 'own') return useOwn(name, input, folder, signal);
+    if (from === 'code') {
+      const tool = this.deps.book.codeTools().find((t) => t.name === name);
+      if (!tool) throw new Error(`The tool ${name} no longer exists.`);
+      return { text: await runFunction(this.deps.programs!.box, tool, input, (file, data) => this.#keep(folder, file, data), signal) };
+    }
     if (from !== 'http') return this.deps.servers.use(from.slice('mcp:'.length), name, input, signal);
     const tool = this.deps.book.httpTools().find((t) => t.name === name);
     if (!tool) throw new Error(`The tool ${name} no longer exists.`);
@@ -303,9 +346,28 @@ export class Runner {
     const tools = [...offers.values()].map((o) => o.schema);
     /** What was called before, because small models often repeat a call that brought nothing new. */
     const called = new Map<string, { times: number; failed: boolean }>();
+    const { longest } = live.start;
+    /** How often it was asked for a tool and gave none. */
+    let unused = 0;
     const messages: Message[] = [...(system ? [{ role: 'system', content: system }] : []), ...(tools.length ? await this.#withWords(live, agent, model, before, parent) : before)];
-    for (let turn = 0; turn < agent.maxTurns; turn++) {
-      const input: ModelInput = { model, messages: [...messages], tools, settings: { ...settings, ...(agent.mustUse && !turn && tools.length ? { tool_choice: 'required' } : {}) } };
+    /** It only repeats itself, so it has to write now. */
+    let stuck = false;
+    /** It wrote a call where the answer belongs, so it does not see its tools any more. */
+    let bare = false;
+    /** The engine refused a question because it was too long. */
+    let refused = 0;
+    for (let turn = 0; turn < agent.maxTurns + refused; turn++) {
+      const context = this.deps.context();
+      const forAnswer = longest ?? Math.min(2048, Math.round(context / 4));
+      const each = live.each ?? 3;
+      const remind = live.start.remind && called.size > 0;
+      const weight = JSON.stringify(tools).length + (remind ? live.run.input.length + 400 : 0);
+      // A model goes on looking things up until nothing fits any more. Before that, and in its last turn, it has to answer with what it has.
+      const ending = called.size > 0 && (stuck || refused > 0 || turn === agent.maxTurns - 1 || (JSON.stringify(messages).length + weight) / each + forAnswer + ONE_MORE > context);
+      const first = agent.mustUse && tools.length > 0 && !called.size && unused < ASKED;
+      // A call is short, so an answer out of the head ends soon. One that is longer, such as a whole file, has its second turn for it.
+      const short = first && !unused && agent.effort === 'off';
+      const input: ModelInput = { model, messages: bare && !ending ? [...messages, { role: 'user', content: ALONE }] : first ? toolFirst(messages, unused > 0) : ending ? [...fitted(messages, (context - forAnswer) * each - weight - ENOUGH.length - 200), { role: 'user', content: remind ? again(live.run.input, [], true) : ENOUGH }] : [...messages, ...(remind ? [{ role: 'user', content: again(live.run.input, this.#unopened(live), false, this.#chosen(live)) }] : [])], tools: bare ? [] : tools, settings: { ...settings, ...(longest ? { max_tokens: longest } : {}), ...(ending && !bare ? { tool_choice: 'none' } : {}), ...(first ? { tool_choice: 'required', ...(short ? { max_tokens: CALL } : {}) } : {}) } };
       // There from the start: the page adds each word to it.
       const answer: ModelOutput = { thinking: '', text: '', calls: [] };
       const step = this.#open(live, { kind: 'model', agent: agent.id, name: model || 'model', parent: parent.id, input, output: answer });
@@ -315,21 +377,35 @@ export class Runner {
         got = await askModel(this.deps.ask, input, live.run.media, answer, signal, (piece) => this.#tell({ type: 'piece', run: live.run.id, step: step.id, ...piece }));
       } catch (error) {
         this.#close(live, step, { state: 'failed', error: signal.aborted ? 'Stopped' : reason(error) });
+        if (!signal.aborted && called.size > 0 && refused < 2 && TOO_LONG.test(reason(error))) { refused++; live.each = each * 0.75; continue; }
         throw error;
       }
+      if (got.tokensIn) live.each = Math.min(4, Math.max(1.5, (JSON.stringify(input.messages).length + weight) / got.tokensIn));
+      if (ending) { if (!stuck && turn < agent.maxTurns + refused - 1) live.run.full = true; if (answer.text.trim()) answer.calls = []; }
       live.run.tokensIn += got.tokensIn;
       live.run.tokensOut += got.tokensOut;
       const { cut, ...counts } = got;
+      if (ending ? CALL_IN_WORDS.test(answer.text) : !tools.length && /^\s*(?:<tool_call>|<function=\w)/.test(answer.text)) {
+        if (!bare) { bare = true; refused++; this.#close(live, step, { ...counts, name: got.model || step.name }); this.#changed(live); continue; }
+        // What it said before the call is kept. Without any words there is no answer.
+        answer.text = answer.text.slice(0, answer.text.search(CALL_IN_WORDS)).trim();
+        if (!answer.text) { const error = `${agent.name} asked for a tool again instead of writing its answer. Try it once more, or use a larger model.`; this.#close(live, step, { ...counts, state: 'failed', error }); throw new Error(error); }
+      }
       const empty = !answer.calls.length && !answer.text.trim();
-      const problem = cut ? 'The answer was cut, because the memory of the model is full. Choose a longer context length in Settings, or give the agent less to read.' : empty ? 'The model gave no answer.' : '';
+      // Some models write the answer at once, out of their head, although a tool was demanded.
+      if (first && (cut ? short : !answer.calls.length)) { unused++; this.#close(live, step, { ...counts, name: got.model || step.name }); this.#changed(live); continue; }
+      const limited = cut && longest !== undefined && got.tokensOut >= longest;
+      const problem = ending && answer.calls.length ? turn === agent.maxTurns + refused - 1 ? `${agent.name} used all ${agent.maxTurns} turns without an answer. Give it clearer instructions, or more turns.` : 'The context is full, and the model still asked for tools instead of writing its answer. Choose a longer context, or give it less to do.' : limited ? (answer.calls.length || empty ? `The model used all ${longest} tokens of the longest answer before it was done. Allow a longer one${answer.thinking ? ', or switch off thinking' : ''}.` : '') : cut ? 'The answer was cut, because the memory of the model is full. Choose a longer context length in Settings, or give the agent less to read.' : empty ? 'The model gave no answer.' : '';
       this.#close(live, step, { ...counts, name: got.model || step.name, ...(problem ? { state: 'failed', error: problem } : {}) });
       this.#changed(live);
       if (problem) throw new Error(problem);
       // Small models often write the name of the function instead of calling it.
       if (inLoop && !answer.calls.length && /^\W*finish_loop\W*$/.test(answer.text)) return { text: '', finished: true, talk: messages };
+      if (limited) live.run.cut = true;
       if (!answer.calls.length) return { text: answer.text.trim(), talk: messages };
 
       messages.push(said(answer.text, answer.thinking, answer.calls));
+      live.filled = JSON.stringify(messages.map((m) => m.content)).length + JSON.stringify(tools).length;
       let next: Agent | undefined;
       let finished = false;
       const shown: Message[] = [];
@@ -340,6 +416,7 @@ export class Runner {
         const over = next !== undefined || finished;
         const same = `${call.name} ${call.input}`;
         const { times, failed } = called.get(same) ?? { times: 0, failed: false };
+        if (times >= 2 && live.start.remind) stuck = true;
         if (times >= STUBBORN) throw new Error(`${agent.name} called ${call.name} again and again with the same arguments. Give it clearer instructions, or another model.`);
         const result = over ? 'Not done, because the work went on elsewhere.' : (times > 1 || failed) && !offer?.to && !offer?.finish ? (failed ? 'This exact call failed before and would fail again. Change it, or do it in another way.' : 'You already called this with exactly these arguments, and the result above will not change. Use it to answer, or try something else.') : await this.#call(live, agent, call, offer, parent, depth, [...offers.keys()], shown);
         // Instructions such as "then say that it is saved" weigh more for a small model than the result of a tool. So the fact stands there too.
@@ -349,6 +426,7 @@ export class Runner {
         }
         called.set(same, { times: times + 1, failed: failed || Boolean(result?.startsWith('Error: ')) });
         if (!over && result === null) { if (offer!.to) next = offer!.to; else finished = true; }
+        live.filled += result?.length ?? 0;
         results.set(call.id, over ? null : result);
         messages.push({ role: 'tool', tool_call_id: call.id, name: call.name, content: result ?? 'Done.' });
       }
@@ -412,20 +490,20 @@ export class Runner {
     const skill = offer?.skill ? String(input.name ?? this.#skills(agent)[0]?.name ?? '') : offer?.program ? this.#skillOf(agent, input) : '';
     const step = this.#open(live, { kind: offer?.to ? 'handoff' : 'tool', agent: agent.id, name: offer?.to?.name ?? offer?.job?.name ?? offer?.use?.name ?? (skill || call.name), from: offer?.use?.from ?? (offer?.job ? 'agent' : offer?.skill || offer?.program ? SKILL : undefined), parent: parent.id, input: broken ? call.input : input });
     try {
-      if (!offer) throw new Error(`There is no tool ${call.name}. These exist: ${names.join(', ') || 'none'}.`);
+      if (!offer) throw new Error(`There is no tool ${call.name}. Available: ${names.join(', ') || 'none'}.`);
       if (broken) throw new Error(broken);
       const absent = offer.required.filter((name) => input[name] === undefined);
       if (absent.length) throw new Error(`These arguments are missing: ${absent.join(', ')}.`);
       if (offer.skill) {
         if (!this.#skills(agent).some((s) => s.name === skill)) throw new Error(`This agent has no skill ${skill}.`);
-        const said = offer.skill === 'use' ? this.#skillText(skill, agent) : this.#short(this.deps.skills!.read(skill, String(input.path)));
+        const said = offer.skill === 'use' ? this.#skillText(skill, agent) : this.#short(live, this.deps.skills!.read(skill, String(input.path)));
         this.#close(live, step, { output: said });
         return said;
       }
       const key = offer.use ? toolKey(offer.use) : offer.program ? `${SKILL}/${offer.program}` : '';
       const asks = offer.program ? this.#asks(agent, skill) : offer.use?.ask;
       if (offer.use?.pinned !== undefined && live.run.by === 'app') {
-        const output = this.#short(offer.use.pinned);
+        const output = this.#short(live, offer.use.pinned);
         this.#close(live, step, { output, pinned: true });
         return output;
       }
@@ -451,14 +529,14 @@ export class Runner {
       // The other agent may be wrong about its own work. What was refused is known here.
       const refused = offer.job ? [...new Set(live.run.steps.filter((s) => s.state === 'refused' && this.#within(live, s, step.id)).map((s) => s.name))] : [];
       const note = refused.length ? `(The user refused ${refused.join(' and ')}. That did not run, so nothing of it was done. Tell the user so.)` : '';
-      const output = this.#short([text, note, parts.length ? (blind ? `(It gave a ${sees ? 'picture' : 'recording'}, which this model cannot ${sees ? 'see' : 'hear'}.)` : 'See the next message.') : ''].filter(Boolean).join('\n'));
+      const output = this.#short(live, [text, note, parts.length ? (blind ? `(It gave a ${sees ? 'picture' : 'recording'}, which this model cannot ${sees ? 'see' : 'hear'}.)` : 'See the next message.') : ''].filter(Boolean).join('\n'));
       this.#close(live, step, { output, ...(parts.length ? { media: refsIn(kept) } : {}) });
       return output;
     } catch (error) {
       const why = signal.aborted ? 'Stopped' : reason(error);
-      this.#close(live, step, { state: 'failed', error: this.#short(why) });
+      this.#close(live, step, { state: 'failed', error: this.#short(live, why) });
       if (signal.aborted) throw error;
-      return failedTool(offer?.program ?? call.name, this.#short(why));
+      return failedTool(offer?.program ?? call.name, this.#short(live, why));
     }
   }
 
@@ -490,9 +568,30 @@ export class Runner {
     return `Refused: ${why} The tool did not run, so nothing was done or changed. Tell the user that it was not done, and do not try it again.`;
   }
 
+  /** What the model chose beside the address when it opened one of the question, such as 'hours: 24'. Its own first choice counts, because it forgets it on the way. */
+  #chosen(live: Live): string {
+    const given = addressesIn(live.run.input);
+    for (const { kind, input } of live.run.steps) {
+      const values = kind === 'tool' && input && typeof input === 'object' ? Object.entries(input as Record<string, unknown>) : [];
+      if (!values.some(([, v]) => given.includes(String(v)))) continue;
+      const others = values.filter(([, v]) => !given.includes(String(v)) && v !== '' && v !== null);
+      if (others.length) return others.map(([name, v]) => `${name}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join(', ');
+    }
+    return '';
+  }
+  /** Addresses in the question that no tool was asked for yet. */
+  #unopened(live: Live): string[] {
+    const opened = live.run.steps.filter((s) => s.kind === 'tool').map((s) => JSON.stringify(s.input)).join(' ');
+    return addressesIn(live.run.input).filter((a) => !opened.includes(a));
+  }
+
   /** A long result would fill the memory of the model, so only its start is kept. */
-  #short(text: string): string {
-    const most = Math.max(2000, Math.round(this.deps.context() * 4 * 0.3));
+  #short(live: Live, text: string): string {
+    const context = this.deps.context();
+    // What is not opened yet needs room too.
+    const open = this.#unopened(live).length;
+    const room = (context - (live.start.longest ?? context / 4) - ONE_MORE) * (live.each ?? 3) - (live.filled ?? 0);
+    const most = Math.max(1000, Math.round(Math.min(Math.max(2000, context * 4 * 0.3), room / (open + 1))));
     return text.length <= most ? text : `${text.slice(0, most)}\n(Shortened. The whole text has ${text.length} characters.)`;
   }
 

@@ -69,7 +69,7 @@ for (const theme of ['light', 'dark'] as const) test(`characters: make one, try 
   await page.reload();
   await nav.getByRole('button', { name: /What does a falling/ }).first().click();
   await expect(page.locator('.answer .face')).toHaveCount(1);
-  await button(page, 'Go on from here in a new chat').last().click();
+  await button(page, 'Continue from here in a new chat').last().click();
   await expect(page.locator('main .inside > header')).toContainText('Captain Ada');
   await openPage(page, 'Characters');
   await once(page, 'The list of characters');
@@ -108,18 +108,18 @@ test('character cards: opened after a look, saved again with the same words, and
 test('the menu has few pages, and the Playground has the tools on tabs that make room', async ({ page }) => {
   const nav = page.getByRole('navigation');
   const group = nav.locator('.group');
-  await expect(group.getByRole('button')).toHaveText(['New chat', 'Call', 'My models', 'Find models', 'Playground']);
-  // The sign of a page moves when it opens, and then rests.
+  await expect(group.getByRole('button')).toHaveText(['New chat', 'Call', 'Library', 'Tasks', 'My models', 'Find models', 'Playground']);
+  // The sign of a page only moves when the mouse comes to it, briefly, and then rests.
   const picture = (name: string) => group.getByRole('button', { name, exact: true }).locator('svg').evaluate((one) => one.outerHTML);
-  await page.waitForTimeout(2500);
   const rest = await picture('Find models');
-  await openPage(page, 'Models');
+  await group.getByRole('button', { name: 'Find models', exact: true }).hover();
   await expect.poll(() => picture('Find models'), { intervals: [20] }).not.toBe(rest);
+  await openPage(page, 'Models');
   await page.mouse.move(600, 500);
   await expect.poll(() => picture('Find models')).toBe(rest);
   await group.getByRole('button', { name: 'Playground', exact: true }).click();
   const tabs = page.getByRole('tablist', { name: 'Playground' });
-  await expect(tabs.getByRole('tab')).toHaveText(['Characters', 'Agents', 'Tools', 'Skills', 'Transcribe', 'Text to speech', 'Find by meaning', 'Sort texts', 'API']);
+  await expect(tabs.getByRole('tab')).toHaveText(['Characters', 'Agents', 'Tools', 'Skills', 'Transcribe', 'Text to speech', 'Images', 'Search by meaning', 'Decisions', 'API']);
   await expect(tabs.getByRole('tab', { selected: true })).toHaveText('API');
   // The open one is seen at once: another ground than its neighbours, and a line below it.
   const look = (name: string) => tabs.getByRole('tab', { name }).evaluate((one) => { const style = getComputedStyle(one); return [style.backgroundColor, style.borderBottomColor]; });

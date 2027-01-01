@@ -36,24 +36,35 @@
     if (!s) return [];
     const runs = s.state === 'running' && app.model;
     return [
+      { name: text.runs, value: '' },
       ...(runs && app.speed?.modelId === s.modelId ? [{ name: text.speed, value: text.rate(app.speed!.perSecond.toFixed(app.speed!.perSecond < 10 ? 1 : 0)) }] : []),
       ...(runs && app.model!.chats && s.context ? [{ name: text.context, value: '' }] : []),
       ...(runs && app.model!.quant ? [{ name: text.quant, value: app.model!.quant }] : []),
-      { name: text.runs, value: '' },
       ...(app.reader ? [{ name: text.voice, value: app.reader.name, help: text.voiceHelp(s.voice!.place !== 'cpu') }] : []),
       ...(engine ? [{ name: text.engine, value: engine }] : []),
       ...(s.device ? [{ name: text.card, value: [s.device, ...(s.gpuHeat ? [text.heat(s.gpuHeat)] : [])].join(', ') }] : []),
     ];
   });
+
+  /** What has no room stands on a line below, out of sight. The keyboard must not go there either. */
+  const fits = (row: HTMLElement) => {
+    const look = () => { for (const one of row.children) (one as HTMLElement).inert = (one as HTMLElement).offsetTop - row.offsetTop > 20; };
+    const sizes = new ResizeObserver(look);
+    sizes.observe(row);
+    for (const one of row.children) sizes.observe(one);
+    const more = new MutationObserver(() => { for (const one of row.children) sizes.observe(one); look(); });
+    more.observe(row, { childList: true });
+    return () => { sizes.disconnect(); more.disconnect(); };
+  };
 </script>
 
 <footer>
   <div class="model"><ModelMenu {app} /></div>
   {#if api}<button class="plain api" aria-label={api.help} title={api.help} onclick={() => app.visit('api')}><i class={api.state} aria-hidden="true"></i><span class="muted">{text.api}</span><span class="says" data-content>{api.says}</span></button>{/if}
-  <dl class="facts" aria-label={text.facts}>
+  <dl class="facts" aria-label={text.facts} {@attach fits}>
     {#each facts as fact (fact.name)}<div title={fact.help}><dt class={{ 'hidden-label': fact.name === text.context || fact.name === text.runs }}>{fact.name}</dt><dd data-content>{#if fact.name === text.context}<ContextMenu {app} />{:else if fact.name === text.runs}<DeviceMenu {app} />{:else}<span class={{ [text.speed]: 'speed', [text.quant]: 'quant', [text.engine]: 'quant', [text.card]: 'gpu', [text.voice]: app.status?.voice?.place === 'cpu' ? 'spill' : 'gpu' }[fact.name]}>{fact.value}</span>{/if}</dd></div>{/each}
   </dl>
-  <dl aria-label={text.label}>
+  <dl class="numbers" aria-label={text.label}>
     {#each items as item (item.name)}
       <div>
         <dt>{item.name}</dt>
@@ -78,7 +89,8 @@
   @media (prefers-reduced-motion: reduce) { .api .live::after { display: none; } }
   dl { flex: none; display: flex; align-items: center; gap: 28px; margin: 0 0 0 auto; }
   /* What does not fit goes to a second line, which nobody sees. */
-  .facts { flex: 1; min-width: 0; flex-wrap: wrap; align-content: flex-start; gap: 0 28px; height: 30px; margin: 0 0 0 12px; overflow: hidden; }
+  /* Room for the first one, which can be changed there, also with a wide font. */
+  .facts { flex: 1 1 0; min-width: 13.5em; flex-wrap: wrap; align-content: flex-start; gap: 0 28px; height: 30px; margin: 0 0 0 12px; overflow: clip; }
   .facts div { height: 30px; }
   /* Without this the first one would stay in the first line and be cut. */
   .facts::before { content: ''; width: 0; height: 30px; margin-right: -28px; }
@@ -86,8 +98,8 @@
   dt { color: var(--muted); }
   dd { margin: 0; font-weight: 500; font-variant-numeric: tabular-nums; }
   /* Green is the graphics card and amber the processor, as in the bars beside. What can be clicked has the colour of the app. */
-  .gpu { color: light-dark(#1b6b45, var(--gpu)); }
-  .spill { color: light-dark(#8a5a00, var(--spill)); }
+  .gpu { color: var(--gpu-text); }
+  .spill { color: var(--spill-text); }
   .speed { color: light-dark(#04738c, #4fcbe6); }
   .quant { color: light-dark(#6246d6, #ada0ff); }
   .says { font-weight: 500; color: var(--action); }
@@ -95,8 +107,11 @@
   .bar { width: 44px; height: 4px; background: var(--line); }
   .bar span { display: block; height: 100%; background: var(--gpu); transition: width 250ms ease-out; }
   .bar .cpu { background: var(--spill); }
-  @media (max-width: 860px) { .api .says { display: none; } }
-  @media (max-width: 1000px) { dl { gap: 16px; } .bar { display: none; } }
-  /* Here too, what has no room goes to a line below. */
-  @media (max-width: 700px) { dl:last-child { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; align-content: flex-start; gap: 0 16px; height: 30px; overflow: hidden; } dl:last-child div { height: 30px; } .facts { display: none; } }
+  .numbers { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; align-content: flex-start; row-gap: 0 !important; height: 30px; overflow: clip; }
+  .numbers div { height: 30px; }
+  @media (max-width: 1100px) { .api .says { display: none; } }
+  /* The numbers say the same. What can be changed needs the room more. */
+  @media (max-width: 1360px) { .bar { display: none; } dl { gap: 18px; } .facts { gap: 0 18px; } .facts::before { margin-right: -18px; } }
+  @media (max-width: 1000px) { dl { gap: 16px; } }
+  @media (max-width: 700px) { .facts { display: none; } }
 </style>

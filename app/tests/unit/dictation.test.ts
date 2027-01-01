@@ -249,15 +249,45 @@ describe('dictation', () => {
     dictation.follow();
     await vi.waitFor(() => expect(did.at(-1)).toBe('leave whisper-base for gemma'));
   });
-  it('waits for a model that is still loading before it lets it go', async () => {
-    let done!: () => void;
-    desk.load = async (id) => { await new Promise<void>((ok) => { done = ok; }); did.push(`load ${id}`); now = id; };
+  it('stops a model that is still loading at once, and begins anew when it is switched on again', async () => {
+    const coming: (() => void)[] = [];
+    desk.load = async (id) => { did.push(`load ${id}`); await new Promise<void>((ok) => coming.push(ok)); };
+    start();
+    await vi.waitFor(() => expect(did).toEqual(['load whisper-base']));
+    settings.dictation = false;
+    dictation.follow();
+    // Not first loaded to the end.
+    expect(did).toEqual(['load whisper-base', 'leave whisper-base for gemma']);
+    settings.dictation = true;
+    dictation.follow();
+    await vi.waitFor(() => expect(did.at(-1)).toBe('load whisper-base'));
+    // The stopped one ends, which says nothing about the new one.
+    coming[0]!();
+    await new Promise((done) => setTimeout(done, 20));
+    expect(dictation.keeps('whisper-base')).toBe(true);
+    now = 'whisper-base';
+    coming[1]!();
+    await vi.waitFor(() => expect(log().at(-1)).toBe('ready'), { timeout: 5000 });
+    expect(did.filter((d) => d.startsWith('load'))).toHaveLength(2);
+  });
+  it('loads it again when it is switched off and on at once', async () => {
+    start();
+    await vi.waitFor(() => expect(log().at(-1)).toBe('ready'), { timeout: 5000 });
+    // As in the engine, where it takes a moment until the model is out.
+    desk.leave = async (id, next) => { did.push(`leave ${id}`); await new Promise((done) => setTimeout(done, 60)); now = next; };
+    for (const dictates of [false, true]) { settings.dictation = dictates; dictation.follow(); }
+    await vi.waitFor(() => expect(did).toEqual(['load whisper-base', 'leave whisper-base', 'load whisper-base']));
+    expect(now).toBe('whisper-base');
+  });
+  it('does not load after all when it was switched off while an answer was being written', async () => {
+    let busy = true;
+    desk.busy = () => busy;
     start();
     settings.dictation = false;
     dictation.follow();
-    expect(did).toEqual([]);
-    await vi.waitFor(() => done());
-    await vi.waitFor(() => expect(did).toEqual(['load whisper-base', 'leave whisper-base for gemma']));
+    busy = false;
+    await new Promise((done) => setTimeout(done, 350));
+    expect(did.filter((d) => d.startsWith('load'))).toEqual([]);
   });
   it('asks nothing any more after the app was closed', () => {
     dictation = new Dictation({ ...desk, settings: () => { throw new Error('database is not open'); } }, () => [process.execPath, '--version']);

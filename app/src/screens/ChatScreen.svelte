@@ -25,7 +25,7 @@
       <button class="plain icon end" aria-label={strings.projects.details} title={strings.projects.details} aria-expanded={details} onclick={() => (details = !details)}><Icon name={details ? 'close' : 'side'} /></button>
     {/if}
   </ModelBar>
-  <div class="work"><ChatView {app} />{#if app.project && app.chat && details}<ProjectPanel {app} project={app.project} covers onedit={() => (editing = true)} />{/if}</div>
+  <div class="work"><ChatView {app} />{#if app.project && app.chat && details && !app.artifact}<ProjectPanel {app} project={app.project} covers onedit={() => (editing = true)} />{/if}</div>
 </div>
 {#if app.project && editing}<ProjectForm {app} project={app.project} onclose={() => (editing = false)} />{/if}
 
@@ -33,5 +33,5 @@
   .inside { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .end { margin-left: auto; }
   .sign { display: grid; }
-  .work { flex: 1; min-height: 0; display: flex; }
+  .work { position: relative; flex: 1; min-height: 0; display: flex; }
 </style>

@@ -41,7 +41,7 @@ export function videoAddress(given: string): string | null {
 }
 export async function aboutVideo(given: string, signal: AbortSignal): Promise<string> {
   const address = videoAddress(given);
-  if (!address) throw new Error(`'${given.slice(0, 200)}' is not the address of a YouTube video.`);
+  if (!address) throw new Error(`'${given.slice(0, 200)}' isn’t the address of a YouTube video.`);
   const text = await readPage(address, signal);
   if (!text.startsWith('Video on YouTube:')) throw new Error('This video is private, was deleted, or is only for signed-in people.');
   return `${text}\n\nThis is all that its public page tells. What is said in the video is not known. Say so, and do not make it up.`;
@@ -60,6 +60,6 @@ export async function weatherIn(place: string, signal: AbortSignal): Promise<str
   const here = (said && results.find((r) => [r.country, r.admin1, r.country_code].some((n) => n && (said.includes(n.toLowerCase()) || n.toLowerCase().includes(said))))) || results[0];
   if (!here) throw new Error(`There is no place '${wanted}'. Give the name of a town, in English.`);
   const { current: now, daily } = JSON.parse((await fetchText(`https://api.open-meteo.com/v1/forecast?${new URLSearchParams({ latitude: String(here.latitude), longitude: String(here.longitude), timezone: 'auto', forecast_days: '7', current: 'temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m', daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max' })}`, signal)).text) as Forecast;
-  const day = (i: number) => `${new Date(`${daily.time![i]}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}: ${sky(Number(daily.weather_code![i]))}, ${daily.temperature_2m_min![i]} to ${daily.temperature_2m_max![i]} °C, rain ${daily.precipitation_sum![i]} mm (chance ${daily.precipitation_probability_max![i] ?? 0}%), wind up to ${daily.wind_speed_10m_max![i]} km/h`;
+  const day = (i: number) => `${['Today, ', 'Tomorrow, '][i] ?? ''}${new Date(`${daily.time![i]}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}: ${sky(Number(daily.weather_code![i]))}, ${daily.temperature_2m_min![i]} to ${daily.temperature_2m_max![i]} °C, rain ${daily.precipitation_sum![i]} mm (chance ${daily.precipitation_probability_max![i] ?? 0}%), wind up to ${daily.wind_speed_10m_max![i]} km/h`;
   return `Weather in ${[here.name, here.admin1, here.country].filter(Boolean).join(', ')}, from Open-Meteo.\nNow: ${sky(now.weather_code!)}, ${now.temperature_2m} °C, feels like ${now.apparent_temperature} °C, humidity ${now.relative_humidity_2m}%, rain ${now.precipitation} mm, wind ${now.wind_speed_10m} km/h.\n${daily.time!.map((_, i) => day(i)).join('\n')}`;
 }

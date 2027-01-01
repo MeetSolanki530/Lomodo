@@ -25,6 +25,8 @@ export function refused(status: number, body: string, path: string): ApiError {
   if (/audio may be too long/i.test(said)) {
     return new ApiError(400, 'audio_too_long', `This model takes at most ${LONGEST} seconds in this format. Send a 16-bit WAV file, which Lomodo splits by itself, or send shorter parts.`, 'file');
   }
+  const [, kind] = /(image|audio|video) input is not supported/i.exec(said) ?? [];
+  if (kind) return new ApiError(400, 'not_supported', `This model takes no ${kind} input. Choose one that does, and download it with its second file (mmproj).`, 'model');
   if (/failed to load image or audio/i.test(said)) {
     return path.includes('audio') ? new ApiError(400, 'invalid_audio', 'This file could not be read as sound. Use WAV, MP3 or FLAC.', 'file')
       : new ApiError(400, 'invalid_media', 'An image or sound in the request could not be read.', path === '/v1/responses' ? 'input' : 'messages');

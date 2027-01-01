@@ -165,7 +165,7 @@ export class Skills {
   save(before: string | null, next: NewSkill) {
     checkName(next.name);
     if (!next.description.trim()) wrong('Say what the skill does and when to use it.');
-    if (next.description.length > 1024) wrong('This description is too long. 1024 letters are possible.');
+    if (next.description.length > 1024) wrong('This description is too long. 1024 characters are possible.');
     if (!next.text.trim()) wrong('Write the instructions.');
     const all = this.all();
     const old = before === null ? null : all.find((s) => s.name === before && s.from === 'own') ?? wrong('Only skills of your own can be changed.');
@@ -293,7 +293,7 @@ export async function sourceOf(name: string, data: Uint8Array<ArrayBuffer>): Pro
   const { text, tokens } = facts(textOf(files.find((f) => f.path === 'SKILL.md')!.data), name);
   return { name, text, tokens, files: files.filter((f) => f.path !== 'SKILL.md').map(({ path, data: d }) => ({ path, bytes: d.length, program: isProgram(path) })), read: (path) => textOf(files.find((f) => f.path === path)!.data) };
 }
-const textOf = (data: Uint8Array) => { if (data.subarray(0, 4096).includes(0)) throw new Error('This is not a text file.'); return new TextDecoder().decode(data); };
+const textOf = (data: Uint8Array) => { if (data.subarray(0, 4096).includes(0)) throw new Error('This isn’t a text file.'); return new TextDecoder().decode(data); };
 
 /**
  * Skills name their programs by a short path, such as scripts/check.py. Here it gets its whole address, so that it runs from any folder,

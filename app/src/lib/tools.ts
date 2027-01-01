@@ -28,7 +28,7 @@ export function callNames(keys: string[]): Map<string, string> {
   for (const key of keys) {
     const plain = useOf(key).name.replace(/[^\w-]+/g, '_').slice(0, 60) || 'tool';
     let name = plain;
-    for (let i = 2; names.has(name) || name === 'create_file' || name === 'use_skill' || name === DIRECT || ofSkills(name); i++) name = `${plain}_${i}`;
+    for (let i = 2; names.has(name) || name === 'create_file' || name === 'edit_file' || name === 'use_skill' || name === DIRECT || ofSkills(name); i++) name = `${plain}_${i}`;
     names.set(name, key);
   }
   return names;

@@ -15,7 +15,7 @@
   const read = () => app.attempt(async () => { facts = await app.backend.engineFacts(); });
   onMount(() => { void read(); const timer = setInterval(() => { if (document.visibilityState === 'visible') void app.backend.engineFacts().then((now) => (facts = now), () => {}); }, 5000); return () => clearInterval(timer); });
   // Counted again when a model comes or goes.
-  const what = $derived(`${app.status?.state} ${app.status?.modelId} ${app.status?.voice?.state} ${app.status?.voice?.place}`);
+  const what = $derived(`${app.status?.state} ${app.status?.modelId} ${app.status?.voice?.state} ${app.status?.voice?.place} ${app.drawing.making === null}`);
   $effect(() => {
     void what;
     let current = true;
@@ -60,7 +60,7 @@
         <!-- The engine itself says when a part of the model had no room on the card. -->
         {const both = $derived(one.use === 'model' && app.status?.runs?.on === 'both')}
         <div class="row"><span class="about"><span data-content>{one.name}</span><span class="muted">{text.uses[one.use]}, {text.parts[one.program][0]}</span></span>
-          <span class="value"><span class={onCard(one) ? 'gpu' : 'cpu'}>{both ? text.byBoth : onCard(one) ? text.byCard : text.byCpu}</span><span class="muted">{share(one)}{both && app.status!.runs!.layers ? `, ${text.layers(...app.status!.runs!.layers)}` : ''}</span></span></div>
+          <span class="value"><span class={onCard(one) ? 'gpu' : 'cpu'}>{both ? text.byBoth : onCard(one) ? (one.program === 'pictures' ? text.byVulkan : text.byCard) : text.byCpu}</span><span class="muted">{share(one)}{both && app.status!.runs!.layers ? `, ${text.layers(...app.status!.runs!.layers)}` : ''}</span></span></div>
       {:else}<p class="muted">{text.nothing}</p>{/each}
     {/if}
   </section>
@@ -81,6 +81,7 @@
       </div>
     {/if}
     {#if !facts.cuda}<p class="muted">{text.whyCpu}</p>{/if}
+    {#if facts.parts.some((p) => p.id === 'pictures')}<p class="muted">{facts.parts.some((p) => p.id === 'cudaPictures') ? text.imagesFast : text.imagesPlain}</p>{/if}
   </section>
   <section>
     <h1>{text.pc}</h1>
@@ -93,9 +94,11 @@
   section + section { margin-top: 36px; }
   h1 { margin-bottom: 8px; font-size: 20px; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 6px 32px; min-height: 48px; padding: 9px 0; border-top: 1px solid var(--line); }
-  .about, .value { display: grid; min-width: 0; }
-  .about { flex: 1; }
-  .value { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .about, .value { display: grid; min-width: 0; overflow-wrap: anywhere; }
+  /* A label keeps its room. With a wide font the value then goes to a line of its own. */
+  .row { flex-wrap: wrap; }
+  .about { flex: 1 1 18ch; }
+  .value { margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .muted { font-size: 13px; }
   .packages { position: relative; flex-wrap: wrap; }
   .packages details, .sure { flex: 1 1 100%; min-width: 0; }
@@ -111,8 +114,8 @@
   li > span { min-width: 0; overflow-wrap: anywhere; }
   li > button { min-height: 28px; font-size: 13px; }
   .sure { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-  .gpu { color: var(--gpu); font-weight: 600; }
-  .cpu { color: var(--spill); font-weight: 600; }
+  .gpu { color: var(--gpu-text); font-weight: 600; }
+  .cpu { color: var(--spill-text); font-weight: 600; }
   section > .muted { padding: 12px 0; border-top: 1px solid var(--line); }
   .buttons { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
 </style>

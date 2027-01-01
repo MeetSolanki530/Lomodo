@@ -14,13 +14,13 @@ describe('files that are added', () => {
     expect((await readText(file('hindi.txt', 'इंजन में तेल'))).text).toBe('इंजन में तेल');
   });
   it('are refused with the reason: kind, empty, too large, not text', async () => {
-    await expect(readText(file('a.exe', 'x'))).rejects.toThrow('not a kind of file');
+    await expect(readText(file('a.exe', 'x'))).rejects.toThrow('can’t be read');
     await expect(readText(file('a.txt', ''))).rejects.toThrow('is empty');
     await expect(readText(file('a.txt', ' \n '))).rejects.toThrow('is empty');
     await expect(readText(file('a.txt', new Uint8Array(LIMITS.plain + 1).fill(65)))).rejects.toThrow('larger than 5 MB');
-    await expect(readText(file('a.txt', new Uint8Array([65, 0, 66])))).rejects.toThrow('could not be read');
-    await expect(readText(file('a.docx', 'no zip'))).rejects.toThrow('could not be read');
-    await expect(readText(file('a.pdf', 'no pdf'))).rejects.toThrow('could not be read');
+    await expect(readText(file('a.txt', new Uint8Array([65, 0, 66])))).rejects.toThrow('couldn’t be read');
+    await expect(readText(file('a.docx', 'no zip'))).rejects.toThrow('couldn’t be read');
+    await expect(readText(file('a.pdf', 'no pdf'))).rejects.toThrow('couldn’t be read');
   });
   it('knows them by their ending or type', () => {
     expect([['a.PY', ''], ['notes', 'text/plain'], ['a.jpg', 'image/jpeg'], ['a.rtf', 'text/rtf'], ['song.mp3', 'audio/mpeg']].map(([name, type]) => isTextFile({ name: name!, type: type! }))).toEqual([true, true, false, false, false]);

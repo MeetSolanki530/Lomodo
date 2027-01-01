@@ -11,11 +11,12 @@
   /** What the model in use really has. Without one, what was chosen. */
   const runs = $derived(app.status?.state === 'running' ? app.status.runs : undefined);
   const says = $derived(runs ? text.runsOn[runs.on] : strings.runOn[now][0]);
-  const busy = $derived(app.replying || app.talking || app.calling);
+  const busy = $derived(app.answering !== null || app.talking || app.calling);
   let menu: HTMLElement;
   function pick(one: (typeof RUN_ON)[number]) {
     menu.hidePopover();
-    if (one !== now) void app.moveTo(one);
+    // Chosen in Settings already, but the model still runs in the old place.
+    if (one !== now || app.status?.stale) void app.moveTo(one);
   }
 </script>
 
@@ -30,13 +31,14 @@
 </div>
 
 <style>
-  .opener { height: 26px; min-height: 0; gap: 8px; padding: 0 6px 0 8px; margin: 0 -6px 0 -8px; border: 0; font-size: 13px; }
+  /* Its ground reaches a little over the words on both sides, so it must be wider than its place. */
+  .opener { max-width: none; height: 26px; min-height: 0; gap: 8px; padding: 0 6px 0 8px; margin: 0 -6px 0 -8px; border: 0; font-size: 13px; }
   .opener :global(svg) { margin-left: -4px; }
   .opener .muted { font-weight: 400; }
   .now { font-weight: 500; color: var(--action); white-space: pre; }
   .now:has(.gpu, .spill) { color: var(--text); }
-  .gpu { color: light-dark(#1b6b45, var(--gpu)); }
-  .spill { color: light-dark(#8a5a00, var(--spill)); }
+  .gpu { color: var(--gpu-text); }
+  .spill { color: var(--spill-text); }
   .menu { width: min(360px, calc(100vw - 20px)); }
   p { padding: 6px 10px; font-size: 13px; }
   .row { padding-block: 6px; }

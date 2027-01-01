@@ -60,7 +60,7 @@ export class Updater {
     this.#tell({ state: 'checking' });
     try {
       const answer = await fetch(this.site || NEWEST, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': identity.name }, signal: AbortSignal.timeout(20_000) })
-        .catch(() => { throw new Error('Cannot reach GitHub. Check your internet connection.'); });
+        .catch(() => { throw new Error('Can’t reach GitHub. Check your internet connection.'); });
       if (!answer.ok) throw new Error(`GitHub answered with status ${answer.status}. Try again later.`);
       const offer = this.#read((await answer.json()) as Listed);
       this.#offer = offer;
@@ -76,7 +76,7 @@ export class Updater {
       const found = NAME.exec(name)?.[1];
       if (!found || !isNewer(found, this.current)) continue;
       const sha256 = /^sha256:([0-9a-f]{64})$/.exec(digest ?? '')?.[1];
-      if (!sha256 || (!this.site && !address.startsWith(FILES))) throw new Error('The new version cannot be checked, so it is not offered. Get it from its page on GitHub.');
+      if (!sha256 || (!this.site && !address.startsWith(FILES))) throw new Error('The new version can’t be checked, so it isn’t offered. Get it from its page on GitHub.');
       return { version: found, page: html_url, url: new URL(address), bytes: size, sha256 };
     }
     return null;

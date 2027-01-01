@@ -40,16 +40,16 @@ for (const theme of ['light', 'dark'] as const) test(`skills: write one, try it 
   await once(page, 'The page of a skill');
   await page.screenshot({ path: `shots/skill-${theme}.png` });
   await button(page, 'Try it in a chat').click();
-  await expect(button(page, 'Do not use short-mail')).toBeVisible();
+  await expect(button(page, 'Don’t use short-mail')).toBeVisible();
   await ask(page, 'Berth 27');
   await expect(page.getByText('Used short-mail')).toBeVisible();
   await expect(page.getByText('Test reply')).toBeVisible();
   // It stays for the next question, also after a restart of the page.
   await page.reload();
   await button(page, 'Berth 27').click();
-  await expect(button(page, 'Do not use short-mail')).toBeVisible();
+  await expect(button(page, 'Don’t use short-mail')).toBeVisible();
   await page.screenshot({ path: `shots/skill-chat-${theme}.png` });
-  await button(page, 'Do not use short-mail').click();
+  await button(page, 'Don’t use short-mail').click();
   await ask(page, 'And now?');
   await expect(page.getByText('Test reply')).toHaveCount(2);
   await expect(page.getByText('Used short-mail')).toHaveCount(1);
@@ -87,7 +87,7 @@ test('skills: / searches, the keys choose, and a whole line works at once', asyn
   await page.getByLabel('Message').fill('/mai');
   await expect(page.getByRole('option')).toHaveCount(2);
   await page.keyboard.press('Enter');
-  await expect(button(page, 'Do not use short-mail')).toBeVisible();
+  await expect(button(page, 'Don’t use short-mail')).toBeVisible();
   await expect(page.getByLabel('Message')).toHaveValue('');
   await page.getByLabel('Message').fill('/');
   await page.keyboard.press('Escape');
@@ -111,17 +111,17 @@ test('a program of a skill runs in a chat after a question, and an error is show
   await open(page, 'Chat');
   await load(page);
   await ask(page, 'Use the count-words skill: call run_skill_program {"program":"count-words/scripts/count.js","input":"one two three"}');
-  const asks = page.getByRole('group', { name: 'May the model use a program of the skill?' });
+  const asks = page.getByRole('group', { name: 'Allow the model to use a program of the skill?' });
   await expect(asks).toContainText('count-words/scripts/count.js');
   // It asks each time, so nothing here allows it for good.
-  await expect(asks.getByRole('button')).toHaveText(['Allow', 'Do not allow']);
+  await expect(asks.getByRole('button')).toHaveText(['Allow', 'Don’t allow']);
   await page.screenshot({ path: 'shots/skill-program-ask.png' });
   await asks.getByRole('button', { name: 'Allow', exact: true }).click();
   await expect(page.locator('.answer').last()).toContainText('I got 3 words', { timeout: 30_000 });
   await ask(page, 'call run_skill_program {"program":"count-words/scripts/count.js"}');
   await asks.getByRole('button', { name: 'Allow', exact: true }).click();
   const answer = page.locator('.answer').last();
-  await answer.getByText('A program of the skill did not work').click({ timeout: 30_000 });
+  await answer.getByText('A program of the skill didn’t work').click({ timeout: 30_000 });
   await expect(answer).toContainText('There is no text to count.');
   await page.screenshot({ path: 'shots/skill-program-error.png' });
 });
@@ -204,11 +204,11 @@ test('tools: @ finds one, a no is a no, and a project gives its own', async ({ p
   await expect(answer.getByText('What came back')).toBeVisible();
   // What uses the internet asks first.
   await ask(page, 'What is the weather? call weather {"place":"Pune, India"}');
-  const asks = page.getByRole('group', { name: 'May the model use Weather?' });
+  const asks = page.getByRole('group', { name: 'Allow the model to use Weather?' });
   await expect(asks).toContainText('Pune, India');
   await page.screenshot({ path: 'shots/tools-ask.png' });
-  await asks.getByRole('button', { name: 'Do not allow' }).click();
-  await expect(page.locator('.answer').last()).toContainText('Weather was not allowed');
+  await asks.getByRole('button', { name: 'Don’t allow' }).click();
+  await expect(page.locator('.answer').last()).toContainText('Weather wasn’t allowed');
   await expect(page.locator('.answer').last()).toContainText('Refused');
   await once(page, 'A chat with tools');
   // Kept with the chat.
@@ -243,7 +243,7 @@ test('text files: added, checked for size and kind, and kept with the question',
   await add('empty.txt', '');
   await expect(page.getByText('empty.txt is empty.')).toBeVisible();
   await add('binary.txt', 'a\u0000b');
-  await expect(page.getByText(/binary\.txt could not be read/)).toBeVisible();
+  await expect(page.getByText(/binary\.txt couldn’t be read/)).toBeVisible();
   await expect(button(page, 'Remove huge.txt')).toHaveCount(0);
   await ask(page, 'What is this?');
   await expect(page.getByText('Test reply')).toBeVisible();
@@ -292,16 +292,18 @@ test('a project with too many files says so, and unticking helps', async ({ page
 test('files that the model makes: shown, opened, and saved under a safe name', async ({ page, app }) => {
   await load(page);
   await ask(page, 'Make a file: call create_file {"name":"../../list.csv","text":"item,price"}');
-  await expect(page.getByText('list.csv', { exact: true })).toBeVisible();
+  await expect(button(page, 'Open list.csv')).toBeVisible();
   // The tool stays to be seen: what the model sent, and what the app did.
-  await page.getByText(/^Used create_file, (under 1|\d+) s$/).click();
-  await expect(page.locator('.call pre')).toContainText('text: item,price');
-  await expect(page.getByText(/^The app made list\.csv from it, with 1 line\./)).toBeVisible();
+  await page.getByText(/^Made list\.csv, (under 1|\d+) s$/).click();
+  // The tool, its permission and what came of it. The raw words only when somebody asks for them.
+  await expect(page.locator('.answer dd')).toHaveText(['File', 'Not needed. It stays in the app until you export it.', 'The app made list.csv from it, with 1 line.']);
+  await expect(page.locator('.raw + pre')).toContainText('text: item,price');
   await page.screenshot({ path: 'shots/tool-step.png' });
   // The thoughts about it are folded up, until somebody opens them.
-  await expect(page.locator('.answer details:has(.thought)')).not.toHaveAttribute('open');
-  await button(page, 'Show list.csv').click();
-  await expect(page.locator('.made pre')).toHaveText('item,price');
+  await expect(page.locator('.answer details:has(.thought)')).toHaveCount(2);
+  await expect(page.locator('.answer details[open]:has(.thought)')).toHaveCount(0);
+  // It opens beside the chat by itself, as a table.
+  await expect(page.getByRole('complementary', { name: 'Preview' }).locator('th')).toHaveText(['item', 'price']);
   await button(page, 'Save list.csv').click();
   await expect(page.getByText(/Saved as .*data\\list\.csv/)).toBeVisible();
   expect(readFileSync(join(app, 'data', 'list.csv'), 'utf8')).toBe('item,price');
@@ -312,22 +314,22 @@ test('ratings: up, down with a reason, saved for training, and taken back', asyn
   await load(page);
   await ask(page, 'Write a mail about the boiler');
   await button(page, 'Good answer').click();
-  await expect(button(page, 'Take back the rating')).toHaveAttribute('aria-pressed', 'true');
-  await button(page, 'Take back the rating').click();
+  await expect(button(page, 'Remove rating')).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Remove rating').click();
   await button(page, 'Not good').click();
   await button(page, 'Cancel').click();
   // From one thumb straight to the other, and nothing of the first stays.
   await button(page, 'Good answer').click();
   await button(page, 'Not good').click();
   await page.getByText('Too long', { exact: true }).click();
-  await expect(page.getByLabel('Keep in mind for all answers')).toBeChecked();
+  await expect(page.getByLabel('Use for all answers')).toBeChecked();
   await page.getByLabel('What should be different').fill('Use kilograms.');
   await page.screenshot({ path: 'shots/rating.png' });
   await page.locator('.menu:popover-open').getByRole('button', { name: 'Save' }).click();
-  await expect(button(page, 'Take back the rating')).toBeVisible();
+  await expect(button(page, 'Remove rating')).toBeVisible();
   await page.reload();
   await button(page, 'Write a mail about the boiler').click();
-  await expect(button(page, 'Take back the rating')).toBeVisible();
+  await expect(button(page, 'Remove rating')).toBeVisible();
   await openPart(page, 'Learning from ratings');
   // No numbers and no list, only the switch and the file.
   await expect(page.getByText(/\d+ ratings?/)).toHaveCount(0);
@@ -339,7 +341,7 @@ test('ratings: up, down with a reason, saved for training, and taken back', asyn
   expect(JSON.parse(readFileSync(file, 'utf8').trim())).toMatchObject({ prompt: [{ content: 'Write a mail about the boiler' }], label: false, reasons: ['long'], note: 'Use kilograms.' });
   // Taken back where it was given. Then there is nothing to save.
   await button(page, 'Write a mail about the boiler').click();
-  await button(page, 'Take back the rating').click();
+  await button(page, 'Remove rating').click();
   await openPart(page, 'Learning from ratings');
   await expect(page.getByLabel('Follow my ratings')).toBeVisible();
   await expect(button(page, 'Save file')).toHaveCount(0);

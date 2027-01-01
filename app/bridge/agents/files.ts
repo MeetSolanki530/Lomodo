@@ -24,7 +24,7 @@ async function inside(folder: string, path: string): Promise<string> {
   }
   if (outside(known)) throw new Error(`'${path}' is outside the folder of this agent.`);
   // On Windows "notes.txt:hidden" and "CON" are no usual files.
-  if (/:/.test(relative(root, known)) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(basename(known))) throw new Error(`'${path}' is not a name for a file.`);
+  if (/:/.test(relative(root, known)) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(basename(known))) throw new Error(`'${path}' isn’t a name for a file.`);
   return known;
 }
 const missing = (path: string) => () => { throw new Error(`There is no '${path}' in the folder.`); };
@@ -36,7 +36,7 @@ async function textOf(file: string, path: string): Promise<string> {
     if (!info.isFile()) throw new Error(`'${path}' is a folder.`);
     const data = Buffer.alloc(Math.min(info.size, LARGEST));
     await handle.read(data, 0, data.length, 0);
-    if (data.subarray(0, 4096).includes(0)) throw new Error(`'${path}' is not a text file.`);
+    if (data.subarray(0, 4096).includes(0)) throw new Error(`'${path}' isn’t a text file.`);
     return data.toString('utf8').replace(/^\ufeff/, '');
   } finally { await handle.close(); }
 }

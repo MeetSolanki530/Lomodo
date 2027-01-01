@@ -13,7 +13,7 @@ import { type Gateway, why } from '../api/gateway.ts';
 import { LAST_TOKEN, RANK, type LocalModel } from '../models/library.ts';
 import { WHISPER } from './builds.ts';
 import { commonFolder } from '../models/tiny.ts';
-import { SAMPLE } from './sample.ts';
+import { SAMPLE, samplePicture } from './sample.ts';
 import { freePort } from './port.ts';
 import { VoiceEngine } from './voice.ts';
 import { languageOf, spoken } from '../api/spoken.ts';
@@ -164,7 +164,8 @@ export class Engine {
 
   /** Unloads this model and makes another one the chosen one, which comes with the next message. */
   async leave(id: string, next: string | null) {
-    if (this.gateway.target?.id !== id) return;
+    // One that is still on its way is stopped there, and not loaded to the end first.
+    if (this.gateway.target?.id !== id && this.#coming?.id !== id) return;
     ++this.#turn;
     await this.#inLine(() => this.#end(next));
   }
@@ -195,10 +196,10 @@ export class Engine {
 
   async #load(model: LocalModel) {
     const { memoryTotal, ramTotal, setup } = this.status;
-    if (setup) throw new Error('The engine is not installed yet.');
+    if (setup) throw new Error('The engine isn’t installed yet.');
     if (model.reads) throw new Error(`${model.name} only reads texts aloud. It starts by itself on the page Text to speech, beside the model in use.`);
-    if (model.kind && !runs(model.kind)) throw new Error(`${model.name} is made for another program and cannot run here.`);
-    if (model.pooling === RANK) throw new Error(`${model.name} only sorts search results, which this app cannot use yet.`);
+    if (model.kind && !runs(model.kind)) throw new Error(`${model.name} is made for another program and can’t run here.`);
+    if (model.pooling === RANK) throw new Error(`${model.name} only sorts search results, which this app can’t use yet.`);
     const { runOn } = this.settings();
     // Known before anything changes, so the model in use stays loaded.
     if (runOn === 'gpu' && !memoryTotal) throw new Error('This PC has no graphics card that Lomodo can use. Choose Automatic under Settings, Running a model.');
@@ -269,12 +270,21 @@ export class Engine {
       this.#checkRoom(model, onCpu || !!model.tiny);
       await this.gateway.listen(settings.port, settings.network);
       this.gateway.release({ code: 'model_loading', message: `${model.name} is still loading. Try again in a moment.` });
+      return await this.#begin(model, turn, settings, onCpu);
     } catch (error) {
+      // Whatever goes wrong up to here ends the loading, with its reason. Otherwise the page would show it as loading for ever.
+      const child = this.#child;
+      this.#child = null;
+      child?.kill();
       this.#launched = null;
       this.gateway.release(why((error as Error).message));
       this.#set({ state: 'failed', modelId: null, error: (error as Error).message });
       throw error;
     }
+  }
+
+  /** Starts the program that fits the model. */
+  async #begin(model: LocalModel, turn: number, settings: Settings, onCpu: boolean) {
     // The engine is private: only the gateway and this app know its port and key.
     const inner = { url: `http://127.0.0.1:${await freePort()}`, key: randomBytes(24).toString('hex') };
     if (turn !== this.#turn) return null;
@@ -516,9 +526,9 @@ export class Engine {
 
   /** The same request another app would send. */
   async tryApi({ method, path, body }: ApiRequest, signal = AbortSignal.timeout(180_000)): Promise<Response> {
-    if (!/^\/v1\/[\w/.%-]+$/.test(path)) throw new Error('This is not an address of the API.');
+    if (!/^\/v1\/[\w/.%-]+$/.test(path)) throw new Error('This isn’t an address of the API.');
     const headers: Record<string, string> = { Authorization: `Bearer ${this.settings().key}` };
-    const parsed = () => { try { return JSON.parse(body ?? '{}'); } catch { throw new Error('The request is not valid JSON.'); } };
+    const parsed = () => { try { return JSON.parse(body ?? '{}'); } catch { throw new Error('The request isn’t valid JSON.'); } };
     if (path === '/v1/realtime') return talk(this.address().replace('http', 'ws') + path, headers, parsed().events, signal);
     let send: string | FormData | undefined = body;
     if (path === '/v1/audio/transcriptions' || (path === '/v1/files' && method === 'POST')) {
@@ -534,10 +544,10 @@ export class Engine {
     } else if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
       // As for live voice, the reader sees a short word in place of the recording.
-      send = body.replace(/"(data:audio\/wav;base64,)?SAMPLE"/g, (_, start = '') => `"${start}${SAMPLE.toString('base64')}"`);
+      send = body.replace(/"(data:audio\/wav;base64,)?SAMPLE"/g, (_, start = '') => `"${start}${SAMPLE.toString('base64')}"`).replace('"data:image/png;base64,PICTURE"', () => `"data:image/png;base64,${samplePicture().toString('base64')}"`);
     }
     return fetch(this.address() + path, { method, headers, body: send, signal })
-      .catch((error: Error) => { throw signal.aborted ? error : new Error('The API did not answer. Another program may be using its port.'); });
+      .catch((error: Error) => { throw signal.aborted ? error : new Error('The API didn’t answer. Another program may be using its port.'); });
   }
 
   #env() {

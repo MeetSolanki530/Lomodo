@@ -34,7 +34,7 @@ export async function startHub(repo: string, files: HubFile[], delay = 0, more: 
     const page = pages.find((p) => asked === p.id);
     if (page) {
       // Like the site: files in folders are not in this list, and a folder has a list of its own.
-      return json(page.files.filter((f) => (f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : '') === folder).map((f) => ({ path: f.path, size: f.size ?? f.data!.length, lfs: { oid: f.sha ?? createHash('sha256').update(f.data ?? '').digest('hex') } })));
+      return json(page.files.filter((f) => (f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : '') === folder).map((f) => ({ path: f.path, size: f.size ?? f.data!.length, lfs: { oid: f.sha ?? createHash('sha256').update(f.data ?? '').digest('hex'), size: f.size ?? f.data!.length } })));
     }
     const data = newest && url.pathname === `/release/Lomodo_${newest.version}_x64-setup.exe` ? newest.data : pages.flatMap((p) => p.files.map((f) => ({ ...f, at: `/${p.id}/resolve/main/${f.path}` }))).find((f) => url.pathname === f.at || url.pathname === `/release/${f.path}`)?.data;
     const [, from, to] = /bytes=(\d+)-(\d+)/.exec(request.headers.range ?? '') ?? [];

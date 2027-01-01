@@ -220,7 +220,7 @@ describe('projects', () => {
     store.moveChat('b', 'p');
     expect(store.chats().map((c) => c.project)).toEqual(['p', 'p']);
     expect(store.chat('a')).toMatchObject({ project: 'p', skills: ['x'] });
-    expect(() => store.moveChat('b', 'none')).toThrow('does not exist');
+    expect(() => store.moveChat('b', 'none')).toThrow('doesn’t exist');
     store.removeProject('p', 'keep');
     expect(store.chats()).toMatchObject([{ id: 'a' }, { id: 'b' }]);
     expect(store.chats()[0]!.project).toBeUndefined();

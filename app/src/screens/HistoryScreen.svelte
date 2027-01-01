@@ -5,7 +5,7 @@
   import type { App } from '../lib/app.svelte.ts';
   import type { PastDownload } from '../lib/backend/types.ts';
   import { progressOf } from '../lib/coming.ts';
-  import { age, clockTime, date, gigabytes, size } from '../lib/format.ts';
+  import { age, clockTime, date, size, partOf } from '../lib/format.ts';
   import { strings } from '../lib/strings.ts';
 
   /** Everything that was downloaded, the newest first, with what is on its way at the top. Clearing it never deletes a file. */
@@ -23,7 +23,8 @@
     for (const one of found) { const when = age(one.at); const name = when === 'older' ? date(one.at) : strings.chats[when]; if (groups.at(-1)?.name === name) groups.at(-1)!.all.push(one); else groups.push({ name, all: [one] }); }
     return groups;
   });
-  const there = (one: PastDownload) => app.models.some((m) => m.id === one.modelId);
+  const forImages = (one: PastDownload) => one.modelId.startsWith('Images/');
+  const there = (one: PastDownload) => (forImages(one) ? app.imageModels : app.models).some((m) => m.id === one.modelId);
   async function forget(id: number | null) { if (await app.attempt(() => app.backend.forgetDownload(id))) past = id === null ? [] : past.filter((d) => d.id !== id); }
   const link = (repo: string) => `https://huggingface.co/${repo}`;
 </script>
@@ -44,7 +45,7 @@
               <span class="sign busy"><Icon name="downloads" /></span>
               <div class="words"><span class="name">{one.name}</span><span class="muted">{one.repo.split('/')[0]}</span>
                 <Progress value={one.done} max={one.total} label={one.name} moves={one.speed > 0} high={4} />
-                <span class="muted ends"><span>{strings.downloads.amount(gigabytes(one.done), gigabytes(one.total))}</span><span>{progressOf(one)}</span></span></div>
+                <span class="muted ends"><span>{partOf(one.done, one.total)}</span><span>{progressOf(one)}</span></span></div>
               <button onclick={() => app.attempt(() => app.backend.cancelDownload(one.id))}>{strings.downloads.cancel}</button>
             </div>
           {/each}
@@ -59,8 +60,8 @@
               <span class={['sign', one.state === 'failed' ? 'bad' : { good: here }]}><Icon name={one.state === 'done' ? (gone ? 'remove' : 'check') : one.state === 'failed' ? 'warning' : 'close'} /></span>
               <div class="words"><span class="name"><span>{one.name}</span>{#if gone}<span class="state">{text.deleted}</span>{:else if one.state !== 'done'}<span class={['state', { error: one.state === 'failed' }]}>{text.states[one.state]}</span>{/if}</span>
                 <span class="muted">{one.repo.split('/')[0]}, {size(one.bytes)}, {clockTime(one.at)}</span>{#if one.error}<span class="error">{one.error}</span>{/if}</div>
-              {#if here && one.state === 'done'}<button onclick={() => app.use(one.modelId)}>{strings.downloads.load}</button>
-              {:else}<button onclick={() => app.attempt(() => app.backend.download(one.repo, one.file, one.withHelper))}>{text.again}</button>{/if}
+              {#if here && one.state === 'done'}<button onclick={() => { if (forImages(one)) app.drawWith(one.modelId); else app.use(one.modelId); }}>{forImages(one) ? strings.images.use : strings.downloads.load}</button>
+              {:else}<button onclick={() => app.attempt(() => forImages(one) ? app.backend.downloadImage(one.repo, one.file) : app.backend.download(one.repo, one.file, one.withHelper))}>{text.again}</button>{/if}
               <a class="plain icon" href={link(one.repo)} target="_blank" rel="noopener noreferrer" aria-label={strings.models.page} title={strings.models.page}><Icon name="globe" /></a>
               <button class="plain icon" aria-label={text.forget(one.name)} title={text.forgetOne} onclick={() => forget(one.id)}><Icon name="close" /></button>
             </div>

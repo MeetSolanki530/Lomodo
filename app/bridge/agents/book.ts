@@ -1,10 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
-import type { Agent, HttpTool, McpServer, Run, RunSummary } from '../../src/lib/backend/agents.ts';
+import type { Agent, CodeTool, HttpTool, McpServer, Run, RunSummary } from '../../src/lib/backend/agents.ts';
 
 const RUN_DAYS = 30;
 const summary = ({ steps: _, values: __, design: ___, media: ____, given: _____, ...rest }: Run): RunSummary => rest;
 
 /** Agents, their tools and their runs. They share the file of the chats and settings. */
+type Table = 'agents' | 'servers' | 'web_requests' | 'functions';
 export class AgentBook {
   #db: DatabaseSync;
 
@@ -15,6 +16,7 @@ export class AgentBook {
       CREATE TABLE IF NOT EXISTS agents (id TEXT PRIMARY KEY, body TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS servers (id TEXT PRIMARY KEY, body TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS web_requests (id TEXT PRIMARY KEY, body TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS functions (id TEXT PRIMARY KEY, body TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, agent TEXT NOT NULL, thread TEXT NOT NULL, began INTEGER NOT NULL, summary TEXT NOT NULL, body TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS runs_by_agent ON runs (agent, began);
       CREATE INDEX IF NOT EXISTS runs_by_thread ON runs (thread, began);
@@ -22,9 +24,9 @@ export class AgentBook {
     this.#db.prepare('DELETE FROM runs WHERE began < ?').run(Date.now() - RUN_DAYS * 86_400_000);
   }
 
-  #all<T>(table: 'agents' | 'servers' | 'web_requests'): T[] { return this.#db.prepare(`SELECT body FROM ${table} ORDER BY rowid`).all().map((r) => JSON.parse(r.body as string) as T); }
-  #put(table: 'agents' | 'servers' | 'web_requests', item: { id: string }) { this.#db.prepare(`INSERT INTO ${table} VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body`).run(item.id, JSON.stringify(item)); }
-  #drop(table: 'agents' | 'servers' | 'web_requests' | 'runs', id: string) { return this.#db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id).changes > 0; }
+  #all<T>(table: Table): T[] { return this.#db.prepare(`SELECT body FROM ${table} ORDER BY rowid`).all().map((r) => JSON.parse(r.body as string) as T); }
+  #put(table: Table, item: { id: string }) { this.#db.prepare(`INSERT INTO ${table} VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body`).run(item.id, JSON.stringify(item)); }
+  #drop(table: Table | 'runs', id: string) { return this.#db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id).changes > 0; }
 
   agents() { return this.#all<Agent>('agents'); }
   saveAgent(agent: Agent) { this.#put('agents', agent); }
@@ -38,6 +40,10 @@ export class AgentBook {
   httpTools() { return this.#all<HttpTool>('web_requests'); }
   saveHttpTool(tool: HttpTool) { this.#put('web_requests', tool); }
   removeHttpTool(id: string) { this.#drop('web_requests', id); }
+
+  codeTools() { return this.#all<CodeTool>('functions'); }
+  saveCodeTool(tool: CodeTool) { this.#put('functions', tool); }
+  removeCodeTool(id: string) { this.#drop('functions', id); }
 
   saveRun(run: Run) {
     this.#db.prepare('INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET summary = excluded.summary, body = excluded.body')

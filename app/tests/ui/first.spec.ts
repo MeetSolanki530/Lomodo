@@ -56,16 +56,16 @@ test('messages tell what happened: loaded, unloaded, a chat copied and deleted',
   await expect(toast(page, 'Alpha 1B is loaded')).toBeHidden({ timeout: 7000 });
   await ask(page, 'Tell me about boats');
   await expect(button(page, 'Try again')).toBeVisible();
-  await button(page, 'Go on from here in a new chat').click();
-  await expect(toast(page, 'You go on in a new branch.')).toBeVisible();
+  await button(page, 'Continue from here in a new chat').click();
+  await expect(toast(page, 'You are now in a new branch of this chat.')).toBeVisible();
   await page.locator('[popovertarget=chat-model-menu]').click();
-  await page.locator('#chat-model-menu').getByRole('button', { name: 'Stop' }).click();
-  await expect(toast(page, 'Alpha 1B is stopped.')).toBeVisible();
+  await page.locator('#chat-model-menu').getByRole('button', { name: 'Unload' }).click();
+  await expect(toast(page, 'Alpha 1B is unloaded.')).toBeVisible();
   // It stands right above the message box, and right above the bar where nothing else is.
   const gap = async (what: string) => { const [card, below] = [await page.locator('.toast').last().boundingBox(), await page.locator(what).boundingBox()]; return below!.y - (card!.y + card!.height); };
   await expect.poll(() => gap('.bottom form')).toBeLessThan(14);
   expect(await gap('.bottom form')).toBeGreaterThan(5);
-  await toast(page, 'Alpha 1B is stopped.').hover();
+  await toast(page, 'Alpha 1B is unloaded.').hover();
   await page.getByRole('navigation').getByRole('button', { name: 'My models', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect.poll(() => gap('footer')).toBeLessThan(14);
@@ -74,14 +74,17 @@ test('messages tell what happened: loaded, unloaded, a chat copied and deleted',
 test('the open chat can be pressed again while it asks, and the question stands below the words', async ({ page }) => {
   await load(page);
   await ask(page, 'call weather {"place":"Pune"}');
-  const asks = page.getByRole('group', { name: 'May the model use Weather?' });
+  const asks = page.getByRole('group', { name: 'Allow the model to use Weather?' });
   await expect(asks).toBeVisible();
   const row = page.getByRole('navigation').getByRole('button', { name: /^call weather/ }).first();
   await row.click();
   await expect(asks).toBeVisible();
   await button(page, 'New chat').first().click();
   await row.click();
-  await expect(page.locator('.answer')).toContainText('Weather was not used, because the question stayed open');
+  // It still waits there, also after another chat was open.
+  await expect(asks).toBeVisible();
+  await asks.getByRole('button', { name: 'Don’t allow' }).click();
+  await expect(page.locator('.answer')).toContainText('Weather wasn’t allowed');
   await expect(page.locator('.answer .error')).toHaveCount(0);
 });
 
@@ -120,7 +123,7 @@ test('the menu is narrow when folded, also after its border was dragged, and its
 
 test('small windows: every page of the Playground and Settings fits', async ({ page }) => {
   await page.setViewportSize({ width: 620, height: 700 });
-  for (const name of ['Characters', 'Agents', 'Tools', 'Skills', 'Transcribe', 'Speech', 'Embeddings', 'Decisions', 'API']) {
+  for (const name of ['Characters', 'Agents', 'Tools', 'Skills', 'Transcribe', 'Speech', 'Embeddings', 'Decisions', 'Library', 'API']) {
     await openPage(page, name);
     await page.waitForTimeout(150);
     expect(await fits(page), name).toEqual([]);
@@ -200,7 +203,7 @@ test('the lists of the message box: what is in use says so, and Escape takes bac
   await box.fill('@calc');
   await page.keyboard.press('Enter');
   await box.fill('@calc');
-  await expect(page.getByRole('option', { name: /^Calculator/ })).toContainText('In use already');
+  await expect(page.getByRole('option', { name: /^Calculator/ })).toContainText('Already in use');
 });
 
 test('Text to speech: a kind of its own in the search, and plain words for a text without words', async ({ page }) => {
@@ -228,7 +231,7 @@ test.describe('without any model', () => {
   for (const width of [1280, 1536, 620]) test(`descriptions have no line with a word or two left over, ${width} wide`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     const wrong: string[] = [];
-    for (const name of ['Talk', 'Models', 'Downloads', 'Characters', 'Agents', 'Tools', 'Skills', 'Transcribe', 'Speech', 'Embeddings', 'Decisions', 'API']) {
+    for (const name of ['Talk', 'Models', 'Downloads', 'Characters', 'Agents', 'Tools', 'Skills', 'Transcribe', 'Speech', 'Embeddings', 'Decisions', 'Library', 'API']) {
       await openPage(page, name);
       await page.waitForTimeout(250);
       wrong.push(...(await leftovers(page)).map((text) => `${name}: ${text}`));
@@ -260,7 +263,7 @@ test.describe('without any model', () => {
     await button(page, 'Download').click();
     await openPage(page, 'Skills');
     const card = page.getByRole('region', { name: /^Download of/ });
-    await expect(card).toContainText('GB');
+    await expect(card).toContainText('of 14 MB');
     await expect(card).toContainText('Beta-2B');
     // Small, and large again. It stays as it was chosen.
     await card.getByRole('button', { name: 'Make it small' }).click();
@@ -319,7 +322,7 @@ test.describe('without thinking', () => {
     await expect(toast(page, 'Plain 1B is loaded')).toBeVisible();
     await page.locator('[popovertarget=chat-model-menu]').click();
     const choice = page.getByRole('radiogroup', { name: 'Thinking of Plain 1B' });
-    await expect(choice).toContainText('This model does not think');
+    await expect(choice).toContainText('This model doesn’t think');
     await expect(choice.getByRole('radio', { name: 'Off' })).toBeChecked();
     for (const one of await choice.getByRole('radio').all()) await expect(one).toBeDisabled();
   });
@@ -332,7 +335,7 @@ test('the Engine page tells what is installed and what runs now', async ({ page,
   await expect(page.getByRole('heading', { name: 'Installed' })).toBeVisible();
   await expect(page.locator('main')).toContainText('Alpha 1B', { timeout: 30_000 });
   await expect(page.locator('main')).toContainText('GB in RAM');
-  await expect(page.locator('main')).toContainText('Skills in Python run with');
+  await expect(page.locator('main')).toContainText('Skills and functions in Python run with');
   await expect(page.locator('main')).toContainText('Not used yet');
   // Fifty packages take one line until somebody wants to see them.
   const box = join(app, 'box');

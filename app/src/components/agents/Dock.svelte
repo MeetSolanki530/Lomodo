@@ -110,5 +110,5 @@
   .title { font-size: 14px; font-weight: 650; }
   .closed .muted { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   @media (max-width: 1180px) { .both { flex-direction: column; } .details { flex: 1 1 60%; border-left: 0; border-top: 1px solid var(--line); } }
-  @media (max-width: 860px) { .dock { height: auto !important; flex-direction: column; } .chat, .chat.own { flex: none; height: 380px; max-width: none; border-right: 0; } .steps { min-width: 0; border-top: 1px solid var(--line); } .handle { display: none; } }
+  @media (max-width: 860px) { .dock { height: 58% !important; min-height: 0; max-height: 58%; flex-direction: column; overflow-y: auto; } .steps { flex: none; min-height: 320px; } .chat, .chat.own { flex: none; height: 100%; max-width: none; border-right: 0; } .steps { min-width: 0; border-top: 1px solid var(--line); } .handle { display: none; } }
 </style>

@@ -1,4 +1,4 @@
-import type { Character, NewSkill } from './backend/types.ts';
+import type { Character, NewSkill, Task } from './backend/types.ts';
 
 /** Ready to try, for somebody who has none yet. 'ask' is written into the message box, and can be changed before it is sent. */
 export const SKILLS: (NewSkill & { about: string; ask: string; icon: 'write' | 'list' | 'search' })[] = [
@@ -75,5 +75,39 @@ export const CHARACTERS: Omit<Character, 'id'>[] = [
     first: 'Welcome, please have a seat. Which job are you here for?',
     examples: [{ you: 'I am a hard worker.', they: 'Many people tell me that. Give me one day last month on which somebody else would have noticed it.' }],
     starters: ['I want to work in a bakery.', 'I am applying as a project manager.', 'What is the most common mistake?'],
+  },
+];
+
+/** Tasks that fill in the popup. Nothing is saved before the person agrees. All of them work with the tools of the app. */
+export const TASKS: { name: string; about: string; icon: 'globe' | 'sum' | 'list' | 'write' | 'search' | 'clock'; prompt: string; repeat: Task['time']['repeat']; time: string; days?: number[] }[] = [
+  {
+    name: 'Morning news', icon: 'globe', about: 'What was new in the last day, from feeds you choose.', repeat: 'daily', time: '08:00',
+    prompt: `Find the most important news of the last 24 hours.
+
+Open each of these feeds with @read_web_page, with hours 24:
+https://feeds.bbci.co.uk/news/world/rss.xml
+https://feeds.bbci.co.uk/news/technology/rss.xml
+
+For each news give the heading, what happened in one or two sentences, the time and the link. Ten news at most, the most important first.`,
+  },
+  {
+    name: 'Weekend plan', icon: 'list', about: 'Looks up the weather and suggests what to do.', repeat: 'weekly', time: '17:00', days: [5],
+    prompt: 'Look up the weather for Saturday and Sunday in Pune, India with @weather.\n\nSuggest one thing to do outside and one inside for each day, so that they fit the weather. Put it into a table.',
+  },
+  {
+    name: 'Watch a page', icon: 'search', about: 'Reads a web page every day and says what stands there.', repeat: 'daily', time: '09:00',
+    prompt: 'Open https://nodejs.org/en/blog with @read_web_page.\n\nList the five newest entries with their date and link, and say in one sentence what each is about.',
+  },
+  {
+    name: 'Month budget', icon: 'sum', about: 'Adds up your costs, and shows what is left.', repeat: 'monthly', time: '10:00',
+    prompt: 'My income is 62,000. My costs: rent 18,500, food 11,200, travel 4,350, electricity 1,980, phone 799.\n\nUse @calculate for the sum of the costs and for what is left. Make a table with all costs, the sum and the rest.',
+  },
+  {
+    name: 'Meals of the week', icon: 'write', about: 'Seven dinners, and one list for the shop.', repeat: 'weekly', time: '10:00', days: [0],
+    prompt: 'Plan seven simple vegetarian dinners for two people, each ready in 30 minutes.\n\nFirst a table with the day and the meal. Then one shopping list for all of them, sorted by vegetables, dry goods and cooled goods.',
+  },
+  {
+    name: 'Five words a day', icon: 'clock', about: 'A short language lesson with a test at the end.', repeat: 'daily', time: '07:30',
+    prompt: 'Teach me five Spanish words for everyday life. For each give the English word, how it is said, and one short sentence with its translation.\n\nEnd with three questions to test myself, and the answers below them.',
   },
 ];

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { cp, lstat, mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
+import { PACKAGES } from '../src/lib/agents/functions.ts';
 import { program as helperOf } from './api/decode.ts';
 import { packs } from './packs.ts';
 
@@ -33,8 +34,6 @@ const INSTALL_TIME = 600_000;
 const MOST_OUTPUT = 400_000;
 const MOST_FILES = 20;
 const MOST_BYTES = 100 * 1024 ** 2;
-/** Packages whose name is not the name in the code. */
-const PACKAGES: Record<string, string> = { PIL: 'pillow', cv2: 'opencv-python', yaml: 'pyyaml', bs4: 'beautifulsoup4', sklearn: 'scikit-learn', docx: 'python-docx', pptx: 'python-pptx', fitz: 'pymupdf', dotenv: 'python-dotenv', dateutil: 'python-dateutil', Crypto: 'pycryptodome', skimage: 'scikit-image', serial: 'pyserial' };
 export const NO_PYTHON = 'Python is missing on this PC. Lomodo can get it for the programs of skills (16 MB).';
 const run = promisify(execFile);
 const system = (name: string) => join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', name);
@@ -53,7 +52,7 @@ export class Box {
   ) {}
 
   async #download(url: string, signal: AbortSignal): Promise<Buffer> {
-    const answer = await fetch(url, { signal }).catch((error: Error) => { throw signal.aborted ? error : new Error(`${new URL(url).host} could not be reached. Look at the internet connection.`); });
+    const answer = await fetch(url, { signal }).catch((error: Error) => { throw signal.aborted ? error : new Error(`${new URL(url).host} couldn’t be reached. Look at the internet connection.`); });
     if (!answer.ok) throw new Error(`${new URL(url).host} answered with status ${answer.status}.`);
     return Buffer.from(await answer.arrayBuffer());
   }
@@ -65,7 +64,7 @@ export class Box {
     const program = join(home, ...file.split('/'));
     if (existsSync(program)) return program;
     const data = existsSync(join(this.shelf, name)) ? await readFile(join(this.shelf, name)) : await this.#download(url, signal);
-    if (createHash('sha256').update(data).digest('hex') !== sha256) throw new Error(`The packed ${what} is damaged or was changed, so it is not used.`);
+    if (createHash('sha256').update(data).digest('hex') !== sha256) throw new Error(`The packed ${what} is damaged or was changed, so it isn’t used.`);
     const packed = join(this.folder, 'temp', `${randomUUID()}.pack`);
     try {
       await rm(home, { recursive: true, force: true });
@@ -153,7 +152,7 @@ export class Box {
 
   /** What the program says. Throws with the reason when it did not work. */
   async run(job: Job, signal: AbortSignal): Promise<string> {
-    if (!canRun(job.path)) throw new Error(`${job.path} cannot run here. Programs in Python, JavaScript and PowerShell can.`);
+    if (!canRun(job.path)) throw new Error(`${job.path} can’t run here. Programs in Python, JavaScript and PowerShell can.`);
     await this.#open();
     const type = job.path.split('.').at(-1)!.toLowerCase();
     const python = type === 'py' ? await this.#pythonHere(signal) : '';
@@ -233,14 +232,14 @@ export class Box {
   /** Takes out one package. A skill that still needs it asks for it again. */
   async remove(kind: Kind, name: string) {
     if (this.#busy) throw new Error('A program of a skill is running. Try again when it is done.');
-    if (!/^(@[\w.-]+\/)?\w[\w.-]*$/.test(name)) throw new Error('This is not the name of a package.');
+    if (!/^(@[\w.-]+\/)?\w[\w.-]*$/.test(name)) throw new Error('This isn’t the name of a package.');
     await this.#open();
     const signal = AbortSignal.timeout(RUN_TIME);
     const work = join(this.folder, 'temp');
     const command = kind === 'python' ? [await this.#pythonHere(signal), '-m', 'pip', 'uninstall', '-y', '--disable-pip-version-check', name] : [process.execPath, await this.#npm(signal), 'uninstall', '--prefix', this.folder, '--cache', join(work, 'npm'), '--no-audit', '--no-fund', '--ignore-scripts', name];
     const { code, out, err } = await this.#start(command, work, '', signal, RUN_TIME);
     await this.#sweep();
-    if (code) throw new Error(`${name} could not be removed. ${(err || out).slice(-500)}`);
+    if (code) throw new Error(`${name} couldn’t be removed. ${(err || out).slice(-500)}`);
   }
 
   /** Node.js itself comes with Lomodo, but not its npm. */
@@ -251,7 +250,7 @@ export class Box {
     if (kind !== 'python' && kind !== 'node') throw new Error('Packages are for python or node.');
     const good = kind === 'python' ? /^[a-z0-9][\w.-]*(\[[\w,-]+\])?((==|>=|<=|~=)[\w.]+)?$/i : /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(@[\w.^~-]+)?$/i;
     if (!names.length || names.length > 20) throw new Error('Name between 1 and 20 packages.');
-    for (const name of names) if (!good.test(name) || name.length > 120) throw new Error(`'${name.slice(0, 80)}' is not the name of a package.`);
+    for (const name of names) if (!good.test(name) || name.length > 120) throw new Error(`'${name.slice(0, 80)}' isn’t the name of a package.`);
     await this.#open();
     const work = join(this.folder, 'temp');
     let command: string[];
@@ -282,11 +281,11 @@ export function notInstalled(kind: Kind, names: string[], said: string): string 
   const name = absent ?? names.join(', ');
   const reason = /No space left|ENOSPC|not enough space/i.test(said) ? 'The disk is full.'
     // Without internet, pip also says that it found nothing. So this is looked at first.
-    : /getaddrinfo|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ECONNRESET|EAI_AGAIN|ProxyError|ConnectionError|NewConnectionError|Failed to establish|Max retries|Connection (?:broken|refused|reset)/i.test(said) ? `${site} could not be reached. Look at the internet connection.`
+    : /getaddrinfo|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ECONNRESET|EAI_AGAIN|ProxyError|ConnectionError|NewConnectionError|Failed to establish|Max retries|Connection (?:broken|refused|reset)/i.test(said) ? `${site} couldn’t be reached. Look at the internet connection.`
       : /No matching distribution|E404|404 Not Found/i.test(said) ? `There is no package ${name} for this ${kind === 'python' ? 'version of Python' : 'version of Node.js'} on ${site}. Its name may be wrong.`
-        : /Microsoft Visual C\+\+|Failed building wheel|failed-wheel-build|metadata-generation-failed|gyp ERR/i.test(said) ? `${name} is not offered ready-made for this PC, and would have to be built with developer tools.` : '';
+        : /Microsoft Visual C\+\+|Failed building wheel|failed-wheel-build|metadata-generation-failed|gyp ERR/i.test(said) ? `${name} isn’t offered ready-made for this PC, and would have to be built with developer tools.` : '';
   const lines = said.split('\n').filter((l) => l.trim() && !/^\s*(\[notice\]|npm notice|WARNING: Retrying|Collecting|Downloading)/.test(l));
-  return `${names.join(', ')} could not be installed. ${reason}`.trim() + `\n${lines.slice(-8).join('\n').slice(-1000)}`;
+  return `${names.join(', ')} couldn’t be installed. ${reason}`.trim() + `\n${lines.slice(-8).join('\n').slice(-1000)}`;
 }
 
 /** Why it failed. A missing package is named so that it can be installed. */

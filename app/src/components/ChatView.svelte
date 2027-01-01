@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { artifactsOf } from '../lib/artifacts.ts';
+  import ArtifactPanel from './ArtifactPanel.svelte';
   import Composer from './Composer.svelte';
   import MessageView from './MessageView.svelte';
   import type { App } from '../lib/app.svelte.ts';
@@ -28,6 +30,16 @@
     return () => observer.disconnect();
   }
 
+  /** Its size at the last look. When that changed, the browser moved the page, and not the reader. */
+  let extent = '';
+  function scrolled() {
+    if (!view) return;
+    const now = `${view.scrollHeight} ${view.clientHeight} ${view.clientWidth}`;
+    if (now === extent || !follow) follow = view.scrollHeight - view.scrollTop - view.clientHeight < 40;
+    else view.scrollTop = view.scrollHeight;
+    extent = now;
+  }
+
   /** Opening the thinking is a wish to read it, so the page stays where it is. */
   function reading(event: Event) {
     if ((event.target as HTMLElement).closest('summary')) follow = false;
@@ -46,16 +58,16 @@
 </script>
 
 <section>
-  <div class="view scroll" bind:this={view} onscroll={() => { if (view) follow = view.scrollHeight - view.scrollTop - view.clientHeight < 40; }}>
+  <div class="view scroll" bind:this={view} onscroll={scrolled}>
     {#if messages.length}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (Enter on a summary is a click too) -->
       <div class="column" role="log" aria-label={text.transcript} {@attach watchHeight} onclick={reading}>
         {#each messages as message, i (message.id)}
           <!-- The welcome of a character was read before the first question. The model still knows it. -->
-          {#if i || message.role === 'user' || !app.character}<MessageView {message} times={app.settings?.times} character={app.character} waiting={!app.ready && app.model ? strings.memory.loading(app.model.name) : undefined} last={message === messages.at(-1)} live={app.replying && message === messages.at(-1)} onretry={() => app.retry()}
-            later={i < messages.length - 2} canAsk={app.canChat && !app.replying} onask={(words, apart) => app.ask(message.id, words, apart)} onbranch={() => app.branch(message.id)}
+          {#if i || message.role === 'user' || !app.character}<MessageView {message} onrun={({ id, run }) => { if (app.planner.runs.some((r) => r.id === run)) { app.planner.opened = { task: id, run }; app.visit('tasks'); } }} times={app.settings?.times} character={app.character} waiting={!app.ready && app.model ? strings.memory.loading(app.model.name) : undefined} last={message === messages.at(-1)} live={app.replying && message === messages.at(-1)} onretry={() => app.retry()}
+            later={i < messages.length - 2} canAsk={app.canChat && !app.answering} onask={(words, apart) => app.ask(message.id, words, apart)} onbranch={() => app.branch(message.id)}
             canSpeak speaking={app.speaking === message.id} onspeak={() => (app.speaking === message.id ? app.silence() : app.speak(message))}
-            writing={message === messages.at(-1) ? app.writing : 0} onrate={i ? (good, why) => app.rate(message, good, why) : undefined} onsave={(file) => app.saveFile(file)} partly={message === messages.at(-1) ? app.partly : null} onallow={(yes, key) => app.allow(yes, key)} />{/if}
+            writing={app.replying && message === messages.at(-1) ? app.writing : 0} onrate={i ? (good, why) => app.rate(message, good, why) : undefined} onsave={(file) => app.saveFile(file)} shown={app.artifact ? { name: app.artifact.name, text: app.artifact.versions[app.artifact.at]?.text ?? '' } : null} onopen={({ name }) => { const all = artifactsOf(messages).find((a) => a.name.toLowerCase() === name.toLowerCase())!.versions; const at = all.findLastIndex((v) => v.message === message.id); app.openArtifact(name, at === all.length - 1 ? null : at); }} onview={(text, ending) => app.openCode(message, text, ending)} partly={app.replying && message === messages.at(-1) ? app.partly : null} onallow={(yes, key) => app.allow(yes, key)} />{/if}
           {#if app.chat?.branch?.at === message.id}{const from = $derived(app.chat.branch)}<p class="branched"><Icon name="branch" /><span>{text.branched}</span>{#if app.chats.some((c) => c.id === from.chat)}<button class="plain" data-content onclick={() => app.openChat(from.chat)}>{from.title || strings.chats.untitled}</button>{:else}<span data-content>{from.title || strings.chats.untitled}</span>{/if}</p>{/if}
         {/each}
       </div>
@@ -70,6 +82,7 @@
   </div>
   <div class="bottom">{#key app.chat?.id}<Composer {app} hint={app.character ? strings.characters.write(app.character.name) : undefined} />{/key}</div>
 </section>
+{#if app.artifact}<ArtifactPanel {app} name={app.artifact?.name ?? ''} versions={app.artifact?.versions ?? []} at={app.artifact?.at ?? 0} chat={app.chat?.id ?? ''} onat={(at) => app.showVersion(at)} onchange={(text, where) => app.saveVersion({ ...where, text, mine: true })} onpart={(part, wish) => app.changePart(part, wish)} onclose={() => app.closeArtifact()} />{/if}
 
 <style>
   section { --scale: var(--chat-scale); flex: 1; min-width: 0; display: flex; flex-direction: column; }

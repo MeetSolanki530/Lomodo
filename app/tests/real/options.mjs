@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const home = join(homedir(), '.lomodo');
-const root = join(home, 'engine/b13368-cuda13.5');
+const root = join(home, 'engine/b13865-cuda13.5');
 const [model, helper] = process.argv.slice(2).map((file) => join(home, 'models', file));
 if (!helper) throw new Error('Give a model file and its image helper file.');
 const gpu = () => Number(execFileSync('nvidia-smi', ['--query-gpu=memory.used', '--format=csv,noheader,nounits']).toString());

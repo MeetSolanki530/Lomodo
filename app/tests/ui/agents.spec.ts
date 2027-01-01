@@ -54,7 +54,7 @@ test('an agent uses tools, waits for a yes, and shows every step', async ({ page
   const box = chat(page).getByLabel('Arguments');
   await box.fill('{ broken');
   await button(page, 'Allow').click();
-  await expect(page.getByText('This is not valid JSON.')).toBeVisible();
+  await expect(page.getByText('This isn’t valid JSON.')).toBeVisible();
   await box.fill('{"path":"new.txt","text":"two"}');
   await button(page, 'Allow').click();
   await expect(chat(page).locator('.said strong')).toHaveText('Berth 27, Saved new.txt, 3 bytes.');
@@ -126,7 +126,7 @@ test('a tool runs alone, gets a fixed answer, and is switched off', async ({ pag
 test('all runs: look at one, ask again, and open it in the editor', async ({ page }) => {
   await make(page, /^Empty/);
   await page.getByRole('radio', { name: 'Runs' }).click();
-  await expect(page.getByText('This agent has not run yet.')).toBeVisible();
+  await expect(page.getByText('This agent hasn’t run yet.')).toBeVisible();
   await page.getByRole('radio', { name: 'Editor' }).click();
   await ask(page, 'First question');
   await expect(chat(page)).toContainText('Test reply');
@@ -225,7 +225,7 @@ test('steps run in order, in rounds, and get new ones in between', async ({ page
   await make(page, /^Write and review/);
   await expect(page.getByText('again, at most 3 rounds')).toBeVisible();
   await square(page, 'write-and-review').dblclick();
-  await page.getByLabel('Rounds at most').fill('1');
+  await page.getByLabel('Maximum rounds').fill('1');
   await page.keyboard.press('Escape');
   await button(page, 'Add step before critic').click();
   await button(page, /^New agent/).click();
@@ -250,7 +250,7 @@ test.describe('with refused forms', () => {
   await expect(page.getByLabel('Result')).toHaveText('42');
 
   await button(page, 'New tool').click();
-  await page.getByRole('button', { name: /^Web request/ }).last().click();
+  await page.getByRole('radio', { name: /^Web request/ }).check();
   await page.getByLabel('Name of the tool').fill('find_parcel');
   await page.getByLabel('Address', { exact: true }).fill('https://{host}/x');
   await button(page, 'Save').click();
@@ -258,11 +258,12 @@ test.describe('with refused forms', () => {
   await page.getByLabel('What it does').fill('Finds a parcel');
   await page.getByLabel('Address', { exact: true }).fill('https://parcels.test/{number}');
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('number');
+  await page.screenshot({ path: 'shots/new-tool-request.png' });
   await button(page, 'Save').click();
   await expect(button(page, 'find_parcel')).toBeVisible();
 
   await button(page, 'New tool').click();
-  await page.getByRole('button', { name: /^MCP server/ }).last().click();
+  await page.getByRole('radio', { name: /^MCP server/ }).check();
   await page.getByLabel('Settings from its web page').fill(JSON.stringify({ mcpServers: { harbour: { command: process.execPath, args: [resolve('tests/fixtures/mcp.mjs')], env: { HARBOUR: 'Boots!' } } } }));
   await button(page, 'Save').click();
   await expect(page.getByRole('row', { name: /^harbour/ })).toContainText('2 tools', { timeout: 20_000 });

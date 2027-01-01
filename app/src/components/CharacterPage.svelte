@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import type { App } from '../lib/app.svelte.ts';
   import type { Character, Message } from '../lib/backend/types.ts';
   import { cardOf, withCard } from '../lib/cards.ts';
@@ -18,9 +18,14 @@
   const text = strings.characters;
   const fresh = (): Character => ({ id: crypto.randomUUID(), name: '', short: '', face: '🎭', picture: '', colour: colours[app.characters.length % colours.length]!, about: '', who: '', manner: '', rules: '', first: '', firsts: [], examples: [], starters: [], model: '', temperature: null, maker: '', updated: 0 });
   // svelte-ignore state_referenced_locally
-  let c = $state<Character>(character ? structuredClone($state.snapshot(character)) as Character : fresh());
+  const key = `character ${character?.id ?? 'new'}`;
+  /** Left before it was saved, by going to another page. */
   // svelte-ignore state_referenced_locally
-  let saved = $state(JSON.stringify(character ? c : null));
+  const left = app.forms.get(key) as Character | undefined;
+  // svelte-ignore state_referenced_locally
+  let c = $state<Character>(left ? structuredClone(left) : character ? structuredClone($state.snapshot(character)) as Character : fresh());
+  // svelte-ignore state_referenced_locally
+  let saved = $state(JSON.stringify(character ?? null));
   let asking = $state(false);
   let place = $state('');
   let talk = $state<Message[]>([]);
@@ -35,6 +40,9 @@
   const starters = $derived(c.starters.join('\n'));
   $effect(() => { void talk.at(-1)?.text; if (log) log.scrollTop = log.scrollHeight; });
   onDestroy(() => running?.abort());
+  $effect(() => { const now = $state.snapshot(c) as Character; if (changed && [now.name, now.about, now.who, now.manner, now.rules, now.first].some((t) => t.trim())) app.forms.set(key, now); else app.forms.delete(key); });
+  /** Its question may open below the edge of the window. */
+  const seen = (box: HTMLElement) => { void tick().then(() => box.parentElement!.scrollIntoView({ block: 'end' })); };
   const focus = (input: HTMLInputElement) => { if (!character) input.focus(); };
 
   async function save() {
@@ -98,7 +106,7 @@
         <label>{text.imagination}<select value={c.temperature ?? ''} onchange={(e) => (c.temperature = e.currentTarget.value === '' ? null : Number(e.currentTarget.value))}><option value="">{text.levels.usual}</option><option value={0.4}>{text.levels.calm}</option><option value={1}>{text.levels.free}</option><option value={1.4}>{text.levels.wild}</option>{#if c.temperature !== null && ![0.4, 1, 1.4].includes(c.temperature)}<option value={c.temperature}>{c.temperature}</option>{/if}</select></label>
         <label>{text.short}<input bind:value={c.short} maxlength="50" spellcheck="false" placeholder={text.shortHint} /></label></div></details>
       <p class={['help', tokens > app.context / 2 ? 'error' : 'muted']}>{tokens > app.context / 2 ? text.tooBig(tokens, app.context) : text.weight(tokens)}</p>
-      {#if character}<div class="end">{#if asking}<p>{text.sure}</p><button type="button" class="danger" onclick={async () => { if (await app.removeCharacter(character.id)) app.persona = null; }}>{text.remove}</button><button type="button" onclick={() => (asking = false)}>{text.keep}</button>
+      {#if character}<div class="end">{#if asking}<p {@attach seen}>{text.sure}</p><button type="button" class="danger" onclick={async () => { if (await app.removeCharacter(character.id)) app.persona = null; }}>{text.remove}</button><button type="button" onclick={() => (asking = false)}>{text.keep}</button>
         {:else}<button type="button" onclick={card}>{text.saveCard}</button><button type="button" class="danger" onclick={() => (asking = true)}>{text.remove}</button>{/if}{#if place}<p class="muted help" role="status">{strings.chat.savedAt(place)}</p>{/if}</div>{/if}
     </div>
     <aside aria-label={text.tryIt} {@attach edge('character', { side: 'left', share: true })}>
@@ -140,7 +148,7 @@
   .add { margin: 4px 0 0 -10px; }
   summary { width: fit-content; cursor: pointer; }
   .more { display: grid; gap: 14px; padding-top: 12px; }
-  .end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; scroll-margin-bottom: 20px; }
   .end p { width: 100%; overflow-wrap: anywhere; }
   aside { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--ground); border-left: 1px solid var(--line); }
   .bar { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 8px 0 18px; border-bottom: 1px solid var(--line); }

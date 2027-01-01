@@ -35,7 +35,7 @@ const contentOf = (content: unknown): string | Item[] => { const parts = partsOf
 
 /** The input of a run: parts, or a list of messages of which the last is the question. */
 export function inputOf(input: unknown): { input: string; content?: Item[] } {
-  if (!Array.isArray(input) || !input.length) throw new ApiError(400, 'invalid_input', "'input' must be a text, or a list of parts with text, pictures and sound.", 'input');
+  if (!Array.isArray(input) || !input.length) throw new ApiError(400, 'invalid_input', "'input' must be text, or a list of parts with text, pictures and sound.", 'input');
   const parts = partsOf((input as Item[]).some((i) => i?.role) ? (input as Item[]).at(-1)!.content : input);
   return { input: words(parts), content: parts };
 }

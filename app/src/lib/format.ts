@@ -2,6 +2,8 @@ import type { Fit } from './backend/types.ts';
 
 export const gigabytes = (bytes: number) => (bytes / 1e9).toFixed(bytes < 1e9 ? 2 : 1);
 /** For lists: small models in MB, so that they can be told apart. */
+/** 'so much of so much', in the unit of the whole: a small file in GB would stay at 0.00. */
+export const partOf = (done: number, total: number) => (total < 999.5e6 ? `${Math.round(done / 1e6)} of ${Math.round(total / 1e6)} MB` : `${(done / 1e9).toFixed(1)} of ${(total / 1e9).toFixed(1)} GB`);
 export const size = (bytes: number) => (bytes < 999.5e6 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
 /** Memory uses 1024-based units, so a 4 GB card reads as 4.0. */
 export const memoryGb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1);

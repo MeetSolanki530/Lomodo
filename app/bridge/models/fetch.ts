@@ -83,7 +83,7 @@ async function fetchPiece(url: URL, part: { path: string; from: number; to: numb
       progress(disk - have);
       have = disk;
       failures = have > before ? 1 : failures + 1;
-      if (failures > 5) throw error instanceof TypeError || quiet.signal.aborted ? new Error(`Cannot reach ${site}. Check your internet connection.`) : error;
+      if (failures > 5) throw error instanceof TypeError || quiet.signal.aborted ? new Error(`Can’t reach ${site}. Check your internet connection.`) : error;
       await new Promise((resolve) => setTimeout(resolve, 1000 * failures));
     } finally {
       clearTimeout(timer);

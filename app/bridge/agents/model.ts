@@ -1,5 +1,5 @@
 import type { ModelInput, ModelOutput } from '../../src/lib/backend/agents.ts';
-import { readEvents } from '../../src/lib/backend/sse.ts';
+import { readEvents, saidOnce } from '../../src/lib/backend/sse.ts';
 import { unstow } from './media.ts';
 
 interface Piece { thinking?: string; text?: string }
@@ -16,12 +16,14 @@ export async function askModel(ask: (body: Record<string, unknown>, signal: Abor
   const counts: Counts = { tokensIn: 0, tokensOut: 0, cut: false };
   // The pieces of several calls are told apart by their number.
   const calls = new Map<number, ModelOutput['calls'][number]>();
+  const once = (settings.chat_template_kwargs as { enable_thinking?: boolean } | undefined)?.enable_thinking === false ? saidOnce() : (words: string) => words;
   for await (const line of readEvents(response.body)) {
     if (line === '[DONE]') break;
     const event = JSON.parse(line);
     if (event.error) throw new Error(event.error.message ?? 'The model server reported an error.');
     const [choice] = event.choices ?? [];
-    const { reasoning_content: thinking, content: text, tool_calls: called } = choice?.delta ?? {};
+    const { reasoning_content: thinking, content, tool_calls: called } = choice?.delta ?? {};
+    const text = content && once(content);
     if (thinking || text || called) counts.first ??= Date.now() - began;
     if (thinking) answer.thinking += thinking;
     if (text) answer.text += text;

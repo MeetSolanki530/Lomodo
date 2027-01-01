@@ -1,7 +1,9 @@
-import { type Backend, type Character, type Chat, type ChatSummary, type ChatTool, type Complaint, type Project, type Skill, type Step, complaints } from './backend/types.ts';
-import type { Decision, Download, Message, Model, Repo, Settings, Status, Update, WindowsVoice } from './backend/types.ts';
+import { type Backend, type Made, type Character, type Chat, type ChatSummary, type ChatTool, type Complaint, type Project, type Skill, type Step, complaints } from './backend/types.ts';
+import type { Decision, Download, ImageModel, Message, Model, Repo, Settings, Status, Update, WindowsVoice } from './backend/types.ts';
 import { Studio } from './agents/studio.svelte.ts';
 import { Aloud } from './aloud.svelte.ts';
+import { Drawing } from './drawing.svelte.ts';
+import { Planner } from './planner.svelte.ts';
 import { RATE, playParts, samplesOf, spokenParts, toWav } from './audio.ts';
 import { Call } from './call/call.svelte.ts';
 import { voiceFor } from './call/languages.ts';
@@ -12,12 +14,15 @@ import { type Kind, questionFrom } from './decisions.ts';
 import { writesSpeech } from './endpoints.ts';
 import { titleFrom } from './format.ts';
 import { spokenTo } from './faces.ts';
-import { namedIn, speaksOfSkill, useOf } from './tools.ts';
+import { keyOf, namedIn, speaksOfSkill, useOf } from './tools.ts';
 import { heardBy } from './heard.ts';
 import { wantsFile } from './wants.ts';
+import { artifactsOf, lookOf, nameFor, wholeIn } from './artifacts.ts';
+import { type Part as Passage, asksBack, partFrom, replaced, wishFor } from './rewrite.ts';
 import { nameOf } from './naming.ts';
 import { placeNow } from './room.ts';
 import type { CHARACTERS, SKILLS } from './samples.ts';
+import { saveAs } from './saving.ts';
 import { strings } from './strings.ts';
 import { Toasts } from './toasts.svelte.ts';
 import { choiceOf, choicesOf } from './thinking.ts';
@@ -27,9 +32,9 @@ import { type Transcript, isSilent, joinText, splitSpeech } from './transcript.t
 /** The topics of the Settings page. */
 export const PARTS = ['models', 'sound', 'dictation', 'tools', 'ratings', 'apps', 'look', 'updates', 'engine', 'logs'] as const;
 export type Part = (typeof PARTS)[number];
-export type Screen = 'chat' | 'project' | 'skills' | 'characters' | 'talk' | 'transcribe' | 'speech' | 'embeddings' | 'decisions' | 'agents' | 'tools' | 'history' | 'models' | 'downloads' | 'api' | 'settings';
+export type Screen = 'chat' | 'project' | 'skills' | 'characters' | 'talk' | 'transcribe' | 'speech' | 'images' | 'embeddings' | 'decisions' | 'agents' | 'tools' | 'library' | 'tasks' | 'history' | 'models' | 'downloads' | 'api' | 'settings';
 /** The tabs of the Playground. */
-export const PLAY = ['characters', 'agents', 'tools', 'skills', 'transcribe', 'speech', 'embeddings', 'decisions', 'api'] as const satisfies Screen[];
+export const PLAY = ['characters', 'agents', 'tools', 'skills', 'transcribe', 'speech', 'images', 'embeddings', 'decisions', 'api'] as const satisfies Screen[];
 export const inPlay = (screen: Screen) => (PLAY as readonly Screen[]).includes(screen);
 /** Bytes of a model of about three billion numbers, in the usual sizes. */
 const SMALL = 2.2e9;
@@ -71,7 +76,19 @@ export class App {
   skill = $state<string | null>(null);
   /** Skills picked for a chat that has not begun. */
   picked = $state<string[]>([]);
-  replying = $state(false);
+  /** The chat that is being answered, which need not be the open one. The engine does one thing at a time. */
+  answering = $state<string | null>(null);
+  #live: Chat | null = null;
+  /** What was typed and not sent, for each chat. */
+  readonly drafts = new Map<string, string>();
+  /** Fields whose message leaves by itself as soon as it can, also when one looked at another page meanwhile. */
+  readonly leaving = new Set<string>();
+  /** The chat whose answer waits for a yes or no. */
+  asksIn = $state<string | null>(null);
+  /** Forms that were left before they were saved. */
+  readonly forms = new Map<string, unknown>();
+  /** The chat in the list that asks whether it should be deleted. One at a time. */
+  deleting = $state<string | null>(null);
   /** What chats can use, and those picked with @ for a chat that has not begun. */
   tools = $state<ChatTool[]>([]);
   pickedTools = $state<string[]>([]);
@@ -80,11 +97,23 @@ export class App {
   /** Letters of the file that the model writes now. */
   writing = $state(0);
   problem = $state('');
+  /** What is open beside the chat. Without a version it is the newest. */
+  shown = $state<{ name: string; at: number | null } | null>(null);
+  /** Counts up when the library is chosen again in the menu, which closes what is open there. */
+  shelf = $state(0);
+  /** Counts up when the library changes. */
+  made = $state(0);
+  imageModels = $state.raw<ImageModel[]>([]);
+  /** The list has arrived, so an empty one means that there is none. */
+  imagesKnown = $state(false);
+  /** Only the window of the app can make a PDF. */
+  readonly inWindow = '__TAURI_INTERNALS__' in globalThis;
   /** The answer being read aloud. */
   speaking = $state<string | null>(null);
   /** What is typed in the search for models. */
   query = $state('');
-  kind = $state<Repo['kind'] | ''>('');
+  kind = $state<Repo['kind'] | 'draw' | ''>('');
+  onlyFits = $state(true);
   /** The topic that is open in Settings. Without one the page shows all of them. */
   part = $state<Part | ''>('');
   /** Opens a page by its address, such as settings/logs. */
@@ -114,6 +143,8 @@ export class App {
   readonly toasts = new Toasts();
   /** The page Text to speech. */
   readonly aloud = new Aloud(this);
+  readonly drawing = new Drawing(this);
+  readonly planner = new Planner(this);
 
   /** The Talk page: the call that goes on, or the last one. */
   call = $state.raw<Call | null>(null);
@@ -122,6 +153,13 @@ export class App {
   project = $derived(this.projects.find((p) => p.id === (this.screen === 'project' ? this.projectId : this.chat?.project)) ?? null);
   /** Who answers in the open chat, or in the one that begins now. */
   character = $derived(this.characters.find((c) => c.id === (this.chat ? this.chat.character : this.characterId)) ?? null);
+  /** The open chat is being answered. */
+  replying = $derived(this.answering !== null && this.answering === this.chat?.id);
+  artifact = $derived.by(() => {
+    if (!this.shown) return null;
+    const found = artifactsOf(this.chat?.messages ?? []).find((a) => a.name.toLowerCase() === this.shown!.name);
+    return found ? { name: found.name, versions: found.versions, at: this.shown.at ?? found.versions.length - 1 } : null;
+  });
   /** What it says at the start. */
   opening = $derived.by(() => {
     const all = this.character ? [this.character.first, ...this.character.firsts].filter(Boolean) : [];
@@ -170,19 +208,32 @@ export class App {
     this.#off = backend.onEvent((event) => {
       if (event.type === 'status') {
         const before = this.status;
-        this.toasts.model(this.#told, event.status, this.models, this.context);
+        this.toasts.model(this.#told, event.status, this.models, this.context, this.settings?.runOn === 'cpu');
         this.#told = event.status;
         if (before && Boolean(before.paused) !== Boolean(event.status.paused)) this.toasts.tell(event.status.paused ? strings.toasts.apiOff : strings.toasts.apiOn, 'plain', 'api');
         this.status = event.status;
         this.#follow();
       } else if (event.type === 'downloads') { this.toasts.downloads(this.downloads, event.downloads, this.screen === 'downloads'); this.downloads = event.downloads; }
-      else if (event.type === 'models') this.models = event.models;
+      else if (event.type === 'models') {
+        this.models = event.models;
+        // The page was opened while a model loads, and its name comes only now.
+        if (this.loading && !this.loading.name) this.loading.name = event.models.find((m) => m.id === this.loading!.id)?.name ?? '';
+      }
       else if (event.type === 'update') this.update = event.update;
       // While a change of this page is on its way, what comes back may still be older.
       else if (event.type === 'settings') { if (this.settings && !this.#changing) this.settings = event.settings; }
       else if (event.type === 'show') this.show(event.page);
       else if (event.type === 'skills') this.skills = event.skills;
       else if (event.type === 'projects') this.projects = event.projects;
+      else if (event.type === 'library') this.made++;
+      else if (event.type === 'tasks') [this.planner.tasks, this.planner.runs, this.planner.known, this.planner.now] = [event.tasks, event.runs, true, Date.now()];
+      else if (event.type === 'notice') this.toasts.tell(`${event.title}. ${event.text}`, event.tone, 'task');
+      else if (event.type === 'imageModels') [this.imageModels, this.imagesKnown] = [event.models, true];
+      else if (event.type === 'making') {
+        // Also when another app asked for it, because it makes the whole PC slower.
+        if (event.making?.on === 'cpu' && this.drawing.making?.on !== 'cpu' && this.settings?.runOn !== 'cpu') this.toasts.tell(strings.images.onCpu, 'cpu', 'image');
+        [this.drawing.making, this.drawing.coming, this.toasts.drawing] = [event.making, event.coming, event.making !== null];
+      }
       else if (event.type === 'characters') this.characters = event.characters;
       else this.studio.onEvent(event.event);
     });
@@ -213,7 +264,7 @@ export class App {
   #phrases: { model: string; made: Promise<Phrase[]>; control: AbortController } | null = null;
   preparePhrases() {
     const { model, settings } = this;
-    if (!this.ready || !model?.audioOut || !model.audioIn || settings?.thinkingSound !== 'voice' || this.talking || this.replying || this.#phrases?.model === model.id) return;
+    if (!this.ready || !model?.audioOut || !model.audioIn || settings?.thinkingSound !== 'voice' || this.talking || this.answering || this.#phrases?.model === model.id) return;
     this.#phrases?.control.abort();
     const control = new AbortController();
     this.#phrases = { model: model.id, control, made: phrasesOf(this.backend, model, settings.voice, control.signal).catch(() => []) };
@@ -314,7 +365,7 @@ export class App {
 
   /** Lets the model name a chat that still has the name 'title', which nobody typed. Quietly, and only while nothing else needs the model. */
   async #name(id: string, title: string, messages: Message[]) {
-    if (!this.ready || !this.model?.chats || this.replying || this.talking) return;
+    if (!this.ready || !this.model?.chats || this.answering || this.talking) return;
     this.#naming?.abort();
     const control = new AbortController();
     this.#naming = control;
@@ -377,12 +428,16 @@ export class App {
     this.visit('talk');
   }
 
+  /** The one that is being answered is further than what is saved of it. */
+  async #chatOf(id: string) { return this.#live?.id === id ? this.#live : this.backend.chat(id); }
+
   async openChat(id: string | null) {
     // The answer that is being written there goes on.
     if (id && this.chat?.id === id && this.replying) { this.screen = this.character ? 'characters' : 'chat'; return; }
-    this.stop();
+    // An answer in another chat goes on there.
     this.silence();
     this.persona = null;
+    if (this.chat?.id !== id) this.closeArtifact();
     const known = this.chats.find((c) => c.id === id);
     this.screen = known && this.ofCharacter(known) ? 'characters' : 'chat';
     this.characterId = null;
@@ -390,7 +445,7 @@ export class App {
     this.pickedTools = [];
     const turn = ++this.#opening;
     await this.attempt(async () => {
-      const chat = id ? await this.backend.chat(id) : null;
+      const chat = id ? await this.#chatOf(id) : null;
       if (turn === this.#opening) this.chat = chat;
     });
   }
@@ -402,16 +457,23 @@ export class App {
     const saved = await this.attempt(() => this.backend.renameChat(id, title));
     if (!saved) return;
     this.chats = this.chats.map((c) => (c.id === id ? { ...c, title } : c));
-    // An answer that is being written saves the open chat again.
-    if (this.chat?.id === id) this.chat.title = title;
+    // An answer that is being written saves its chat again, also when another one is open.
+    for (const chat of [this.chat, this.#live]) if (chat?.id === id) chat.title = title;
   }
 
   async removeChat(id: string) {
-    if (this.chat?.id === id) { if (this.character) this.#meet(this.character.id); else await this.openChat(null); }
     const title = this.chats.find((c) => c.id === id)?.title ?? '';
+    // First out of the list: an answer that ends now would save its chat again.
     this.chats = this.chats.filter((c) => c.id !== id);
+    this.deleting = null;
+    this.drafts.delete(id);
+    if (this.answering === id) this.stop();
+    if (this.chat?.id === id) { if (this.character) this.#meet(this.character.id); else await this.openChat(null); }
+    await this.#written;
     if (await this.attempt(() => this.backend.removeChat(id))) this.toasts.tell(strings.toasts.removed(title));
   }
+  /** What is written of an answer so far is on its way to the disk. */
+  #written: Promise<unknown> = Promise.resolve();
 
   /** Begins a chat with a character, with its own model when it has one. */
   async openCharacter(id: string) {
@@ -441,7 +503,6 @@ export class App {
   ofCharacter({ character }: Pick<ChatSummary, 'character'>) { return character !== undefined && this.characters.some((c) => c.id === character); }
   /** Nothing is said yet, to this character or to none. */
   #meet(id: string | null) {
-    this.stop();
     this.silence();
     this.#opening++;
     this.chat = null;
@@ -459,6 +520,7 @@ export class App {
     this.toasts.tell(strings.toasts.removed(name));
     // Its chats stay, as chats like any other.
     this.chats = this.chats.map((c) => (c.character === id ? { ...c, character: undefined } : c));
+    if (this.#live?.character === id) this.#live.character = undefined;
     return true;
   }
   /** Opens the page of a project. */
@@ -474,15 +536,14 @@ export class App {
     if (!(await this.attempt(() => this.backend.removeProject(id, chats)))) return;
     this.toasts.tell(strings.toasts.removed(name));
     this.chats = this.chats.flatMap((c) => (c.project !== id ? [c] : chats === 'delete' ? [] : [{ ...c, project: undefined }]));
-    if (this.chat?.project === id) this.chat.project = undefined;
+    for (const chat of [this.chat, this.#live]) if (chat?.project === id) chat.project = undefined;
     if (this.projectId === id) { this.projectId = null; if (this.screen === 'project') this.screen = 'chat'; }
   }
   async moveChat(id: string, project: string | null) {
     if (!(await this.attempt(() => this.backend.moveChat(id, project)))) return;
     this.toasts.tell(strings.toasts.moved(this.chats.find((c) => c.id === id)?.title ?? '', this.projects.find((p) => p.id === project)?.name ?? ''));
     this.chats = this.chats.map((c) => (c.id === id ? { ...c, project: project ?? undefined } : c));
-    // An answer that is being written saves the open chat again.
-    if (this.chat?.id === id) this.chat.project = project ?? undefined;
+    for (const chat of [this.chat, this.#live]) if (chat?.id === id) chat.project = project ?? undefined;
   }
 
   /** Puts a skill on the open chat, or takes it off. */
@@ -494,7 +555,7 @@ export class App {
     const { chat } = this;
     chat.skills = next;
     // An answer saves the chat when it is done.
-    if (!this.replying && chat.messages.length) await this.attempt(() => this.backend.saveChat($state.snapshot(chat) as Chat));
+    if (this.answering !== chat.id && chat.messages.length) await this.attempt(() => this.backend.saveChat($state.snapshot(chat) as Chat));
   }
 
   /** Asks which tools there are. 'connect' also starts the servers of the person. */
@@ -505,7 +566,7 @@ export class App {
     if (!this.chat) { this.pickedTools = next; return; }
     const { chat } = this;
     chat.tools = next;
-    if (!this.replying && chat.messages.length) await this.attempt(() => this.backend.saveChat($state.snapshot(chat) as Chat));
+    if (this.answering !== chat.id && chat.messages.length) await this.attempt(() => this.backend.saveChat($state.snapshot(chat) as Chat));
   }
   /** Answers the question whether a tool may run. */
   #agree: ((yes: boolean) => void) | null = null;
@@ -521,9 +582,10 @@ export class App {
   async #use(key: string, input: Record<string, unknown>, free: boolean, step: (change: Partial<Step>) => void, signal: AbortSignal): Promise<string | null> {
     if (!free) {
       step({ state: 'asks' });
-      const yes = await new Promise<boolean>((resolve) => { this.#agree = resolve; signal.addEventListener('abort', () => resolve(false), { once: true }); });
+      this.asksIn = this.answering;
+      const yes = await new Promise<boolean>((resolve) => { this.#agree = resolve; signal.addEventListener('abort', () => resolve(false), { once: true }); }).finally(() => { this.asksIn = null; });
       if (!yes) return null;
-      step({ state: 'runs' });
+      step({ state: 'runs', by: this.#trusted.has(`${this.answering} ${key}`) ? 'chat' : 'now' });
     }
     const { from, name } = useOf(key);
     if (from === 'skill') return this.#program(name, input, signal);
@@ -536,14 +598,145 @@ export class App {
     const id = crypto.randomUUID();
     const stop = () => void this.backend.stopProgram(id).catch(() => {});
     signal.addEventListener('abort', stop, { once: true });
-    const given = ($state.snapshot(this.chat?.messages ?? []) as Message[]).flatMap((m) => [...m.files ?? [], ...m.made ?? []]).map(({ name: file, text }) => ({ name: file, text }));
+    const given = ($state.snapshot((this.#live ?? this.chat)?.messages ?? []) as Message[]).flatMap((m) => [...m.files ?? [], ...m.made ?? []]).map(({ name: file, text }) => ({ name: file, text }));
     try { return await this.backend.useProgram(id, name, input, given); } finally { signal.removeEventListener('abort', stop); }
   }
 
+  /** Opens what a model made in this chat. Without a version it is the newest, also when a newer one comes. */
+  openArtifact(name: string, at: number | null = null) { this.shown = { name: name.toLowerCase(), at }; }
+  /** Opens a page or drawing that the model only wrote into its answer. From then on it is a file of this chat. */
+  openCode(message: Message, text: string, ending: 'html' | 'svg', show = true) {
+    const chat = this.chat;
+    if (!chat) return;
+    const known = artifactsOf(chat.messages).find((a) => a.versions.some((v) => v.text.trim() === text.trim()));
+    if (known) return this.openArtifact(known.name);
+    const name = nameFor(text, ending);
+    const by = this.model?.name;
+    message.made = [...message.made ?? [], { name, text, changed: true, ...(message.at ? { at: message.at } : {}), ...(by ? { by } : {}) }];
+    if (show) this.openArtifact(name);
+    this.#keep(chat, { name, text });
+    void this.attempt(() => this.#save(chat));
+  }
+  showVersion(at: number) { if (this.shown) this.shown.at = at === this.artifact!.versions.length - 1 ? null : at; }
+  closeArtifact() { this.shown = null; }
+  /** Into the library, with the question it was made for. */
+  #keep(chat: Chat, file: { name: string; text: string; mine?: boolean }) {
+    const question = ($state.snapshot(chat.messages) as Message[]).findLast((m) => m.role === 'user');
+    const id = this.#idOf(chat, file.name);
+    void this.attempt(() => this.backend.keepArtifact({ ...file, ...(id ? { id } : {}), chat: chat.id, model: this.model?.name ?? '', prompt: question?.text ?? '', ...(question?.files ? { given: question.files } : {}), ...(question?.images ? { images: question.images } : {}) }));
+  }
+  /** Its place in the library, when the chat was begun from there. */
+  #idOf(chat: Chat | null, name: string) { return chat?.messages.flatMap((m) => m.made ?? []).find((f) => f.library && f.name.toLowerCase() === name.toLowerCase())?.library; }
+
+  /** The place in the library of what is open. */
+  libraryOf(name: string) { return this.#idOf(this.chat, name); }
+
+  /** Opens something from the library with its chat beside it. Without one, the chat is built again from what the library kept. */
+  async openMade(made: Made) {
+    const name = made.files.at(-1)!.name ?? '';
+    const turn = ++this.#opening;
+    await this.attempt(async () => {
+      const old = made.chat && this.chats.some((c) => c.id === made.chat) ? (this.chat?.id === made.chat ? this.chat : await this.#chatOf(made.chat)) : null;
+      const has = old?.messages.some((m) => m.made?.some((f) => f.name.toLowerCase() === name.toLowerCase()));
+      const chat = has ? old! : await this.#rebuilt(made, name);
+      if (turn !== this.#opening) return;
+      if (this.chat?.id !== chat.id) {
+        this.silence();
+        [this.characterId, this.picked, this.pickedTools] = [null, [], []];
+        this.chat = chat;
+      }
+      this.openArtifact(name);
+    });
+  }
+  async #rebuilt(made: Made, name: string): Promise<Chat> {
+    const text = (path: string) => this.backend.madeText(made.id, path);
+    const files = await Promise.all(made.inputs.filter((f) => f.type.startsWith('text/')).map(async (f) => ({ name: f.name ?? '', text: await text(f.path) })));
+    const versions = await Promise.all(made.files.map(async (f, i) => ({ name, text: await text(f.path), library: made.id, ...(i ? { changed: true } : {}), ...(f.at ?? made.began ? { at: (f.at ?? made.began)! } : {}), ...(f.by ? { by: f.by } : {}), ...(f.mine ? { mine: true } : {}) })));
+    return { id: crypto.randomUUID(), title: name, updated: made.at, messages: [{ id: crypto.randomUUID(), role: 'user', text: made.prompt || name, ...(files.length ? { files } : {}) }, { id: crypto.randomUUID(), role: 'assistant', text: '', made: versions, ...(await this.#ofTask(made)) }] };
+  }
+  /** What a task made has the tools of its run beside it, and the way to all steps of it. */
+  async #ofTask({ id }: Made): Promise<Pick<Message, 'steps' | 'task'>> {
+    const run = this.planner.runs.find((r) => r.made === id);
+    if (!run) return {};
+    const parts = await Promise.all(run.runs.map((one) => this.backend.run(one).catch(() => null)));
+    const steps = parts.flatMap((p) => p?.steps ?? []).filter((s) => s.kind === 'tool').map((s) => ({
+      tool: keyOf({ from: (s.from ?? 'own') as 'own', name: s.name }), by: 'task' as const, ms: (s.ended ?? s.began) - s.began, ...(s.state === 'failed' ? { state: 'failed' as const } : {}), output: s.error ?? String(s.output ?? ''),
+      input: Object.entries((s.input ?? {}) as Record<string, unknown>).map(([name, value]) => `${name}: ${typeof value === 'string' ? value : JSON.stringify(value)}`).join('\n'),
+    }));
+    return { ...(steps.length ? { steps } : {}), task: { id: run.task, run: run.id, name: run.name } };
+  }
+  /** Leaves it. A chat that was only built again and never used is no chat. */
+  leaveMade() {
+    this.closeArtifact();
+    if (this.chat && !this.replying && !this.chats.some((c) => c.id === this.chat!.id)) this.chat = null;
+  }
+
+  /** Lets the model change a marked part. The wish and what came of it stand in the chat. */
+  async changePart(part: Passage, wish: string): Promise<boolean> {
+    const [chat, artifact] = [this.chat, this.artifact];
+    if (!chat || !artifact) return false;
+    const { name } = artifact;
+    const text = artifact.versions[artifact.at]!.text;
+    const at = Date.now();
+    const came = await this.rewrite(name, text, part, wish);
+    if (!came) return false;
+    chat.messages.push({ id: crypto.randomUUID(), role: 'user', text: wish.trim(), at, part: { name, text: text.slice(part.start, part.end).trim() } });
+    const library = this.#idOf(chat, name);
+    const by = this.model?.name;
+    chat.messages.push({ id: crypto.randomUUID(), role: 'assistant', at: Date.now(), tookMs: Date.now() - at, text: came.question ?? strings.artifacts.partDone, ...(came.text === undefined ? {} : { made: [{ name, text: came.text, at: Date.now(), ...(by ? { by } : {}), ...(library ? { library } : {}) }] }) });
+    if (came.text !== undefined) { this.#keep(chat, { name, text: came.text }); if (this.shown) this.shown.at = null; }
+    await this.attempt(() => this.#save(chat));
+    return true;
+  }
+
+  /** Keeps a changed artifact as its next version: in its chat, so that the model knows it, and in the library. */
+  async saveVersion({ name, text, mine, chat: id = '', prompt = '', library: known }: { name: string; text: string; mine: boolean; chat?: string; prompt?: string; /** From before it was closed. */ library?: string }) {
+    const by = this.model?.name;
+    await this.attempt(async () => {
+      const chat = this.chat?.id === id ? this.chat : id ? await this.#chatOf(id) : null;
+      const message = chat?.messages.findLast((m) => m.made?.some((f) => f.name.toLowerCase() === name.toLowerCase()));
+      const as = message?.made?.findLast((f) => f.name.toLowerCase() === name.toLowerCase())?.as;
+      const library = known ?? this.#idOf(chat, name);
+      await this.backend.keepArtifact({ name, text, chat: id, model: by ?? '', prompt, ...(mine ? { mine } : {}), ...(library ? { id: library } : {}) });
+      if (!chat || !message) return;
+      message.made = [...message.made!, { name, text, at: Date.now(), changed: true, ...(as ? { as } : {}), ...(mine ? { mine } : by ? { by } : {}) }];
+      if (this.chats.some((c) => c.id === chat.id)) await this.#save(chat);
+      if (this.shown?.name === name.toLowerCase()) this.shown.at = null;
+    });
+  }
+  /** Letters that the model has written of a change. Null when it changes nothing now. */
+  rewriting = $state<number | null>(null);
+  #rewrite: AbortController | null = null;
+  stopRewriting() { this.#rewrite?.abort(); }
+  /** Lets the model write a part of an artifact again. Gives the whole new text or its question, or null when nothing came of it. */
+  async rewrite(name: string, text: string, part: Passage, wish: string): Promise<{ text?: string; question?: string } | null> {
+    if (!this.canChat || this.answering || this.#rewrite) return null;
+    const control = (this.#rewrite = new AbortController());
+    this.rewriting = 0;
+    let said = '';
+    let result: { text?: string; question?: string } | null = null;
+    await this.attempt(async () => {
+      try {
+        for await (const delta of this.backend.streamChat({ modelId: this.model!.id, effort: 'off', messages: [{ id: 'change', role: 'user', text: wishFor(name, text, part, wish, this.model!.bytes >= SMALL) }] }, control.signal)) {
+          if (delta.type === 'text') this.rewriting = (said += delta.text).length;
+          // Half a document must never take the place of a whole one.
+          else if (delta.type === 'full' || delta.type === 'shortened') throw new Error(strings.artifacts.tooLong);
+        }
+        const old = text.slice(part.start, part.end);
+        if (asksBack(said, old)) { result = { question: said.trim() }; return; }
+        const now = partFrom(said, old);
+        if (now === null) throw new Error(strings.artifacts.noUse);
+        if (now === old) throw new Error(strings.artifacts.same);
+        result = { text: replaced(text, part, now) };
+      } catch (error) { if (!control.signal.aborted) throw error; } finally { [this.#rewrite, this.rewriting] = [null, null]; }
+    });
+    return result;
+  }
+
   /** Saves a file that the model made. Gives its place, or null when that failed. */
-  async saveFile({ name, text }: { name: string; text: string }): Promise<string | null> {
+  async saveFile({ name, text, as }: { name: string; text: string; as?: 'docx' | 'pdf' }): Promise<string | null> {
     let place: string | null = null;
-    await this.attempt(async () => { place = await this.backend.saveFile(name, text); });
+    await this.attempt(async () => { place = as ? await saveAs(this.backend, name, text, as === 'pdf' && !this.inWindow ? 'docx' : as) : await this.backend.saveFile(name, text); });
     return place;
   }
 
@@ -560,12 +753,12 @@ export class App {
     });
     if (!saved) return;
     chat.messages[at]!.rated = good === null ? undefined : good ? 'good' : 'bad';
-    if (!this.replying) await this.attempt(() => this.backend.saveChat($state.snapshot(chat) as Chat));
+    if (this.answering !== chat.id) await this.attempt(() => this.backend.saveChat($state.snapshot(chat) as Chat));
   }
 
   /** 'must' are tools that were picked for this question. The model begins with one of them. */
   async send(text: string, { images = [], audio = [], files = [], must = [] }: Pick<Message, 'images' | 'audio' | 'files'> & { must?: string[] } = {}) {
-    if (!this.canChat || this.replying || (!text.trim() && !images.length && !audio.length && !files.length)) return;
+    if (!this.canChat || this.answering || (!text.trim() && !images.length && !audio.length && !files.length)) return;
     // Whoever names a skill wants it, also in the middle of a sentence.
     for (const name of namedIn(text, this.skills.filter((s) => s.on && !s.problem && !this.chosen.includes(s.name)))) await this.pick(name);
     if (!this.chat) {
@@ -590,7 +783,7 @@ export class App {
   /** Asks a question again in other words. What came after it goes away, or stays in the old chat when this one goes on in a new chat. */
   async ask(id: string, words: string, apart = false) {
     const at = this.chat?.messages.findIndex((m) => m.id === id && m.role === 'user') ?? -1;
-    if (at < 0 || !this.canChat || this.replying) return;
+    if (at < 0 || !this.canChat || this.answering) return;
     const { images, audio, files } = this.chat!.messages[at]!;
     if (!words.trim() && !images?.length && !audio?.length && !files?.length) return;
     if (apart && !(await this.#copyUntil(at))) return;
@@ -625,7 +818,7 @@ export class App {
 
   async retry() {
     const chat = this.chat;
-    if (!chat || !this.canChat || this.replying) return;
+    if (!chat || !this.canChat || this.answering) return;
     if (chat.messages.at(-1)?.role === 'assistant') chat.messages.pop();
     await this.#answer(chat);
   }
@@ -691,7 +884,8 @@ export class App {
     this.silence();
     const control = new AbortController();
     this.#reply = control;
-    this.replying = true;
+    this.answering = chat.id;
+    this.#live = chat;
     const history = $state.snapshot(chat.messages) as Message[];
     const { chosen, project, character } = this;
     const fixed = (project?.skills ?? []).filter((name) => this.skills.some((s) => s.name === name && s.on));
@@ -702,7 +896,8 @@ export class App {
     const programs = this.skills.filter((s) => s.on && s.files.some((f) => f.runs)).map((s) => s.name);
     const request = {
       modelId: this.model!.id, messages: history, effort: this.effortOf(this.model!), learn: this.settings?.learn !== false,
-      makes: wantsFile(history, this.skills.filter((s) => used.includes(s.name)).map((s) => s.text)),
+      // Beside an open artifact the talk is about it.
+      makes: this.artifact !== null || wantsFile(history, this.skills.filter((s) => used.includes(s.name)).map((s) => s.text)),
       ...(chosen.length ? { skills: $state.snapshot(chosen) } : {}), ...(project ? { project: project.id } : {}), ...(character ? { character: character.id } : {}), ...this.#choiceOf(history, used), context: this.context,
       ...(programs.length ? { programs } : {}),
       ...(uses.length || programs.length ? {
@@ -711,6 +906,7 @@ export class App {
         run: (key: string, input: Record<string, unknown>, step: (change: Partial<Step>) => void) => {
           const tool = this.tools.find((t) => t.key === key);
           const free = tool ? !tool.risky || (tool.from === 'own' && (always.includes(key) || !this.settings?.toolsAsk)) || this.#trusted.has(`${chat.id} ${key}`) : false;
+          if (free) step({ by: tool?.from === 'own' && tool.risky ? (always.includes(key) ? 'picked' : 'settings') : this.#trusted.has(`${chat.id} ${key}`) ? 'chat' : 'none' });
           return this.#use(key, input, free, step, control.signal);
         },
       } : {}),
@@ -720,24 +916,50 @@ export class App {
     chat.messages.push({ id: crypto.randomUUID(), role: 'assistant', text: '', at: Date.now(), ...(used.length ? { skills: used } : {}), ...(read && !history.some((m) => m.read) ? { read } : {}) });
     const reply = chat.messages.at(-1)!;
     const asked = performance.now();
+    /** Now and then, so that a closed window does not lose what is written already. It counts as stopped until it is done. */
+    let kept = asked;
+    const keep = () => {
+      kept = performance.now();
+      const part = $state.snapshot(chat) as Chat;
+      const last = part.messages.at(-1)!;
+      last.end = 'stopped';
+      for (const step of last.steps ?? []) if (step.state === 'asks') step.state = 'unused'; else if (step.state === 'runs') step.state = 'stopped';
+      this.#written = this.#written.then(() => (this.chats.some((c) => c.id === chat.id) ? this.backend.saveChat(part) : undefined)).catch(() => {});
+    };
+    // From the start, so that a question is never left without a line about what became of it.
+    keep();
     let began = asked;
     let asleep = !this.ready;
+    /** Letters of the thinking whose time is known. */
+    let counted = 0;
     /** When a tool began, when it asked, and how long the person took to answer. */
     let [tool, question, waited] = [0, 0, 0];
     try {
       for await (const delta of this.backend.streamChat(request, control.signal)) {
+        if (performance.now() - kept > 3000 && (reply.text || reply.made)) keep();
         // Loading a resting model is no thinking.
         if (asleep) began = performance.now();
         asleep = false;
         if (delta.type === 'thinking') reply.thinking = (reply.thinking ?? '') + delta.text;
+        else if (delta.type === 'mused') {
+          const at = Math.max(0, reply.text.length - delta.letters);
+          [reply.thinking, reply.text] = [[reply.thinking, reply.text.slice(at).trim()].filter(Boolean).join('\n\n'), reply.text.slice(0, at)];
+        }
         else if (delta.type === 'stats') { reply.stats = delta.stats; this.speed = { modelId: request.modelId, perSecond: delta.stats.perSecond }; }
         else if (delta.type === 'writing') this.writing = delta.letters;
-        else if (delta.type === 'file') { this.writing = 0; reply.made = [...reply.made ?? [], delta.file]; }
-        else if (delta.type === 'step') { this.writing = 0; tool = performance.now(); reply.steps = [...reply.steps ?? [], { ...delta.step, ...(reply.text ? { at: reply.text.length } : {}) }]; }
+        else if (delta.type === 'file') {
+          this.writing = 0;
+          reply.made = [...reply.made ?? [], { ...delta.file, at: Date.now(), by: this.models.find((m) => m.id === request.modelId)?.name ?? '' }];
+          this.#keep(chat, delta.file);
+          // Beside the chat when there is room for both. In a small window it would cover what is being read.
+          if (this.chat === chat && (this.artifact || (lookOf(delta.file.name) !== 'code' && innerWidth >= 1100))) this.openArtifact(delta.file.name);
+        }
+        else if (delta.type === 'step') { this.writing = 0; tool = performance.now(); reply.steps = [...reply.steps ?? [], { ...delta.step, ...(reply.text ? { at: reply.text.length } : {}), ...(reply.thinking ? { thought: reply.thinking.length, thoughtMs: Math.round(tool - began) } : {}) }]; }
         else if (delta.type === 'stepped') {
           this.partly = null;
           Object.assign(reply.steps!.at(-1)!, delta.change);
           const now = performance.now();
+          if (delta.change.state) keep();
           if (delta.change.state === 'asks') question = now; else if (question) { waited += now - question; question = 0; }
           // Neither the tool nor the person is the thinking of the model.
           if (delta.change.ms !== undefined) began += now - tool;
@@ -748,7 +970,8 @@ export class App {
         else if (delta.type === 'full') reply.end = 'full';
         else {
           this.partly = null;
-          if (reply.thinking && reply.thinkingMs === undefined) reply.thinkingMs = performance.now() - began;
+          // Also after a tool, when it thought again.
+          if (reply.thinking && reply.thinking.length > counted) { reply.thinkingMs = performance.now() - began; counted = reply.thinking.length; }
           reply.text += delta.text;
         }
       }
@@ -767,10 +990,15 @@ export class App {
       chat.title ||= titleFrom(reply.text.replace(/[*#`_]/g, ''));
       if (this.#reply === control) {
         this.#reply = null;
-        this.replying = false;
+        this.answering = null;
+        this.#live = null;
       }
+      await this.#written;
       if (this.chats.some((c) => c.id === chat.id)) await this.attempt(() => this.#save(chat));
     }
+    // It was asked for a page or drawing, and only wrote it down.
+    const written = request.makes && !reply.made && !reply.end && reply.text ? wholeIn(reply.text) : null;
+    if (written && this.chat === chat) this.openCode(reply, written.text, written.ending, innerWidth >= 1100);
     if (reply.end || !(reply.text || reply.made)) return;
     if (this.settings?.readAloud && reply.text && this.chat === chat) void this.speak(reply);
     void this.#nameChat(chat);
@@ -840,7 +1068,7 @@ export class App {
   }
 
   /** Opens the search with only one kind of model. */
-  findModels(kind: NonNullable<Repo['kind']>) {
+  findModels(kind: NonNullable<Repo['kind']> | 'draw') {
     this.query = '';
     this.kind = kind;
     this.screen = 'models';
@@ -900,7 +1128,11 @@ export class App {
     this.decision = null;
     if (this.#phrases?.model !== id) { this.#phrases?.control.abort(); this.#phrases = null; }
     // A failed load is shown through the status, with the reason from the engine.
-    await this.backend.load(id).catch((error) => { if (this.status?.state !== 'failed') this.problem = reason(error); });
+    await this.backend.load(id).catch((error) => {
+      // The bar goes with the error. Both at once would say that it still goes on.
+      if (this.#wanted === id) this.loading = null;
+      if (this.status?.state !== 'failed') this.problem = reason(error);
+    });
     if (this.#wanted !== id) return;
     this.#wanted = null;
     if (this.status?.state !== 'loading') this.loading = null;
@@ -990,6 +1222,13 @@ export class App {
   }
 
   /** Runs work and shows its error at the top of the screen. */
+  /** Opens something in the library by its id. The page finds it there. */
+  wanted = $state('');
+  openFromLibrary(id: string) { this.wanted = id; this.visit('library'); }
+  /** Opens the page Images with this model. */
+  drawWith(id: string) { this.drawing.choose(id); this.drawing.finding = false; this.visit('images'); }
+  /** Puts an image of the library into the folder for downloads. */
+  async saveImage(made: Made, path: string) { await this.attempt(async () => this.toasts.tell(strings.images.saved((await this.backend.saveMade(made.id, path)).split(/[\\/]/).at(-1)!), 'plain', path)); }
   async attempt(work: () => Promise<unknown>): Promise<boolean> {
     try {
       await work();

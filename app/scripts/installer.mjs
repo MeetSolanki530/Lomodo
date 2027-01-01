@@ -3,7 +3,7 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { builds, RELEASE, WHISPER } from '../bridge/engine/builds.ts';
-import { packs, tiny } from '../bridge/packs.ts';
+import { CUDA_PICTURES, PICTURES, packs, tiny } from '../bridge/packs.ts';
 import { copyFileSync, createReadStream, createWriteStream, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -117,6 +117,21 @@ async function addSpeech() {
   }
 }
 
+/** The engines for images, still packed: for every card through Vulkan, and for those of NVIDIA through CUDA. They are unpacked when somebody makes the first image. */
+async function addPictures() {
+  for (const { name, url, sha256 } of [PICTURES, CUDA_PICTURES]) {
+    const kept = join(app, '../step0/downloads', name);
+    if (!existsSync(kept)) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`${name}: ${response.status}`);
+      writeFileSync(kept, Buffer.from(await response.arrayBuffer()));
+    }
+    if (createHash('sha256').update(readFileSync(kept)).digest('hex') !== sha256) throw new Error(`${kept} is damaged. Delete it and build again.`);
+    copyFileSync(kept, join(out, 'packs', name));
+    console.log(`checked: ${name} ${sha256}`);
+  }
+}
+
 const licencesIn = (folder) => readdirSync(folder).filter((n) => /^(licen[cs]e|copying|notice|third.party)/i.test(n) && statSync(join(folder, n)).isFile()).map((n) => readFileSync(join(folder, n), 'utf8').trim());
 
 /** The licence of everything inside the installer, and of the engine it downloads. */
@@ -126,8 +141,10 @@ async function addLicences() {
   const add = (name, licence) => byText.set(licence, [...(byText.get(licence) ?? []), name]);
   add('Lomodo', readFileSync(join(app, '../LICENSE'), 'utf8').trim());
   add(`Node.js ${process.version}`, await text(`https://raw.githubusercontent.com/nodejs/node/${process.version}/LICENSE`));
-  add('llama.cpp', await text('https://raw.githubusercontent.com/ggml-org/llama.cpp/b13368/LICENSE'));
+  add('llama.cpp', await text(`https://raw.githubusercontent.com/ggml-org/llama.cpp/${RELEASE}/LICENSE`));
   add(`whisper.cpp ${WHISPER.version}`, await text(`https://raw.githubusercontent.com/ggml-org/whisper.cpp/${WHISPER.release}/LICENSE`));
+  add(`stable-diffusion.cpp by Unsloth ${CUDA_PICTURES.release}`, await text(`https://raw.githubusercontent.com/unslothai/stable-diffusion.cpp/${CUDA_PICTURES.release}/LICENSE`));
+  add(`stable-diffusion.cpp ${PICTURES.release}`, await text('https://raw.githubusercontent.com/leejet/stable-diffusion.cpp/master/LICENSE'));
   add(`Python ${packs.python.version}`, readFileSync(join(app, 'build/look/tools/LICENSE.txt'), 'utf8').trim());
   add('TinyASR and its models (Telegram)', readFileSync(join(core, 'tinyasr/LICENSE'), 'utf8').trim());
   add('Silero VAD', await text('https://raw.githubusercontent.com/snakers4/silero-vad/master/LICENSE'));
@@ -162,6 +179,7 @@ async function addCommand() {
 }
 await addPacks();
 await addSpeech();
+await addPictures();
 await Promise.all([addNode(), addLicences(), addEngines(), addCommand()]);
 if (process.argv.includes('--parts')) process.exit(0);
 execFileSync(process.execPath, [join(app, 'node_modules/@tauri-apps/cli/tauri.js'), 'build'], { cwd: core, env, stdio: 'inherit' });

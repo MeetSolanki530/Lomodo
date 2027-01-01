@@ -19,6 +19,8 @@ const named: Partial<Record<Shown, string>> = {
   countTokens: 'model messages system tools tool_choice thinking output_config cache_control',
   embeddings: 'model input dimensions encoding_format user', decide: 'model state questions',
   speech: 'model voice input response_format instructions speed stream_format',
+  image: 'prompt background model moderation n output_compression output_format partial_images quality response_format size stream style user',
+  editImage: 'prompt background input_fidelity mask model n output_compression output_format partial_images quality response_format size stream user',
   transcription: 'model response_format timestamp_granularities language prompt stream temperature include', upload: 'purpose',
 };
 
@@ -97,6 +99,16 @@ function call(id: Shown, name: string, body: Body): Code {
         stream ? 'for event in text:\n    if event.type == "transcript.text.delta":\n        print(event.delta, end="", flush=True)' : plain ? 'print(text)' : words ? 'for word in text.words:\n    print(word.start, word.end, word.word)' : 'print(text.text)',
         stream ? 'for await (const event of text) {\n  if (event.type === "transcript.text.delta") process.stdout.write(event.delta);\n}' : plain ? 'console.log(text);' : words ? 'for (const { start, end, word } of text.words) console.log(start, end, word);' : 'console.log(text.text);');
     }
+    case 'image': case 'editImage': {
+      const type = String(body.output_format ?? 'png');
+      const edits = id === 'editImage';
+      const made = make(`client.images.${edits ? 'edit' : 'generate'}`, `client.images.${edits ? 'edit' : 'generate'}`);
+      if (edits) { made.python = made.python.replace('(\n', '(\n    image=open("picture.png", "rb"),\n'); made.javascript = made.javascript.replace('({\n', '({\n  image: await toFile(createReadStream("picture.png"), null, { type: "image/png" }),\n'); }
+      const done = `${edits ? 'image_edit' : 'image_generation'}.completed`;
+      return both(made, 'result',
+        stream ? `for event in result:\n    if event.type == "${done}":\n        with open("image.${type}", "wb") as file:\n            file.write(base64.b64decode(event.b64_json))` : `for number, image in enumerate(result.data):\n    with open(f"image-{number}.${type}", "wb") as file:\n        file.write(base64.b64decode(image.b64_json))`,
+        stream ? `for await (const event of result) {\n  if (event.type === "${done}") await writeFile("image.${type}", Buffer.from(event.b64_json, "base64"));\n}` : `for (const [number, { b64_json }] of result.data.entries()) await writeFile(\`image-\${number}.${type}\`, Buffer.from(b64_json, "base64"));`);
+    }
     case 'upload': return both(make('client.files.create', 'client.files.create', true), 'uploaded', 'print(uploaded.id)', 'console.log(uploaded.id);');
     case 'response': return { python: `reply = client.responses.retrieve("${name}")\nprint(reply.output_text)`, javascript: `const reply = await client.responses.retrieve("${name}");\nconsole.log(reply.output);` };
     case 'removeResponse': return { python: `client.responses.delete("${name}")`, javascript: `await client.responses.delete("${name}");` };
@@ -137,6 +149,7 @@ function curl(id: Shown, address: string, key: string, name: string, body: Body)
   const sign = isAnthropic(id) ? `x-api-key: ${key}` : `Authorization: Bearer ${key}`;
   if (!sends) return `curl.exe ${method === 'GET' ? '' : `-X ${method} `}${url} \`\n  -H "${sign}"`;
   if (id === 'makeSkill') return `curl.exe ${url} \`\n  -H "${sign}" \`\n  -F "files[]=@my-skill.zip"`;
+  if (id === 'editImage') return `curl.exe ${url} \`\n  -H "${sign}" \`\n${Object.entries(body).map(([field, value]) => `  -F '${field}=${String(value).replaceAll("'", "''")}' \`\n`).join('')}  -F "image=@picture.png" -o answer.json`;
   if (id === 'transcription' || id === 'upload') {
     const fields = Object.entries(body).flatMap(([field, value]) => [value].flat().map((one) => `  -F '${field}=${String(one).replaceAll("'", "''")}' \`\n`));
     return `curl.exe ${url} \`\n  -H "${sign}" \`\n${fields.join('')}  -F "file=@speech.wav"`;
@@ -150,14 +163,16 @@ ${text}
 $body | curl.exe ${body.stream === true ? '-N ' : ''}${url} \`
   -H "${sign}" \`
   -H "Content-Type: application/json" \`
-  --data-binary "@-"${id === 'speech' ? ` -o speech.${body.response_format ?? 'mp3'}` : ''}`;
+  --data-binary "@-"${id === 'speech' ? ` -o speech.${body.response_format ?? 'mp3'}` : id === 'image' ? ' -o answer.json' : ''}`;
 }
 
 /**
  * The request as code that a developer can paste. Python and JavaScript use the official packages of OpenAI, Anthropic and TypeSafe.
  * 'address' has no /v1 at the end. 'name' is the id in the address, where the call needs one.
  */
-export function example(language: Language, id: Shown, address: string, key: string, name: string, body: Body = {}): string {
+export function example(language: Language, id: Shown, address: string, key: string, name: string, given: Body = {}): string {
+  // The picture is sent as a file.
+  const body = id === 'editImage' ? Object.fromEntries(Object.entries(given).filter(([field]) => field !== 'image')) : given;
   if (language === 'curl') return curl(id, address, key, name, body);
   if (plain.includes(id)) return request(language, id, address, key, name, body);
   const { maker, python, javascript } = id === 'decide' ? { maker: 'TypeSafeClient', python: 'typesafe_sdk', javascript: '@typesafe-ai/sdk' }
@@ -166,15 +181,15 @@ export function example(language: Language, id: Shown, address: string, key: str
   const base = maker === 'OpenAI' ? `${address}/v1` : address;
   const all = opens(body);
   const code = call(id, name, body);
-  if (language === 'Python') return `${all.length ? 'import base64\n' : ''}from ${python} import ${maker}
+  if (language === 'Python') return `${all.length || id === 'image' || id === 'editImage' ? 'import base64\n' : ''}from ${python} import ${maker}
 
 client = ${maker}(
     base_url="${base}",
     api_key="${key}",
 )
 ${all.map((w) => `with open("${files[w].file}", "rb") as file:\n    ${files[w].name} = base64.b64encode(file.read()).decode()\n`).join('')}${code.python}`;
-  const uses = [...(all.length ? ['import { readFile } from "node:fs/promises";\n'] : []), ...(id === 'speech' ? ['import { writeFile } from "node:fs/promises";\n'] : []), ...(id === 'transcription' || id === 'upload' || id === 'makeSkill' ? ['import { createReadStream } from "node:fs";\n'] : [])];
-  return `${uses.join('')}import ${id === 'decide' ? `{ ${maker} }` : maker} from "${javascript}";
+  const uses = [...(all.length ? ['import { readFile } from "node:fs/promises";\n'] : []), ...(['speech', 'image', 'editImage'].includes(id) ? ['import { writeFile } from "node:fs/promises";\n'] : []), ...(id === 'transcription' || id === 'upload' || id === 'makeSkill' || id === 'editImage' ? ['import { createReadStream } from "node:fs";\n'] : [])];
+  return `${uses.join('')}import ${id === 'decide' ? `{ ${maker} }` : id === 'editImage' ? `${maker}, { toFile }` : maker} from "${javascript}";
 
 const client = new ${maker}({
   baseURL: "${base}",

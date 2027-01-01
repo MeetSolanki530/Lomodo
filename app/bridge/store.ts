@@ -11,7 +11,7 @@ export const createKey = () => `sk-${randomBytes(24).toString('hex')}`;
 
 export function checkSettings({ port, key }: Settings) {
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('The port must be from 1024 to 65535.');
-  if (!key) throw new Error('The API key cannot be empty.');
+  if (!key) throw new Error('The API key can’t be empty.');
 }
 
 const RESPONSE_DAYS = 30;
@@ -107,7 +107,7 @@ export class Store implements ResponseLog, NameBook, SkillMemory {
 
   /** Keeps the place in the list too. */
   moveChat(id: string, project: string | null) {
-    if (project && !this.#db.prepare('SELECT 1 FROM projects WHERE id = ?').get(project)) throw new Error('This project does not exist any more.');
+    if (project && !this.#db.prepare('SELECT 1 FROM projects WHERE id = ?').get(project)) throw new Error('This project doesn’t exist any more.');
     this.#db.prepare('UPDATE chats SET project = ? WHERE id = ?').run(project, id);
   }
 

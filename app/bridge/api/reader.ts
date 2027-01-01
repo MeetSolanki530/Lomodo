@@ -19,6 +19,8 @@ export class Reader {
 
   /** The one chosen in Windows comes first. Empty when Windows has none. */
   async voices(): Promise<WindowsVoice[]> {
+    // Without the helper of the app there are none, which the page then says.
+    if (!program()) return [];
     const { stdout } = await run(program(), ['--voices'], { windowsHide: true, timeout: 10_000 }).catch(() => ({ stdout: '' }));
     return stdout.split(/\r?\n/).filter(Boolean).map((line) => { const [name, language] = line.split('\t'); return { name: name!, language: language ?? '' }; });
   }

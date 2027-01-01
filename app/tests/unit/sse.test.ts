@@ -121,6 +121,21 @@ describe('what the model does while it answers', () => {
     const { got } = await talk([call('create_file', JSON.stringify({ name: 'a.csv', text: '<file name="a.csv">\nx,y\n</file>' }))], { makes: true });
     expect(got).toContainEqual({ type: 'file', file: { name: 'a.csv', text: 'x,y' } });
   });
+  it('edits a file of the chat, several places as one version, and says why when it cannot', async () => {
+    const messages = [{ id: '1', role: 'user' as const, text: 'Make it' }, { id: '2', role: 'assistant' as const, text: '', made: [{ name: 'a.html', text: '<h1>One</h1>\n<p>Two</p>' }] }, { id: '3', role: 'user' as const, text: 'Change it' }];
+    const two = (first: object, second: object) => `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [first, second].map((args, index) => ({ index, id: `c${index}`, function: { name: 'edit_file', arguments: JSON.stringify(args) } })) } }] })}\n\ndata: [DONE]\n\n`;
+    const { got, sent } = await talk([two({ name: 'a.html', old: 'One', new: 'Uno' }, { name: 'A.HTML', old: 'Two', new: 'Due' }), say('Done.')], { makes: true, messages });
+    expect(sent[0]).toMatchObject({ makes: true, edits: true });
+    expect(got.filter((d) => d.type === 'file')).toEqual([{ type: 'file', file: { name: 'a.html', text: '<h1>Uno</h1>\n<p>Due</p>' } }]);
+    expect(got.filter((d) => d.type === 'step')).toMatchObject([{ step: { tool: 'edit_file', file: { name: 'a.html', lines: 2 } } }, { step: { file: { name: 'a.html' } } }]);
+    // Two misses, and the model only gets the tool for the whole file.
+    const missed = await talk([call('edit_file', '{"name":"a.html","old":"Three","new":"x"}'), call('edit_file', '{"name":"a.html","old":"Four","new":"x"}'), call('create_file', '{"name":"a.html","text":"new"}'), say('Done.')], { makes: true, messages });
+    expect(missed.sent.map((b) => b.edits ?? false)).toEqual([true, true, false, false]);
+    expect(missed.sent[1].messages.at(-1).content).toContain('Nothing was changed. This passage is not in the file.');
+    expect(missed.got.filter((d) => d.type === 'file')).toEqual([{ type: 'file', file: { name: 'a.html', text: 'new' } }]);
+    // Without a file there is nothing to edit.
+    expect((await talk([say('Hi')], { makes: true })).sent[0].edits).toBeUndefined();
+  });
   it('tells the model when a file was cut or has no content, and never goes round for ever', async () => {
     const { got, sent } = await talk([call('create_file', '{"name":"a.txt","te'), say('Sorry.')], { makes: true });
     expect(got.find((d) => d.type === 'step')).toMatchObject({ step: { tool: 'create_file', input: '{"name":"a.txt","te' } });
@@ -147,6 +162,8 @@ describe('what the model does while it answers', () => {
     expect(await words(pieces('It is 42.</think>The same.'))).toBe('It is 42.');
     expect(await words(pieces('</think>', '\n\nIt is ', '42.'))).toBe('\n\nIt is 42.');
     expect(await words(pieces('</think>\n\nIt is 42.'))).toBe('It is 42.');
+    expect(await words(pieces('<think>', 'They want ', 'a number.', '</think>', '\n\nIt is ', '42.'))).toBe('\n\nIt is 42.');
+    expect(await words(pieces('<think>A number.</think>\n\nIt is 42.'))).toBe('It is 42.');
     expect(await words(pieces('The mark </think> ends it.'), 'on')).toBe('The mark </think> ends it.');
   });
   it('runs a program of a skill, and tells the model what to do when it fails', async () => {

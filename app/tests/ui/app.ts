@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { gzipSync } from 'node:zlib';
 import { join, resolve } from 'node:path';
 import { Store } from '../../bridge/store.ts';
-import { testDecider, testEars, testEmbedder, testHelper, testModel, testPlain, testVoice, testVoiceHelper, testWhisper } from '../fixtures/gguf.ts';
+import { testDecider, testEars, testEmbedder, testHelper, testModel, testPlain, testVoice, testVoiceHelper, testPictures, testWhisper } from '../fixtures/gguf.ts';
 import { startHub } from '../fixtures/hub.ts';
 import { SUGGESTED } from '../../src/lib/suggested.ts';
 
@@ -13,14 +13,14 @@ export { expect };
 /** Opens a page from the menu, or from the tabs of the Playground. */
 export async function openPage(page: Page, screen: string) {
   const nav = page.getByRole('navigation');
-  const names: Record<string, string> = { Talk: 'Call', Models: 'Find models', Downloads: 'My models', Embeddings: 'Find by meaning', Decisions: 'Sort texts', Speech: 'Text to speech' };
+  const names: Record<string, string> = { Talk: 'Call', Models: 'Find models', Downloads: 'My models', Embeddings: 'Search by meaning', Decisions: 'Decisions', Speech: 'Text to speech' };
   if (screen === 'Chat') {
     // Back to the last chat over the list. Without one, the empty chat.
     const row = nav.locator('.title');
     return (await row.count() ? row : nav.getByRole('button', { name: 'New chat', exact: true })).first().click();
   }
   const name = names[screen] ?? screen;
-  if (['Characters', 'Agents', 'Tools', 'Skills', 'Transcribe', 'Speech', 'Embeddings', 'Decisions', 'API'].includes(screen)) {
+  if (['Characters', 'Agents', 'Tools', 'Skills', 'Transcribe', 'Speech', 'Images', 'Embeddings', 'Decisions', 'API'].includes(screen)) {
     await nav.getByRole('button', { name: 'Playground', exact: true }).click();
     return page.getByRole('tablist', { name: 'Playground' }).getByRole('tab', { name, exact: true }).click();
   }
@@ -39,10 +39,12 @@ export async function pickModel(page: Page, name: string, of: 'chat' | 'talk' = 
 const project = resolve(import.meta.dirname, '../..');
 
 /** Each test gets the real service, with its own folder, a small engine and a small model site. */
-export const test = base.extend<{ models: string[]; refusals: boolean; engine: 'ready' | 'missing'; idle: number; newest: string; menu: boolean; welcome: boolean; app: string }>({
+export const test = base.extend<{ models: string[]; refusals: boolean; strange: boolean; engine: 'ready' | 'missing'; idle: number; newest: string; menu: boolean; welcome: boolean; app: string }>({
   models: [['Alpha 1B'], { option: true }],
   /** The browser logs each refused request as an error. Set this where a refusal is part of the test. */
   refusals: [false, { option: true }],
+  /** A page of a model makes mistakes or tries what it may not. Its own errors are no errors of the app. */
+  strange: [false, { option: true }],
   /** 'missing' has no engine, and no site that offers one. */
   engine: ['ready', { option: true }],
   /** Minutes until an unused model is unloaded. */
@@ -53,13 +55,16 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
   menu: [true, { option: true }],
   /** The app opens for the first time. */
   welcome: [false, { option: true }],
-  app: [async ({ page, models, refusals, engine, idle, newest, menu, welcome }, use, info) => {
+  app: [async ({ page, models, refusals, strange, engine, idle, newest, menu, welcome }, use, info) => {
     const home = mkdtempSync(join(tmpdir(), 'app-ui-'));
     const port = 5200 + info.parallelIndex;
     for (const name of models) {
+      if (name === 'Paint') continue;
       const folder = join(home, 'models', name);
       mkdirSync(folder, { recursive: true });
       if (name.startsWith('Whisper')) { writeFileSync(join(folder, `ggml-${name.slice(8)}-q5_1.bin`), testWhisper()); continue; }
+      if (name === 'Draw') { rmSync(folder, { recursive: true }); mkdirSync(join(home, 'models/Images/Draw'), { recursive: true }); writeFileSync(join(home, 'models/Images/Draw/Draw-SDXL.safetensors'), testPictures()); continue; }
+      if (name === 'Tiny') { writeFileSync(join(folder, 'gu-bn.tzf.gz'), gzipSync('x')); continue; }
       if (name.startsWith('Voice')) { writeFileSync(join(folder, 'model-F32.gguf'), testVoice(name)); writeFileSync(join(folder, 'mmproj.gguf'), testVoiceHelper()); continue; }
       const embeds = name.startsWith('Embed');
       writeFileSync(join(folder, 'model-Q4_K_M.gguf'), embeds ? testEmbedder(name) : name.startsWith('Ears') ? testEars(name) : name.startsWith('Judge') ? testDecider(name, 'laya') : name.startsWith('Plain') ? testPlain(name) : testModel(name));
@@ -82,6 +87,7 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
       // What the app suggests where there is no model yet.
       ...[...new Set(Object.values(SUGGESTED).map((one) => one.repo))].filter((repo) => !/whisper\.cpp$|TinyASR$/.test(repo)).map((id) => ({ id, kind: 'llama', files: [{ path: `${id.split('/')[1]!.replace('-GGUF', '')}-Q4_K_M.gguf`, data: testModel(id.split('/')[1]!) }, ...(/Omni|Audio/.test(id) ? [{ path: 'mmproj.gguf', data: testHelper(['vision', 'audio', 'gen_audio']) }] : [])] })),
       { id: 'TelegramMessenger/TinyASR', files: [{ path: 'README.md', size: 9 }, { path: 'models/tinylid.bin.gz', size: 3_877_996 }, { path: 'models/en-es-it-pt.tzf.gz', data: gzipSync('en') }, { path: 'models/gu-bn-pa-si-or-as.tzf.gz', size: 38_290_793 }, { path: 'models/bg-sr-hr-bs-sl-mk.tzf.gz', size: 36_792_910 }] },
+      ...(models.some((m) => /^Draw|^Paint/.test(m)) ? [{ id: 'maker/Paint-SDXL', tags: ['safetensors', 'license:openrail++'], task: 'text-to-image', files: [{ path: 'Paint-SDXL.safetensors', data: testPictures(3_000_000) }, { path: 'Paint-SDXL-large.safetensors', size: 900_000_000_000, data: testPictures() }] }] : []),
       { id: 'maker/Whisper-for-others', kind: 'whisper', task: 'automatic-speech-recognition', files: [{ path: 'w-Q8_0.gguf', size: 9 }] },
       { id: 'ggerganov/whisper.cpp', files: [{ path: 'ggml-tiny-q5_1.bin', data: testWhisper(1000) }, { path: 'ggml-large-v3-turbo-q5_0.bin', size: 574_000_000 }, { path: 'ggml-tiny.bin', size: 77_000_000 }] },
     ], newest ? { version: newest, data: Buffer.alloc(40_000_000, 'new') } : null);
@@ -91,13 +97,17 @@ export const test = base.extend<{ models: string[]; refusals: boolean; engine: '
       cwd: project, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true,
       env: {
         ...process.env, APP_PAGE_KEY: 'test-key', APP_PORT: String(port), APP_ENGINES: '', ENGINE_URL: `${hub.url}/release/`, UPDATE_URL: `${hub.url}/latest`, APP_HOME: home, HF_URL: hub.url, VITE_CACHE: `node_modules/.vite-ui-${info.parallelIndex}`,
+        // Its model is there, and the part that runs it is not.
+        ...(models.includes('Tiny') ? { APP_TINY: '' } : {}),
+        PICTURES_COMMAND: JSON.stringify([process.execPath, join(project, 'tests/fixtures/pictures.mjs')]), PICTURES_LEAST: '1', TASKS_EVERY: '1000',
         GPU_INFO: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU, 4096, 1000, 92',
         ...(engine === 'ready' ? { ENGINE_COMMAND: JSON.stringify([process.execPath, join(project, 'tests/fixtures/engine.mjs')]) } : {}),
       },
     });
     const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    page.on('console', (m) => { if (m.type() === 'error' && !(refusals && /status of [45]00/.test(m.text()))) errors.push(m.text()); });
+    const ofPage = (place: string, text = '') => /Blocked script execution in '[^']+\/app\/thumb\//.test(text) || strange && (place.includes('/app/preview/') || /frame-src '(?:self|none)'/.test(text));
+    page.on('pageerror', (e) => { if (!ofPage(e.stack ?? '')) errors.push(e.message); });
+    page.on('console', (m) => { if (m.type() === 'error' && !ofPage(`${m.location().url} ${m.text()}`, m.text()) && !(refusals && /status of [45]00/.test(m.text()))) errors.push(`${m.text()} ${m.location().url.replace(/^http:\/\/[^/]+/, '')}`.trim()); });
     const url = `http://127.0.0.1:${port}`;
     try {
       await expect.poll(() => fetch(url).then((r) => r.status, () => 0), { timeout: 20_000 }).toBe(process.env.APP_BUILT ? 403 : 200);

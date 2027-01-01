@@ -17,6 +17,9 @@
   --brand: #17452f;
   --gpu: #2c8a5d;
   --spill: #e39a14;
+  /* The same two as words: those above are too pale to read on white (WCAG 1.4.3 asks for 4.5 to 1). */
+  --gpu-text: #1b6b45;
+  --spill-text: #8a5a00;
   --danger: #a3291d;
   --code: #f7f7f6;
   --code-note: #5d6b62;
@@ -43,6 +46,8 @@
   --on-action: #07180f;
   --gpu: #58b586;
   --spill: #f2ae2e;
+  --gpu-text: #58b586;
+  --spill-text: #f2ae2e;
   --danger: #f5a193;
   --code: #181918;
   --code-note: #96a59b;
@@ -125,6 +130,9 @@ option[data-font='dyslexic'] { font-family: 'OpenDyslexic'; }
 html, body, #app { height: 100%; margin: 0; }
 /* Windows pulls a page along at its end, like rubber. The window of a program stands still. */
 html, body { overscroll-behavior: none; }
+/* Only areas inside of it scroll. Something that has no room at the edge must not move the whole window. */
+/* Nothing may move the window: also not the keyboard, when it goes to something that is out of sight. */
+body, #app { overflow: clip; }
 body { background: var(--surface); color: var(--text); font: 15px/1.45 var(--font); }
 ::selection { background: var(--action); color: var(--on-action); }
 h1, h2, h3, p { margin: 0; }
@@ -144,10 +152,12 @@ button:active:not(:disabled) { background: var(--selected); }
 button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--action); border-color: var(--action); color: var(--on-action); font-weight: 600; }
 button.primary:hover:not(:disabled) { background: var(--action-hover); border-color: var(--action-hover); }
-/* Not ready is grey, not a pale green. */
-button.primary:disabled { background: var(--hover); border-color: var(--hover); color: var(--muted); opacity: 1; }
+/* Not ready is an empty outline. A fill would look like something that is switched on. */
+button.primary:disabled { background: none; border-color: var(--line); color: var(--muted); opacity: 1; }
 button.plain { border-color: transparent; }
 button.danger { color: var(--danger); }
+/* An arrow to the left is the one to the right, turned. */
+button.flip svg { transform: scaleX(-1); }
 button.icon { width: 32px; padding: 0; display: inline-grid; place-items: center; }
 input:not([type='checkbox']):not([type='radio']):not([type='range']), select {
   height: 32px; padding: 0 10px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 4px;
@@ -258,7 +268,7 @@ code, pre { font-family: var(--mono); font-size: 13px; }
 .entries :is(th, td):first-child { padding-left: 20px; }
 .entries tbody tr:hover { background: var(--ground); }
 .entries tr.selected, .entries tr.selected:hover { background: var(--selected); }
-.entries td:first-child button, .entries td:first-child button:hover:not(:disabled) { padding: 0; border: 0; background: none; font-weight: 600; }
+.entries td:first-child button, .entries td:first-child button:hover:not(:disabled) { display: block; height: auto; min-height: 0; padding: 0; border: 0; background: none; font-weight: 600; }
 .entries .about { width: 60%; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entries td.about:not(.error), .entries td.side { color: var(--muted); }
 .entries .side { white-space: nowrap; }
@@ -282,5 +292,11 @@ code, pre { font-family: var(--mono); font-size: 13px; }
 .muted { color: var(--muted); }
 .error { color: var(--danger); }
 .hidden-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.scroll { overflow-y: auto; min-height: 0; scrollbar-color: var(--line-strong) transparent; scrollbar-width: thin; }
+.scroll { overflow-y: auto; min-height: 0; }
+/* Thin bars without arrows, seen only under the mouse or while something in them has the focus. A scrollbar-color or a thin scrollbar-width would bring the arrows of Windows back. */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: transparent; border-radius: 4px; }
+:is(:hover, :focus-within)::-webkit-scrollbar-thumb { background: var(--line-strong); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }

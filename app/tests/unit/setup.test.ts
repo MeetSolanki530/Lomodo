@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HEADER, newPageKey, takeKey, withKey } from '../../bridge/door.ts';
-import { progressLine, servePage } from '../../bridge/main.ts';
+import { chosenAtInstall, progressLine, servePage } from '../../bridge/main.ts';
 import { type Build, buildFor, builds } from '../../bridge/engine/builds.ts';
 import { Setup } from '../../bridge/engine/setup.ts';
 import type { EngineSetup } from '../../src/lib/backend/types.ts';
@@ -199,4 +199,12 @@ it('serves the page and nothing outside it', async () => {
   expect((await get('/..%2fsecret.txt'))[1]).not.toBe('secret');
   expect((await get('/app/events'))[1]).toBe('service');
   expect(calls).toEqual(['/events']);
+});
+
+it('what was ticked in the installer counts once', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'choice-'));
+  try {
+    expect(chosenAtInstall(folder)).toBeNull();
+    for (const [word, means] of [['on', true], ['off', false]] as const) { writeFileSync(join(folder, 'startup'), word); expect([chosenAtInstall(folder), chosenAtInstall(folder)]).toEqual([means, null]); }
+  } finally { rmSync(folder, { recursive: true, force: true }); }
 });

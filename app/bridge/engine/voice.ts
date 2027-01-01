@@ -153,13 +153,13 @@ export class VoiceEngine {
     child.stdout!.on('data', keep);
     child.stderr!.on('data', keep);
     const gone = new Promise<never>((_, reject) => {
-      child.once('error', (error) => reject(new Error(`The voice could not start: ${error.message}`)));
+      child.once('error', (error) => reject(new Error(`The voice couldn’t start: ${error.message}`)));
       child.once('exit', () => { if (this.#child === child) { this.#child = null; rmSync(this.pidFile, { force: true }); this.#set({ state: 'off', modelId: null, place: null }); } reject(new Error(`The voice stopped. ${last}`)); });
     });
     gone.catch(() => {});
     const ready = (async () => {
       for (const end = Date.now() + 60_000; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 100))) if ((await fetch(`${inner.url}/health`, { signal: AbortSignal.timeout(2000) }).catch(() => null))?.ok) return;
-      throw new Error('The voice did not start within a minute.');
+      throw new Error('The voice didn’t start within a minute. Try again, or choose a smaller model.');
     })();
     await Promise.race([ready, gone]);
     this.#last = Date.now();

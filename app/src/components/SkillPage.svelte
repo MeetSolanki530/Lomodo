@@ -28,8 +28,14 @@
   const focus = (input: HTMLInputElement) => { if (!skill) input.focus(); };
   $effect(() => { if (!app.studio.agents.length) void app.studio.load(); });
 
+  let saving = false;
   async function save() {
-    if (!ready) return;
+    // A second press would find the name taken by the first.
+    if (!ready || saving) return;
+    saving = true;
+    try { await write(); } finally { saving = false; }
+  }
+  async function write() {
     const next = { name: name.trim(), description: description.trim(), text: body.trim() };
     if (await app.attempt(() => app.backend.saveSkill(skill?.name ?? null, next))) { app.skills = await app.backend.skills(); app.skill = next.name; app.toasts.tell(strings.toasts.saved(next.name)); }
   }
@@ -105,7 +111,7 @@
   li > span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   li .muted { font-size: 13px; }
   li .opener { margin-left: -10px; }
-  .program > :global(svg) { color: var(--spill); }
+  .program > :global(svg) { color: var(--spill-text); }
   .end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .end p { width: 100%; overflow-wrap: anywhere; }
   @media (max-width: 1000px) { .work { flex-direction: column; overflow-y: auto; } .main { flex: none; overflow: visible; } aside { width: 100%; border-left: 0; border-top: 1px solid var(--line); overflow: visible; } }

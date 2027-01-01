@@ -78,7 +78,7 @@ export class Setup {
         // Whatever way it came here: only the exact file that the makers released is unpacked.
         if ((await sha256Of(join(source, file.name))) !== file.sha256) {
           if (!isPacked) rmSync(join(source, file.name));
-          throw new Error('An engine file was changed or damaged, so it was not installed. Get the installer again from its official page.');
+          throw new Error('An engine file was changed or damaged, so it wasn’t installed. Get the installer again from its official page.');
         }
         const folder = join(fresh, file.folder);
         mkdirSync(folder, { recursive: true });

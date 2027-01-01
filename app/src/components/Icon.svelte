@@ -26,6 +26,14 @@
   const small = { falling: ArrowDown, rising: ArrowUp, down: ChevronDown, right: ChevronRight, check: Check };
   export type IconName = keyof typeof regular | keyof typeof small;
 
+  /**
+   * Only these move, and briefly: their movement shows where the action goes. All others stand still, also new ones. In the library they
+   * take 0.5 to 1 second, and some vanish meanwhile or say something wrong: a plus turns into a cross, a bin loses its lines, copy spins as if it loaded.
+   * Microsoft: "Limit the number of animated icons on a single screen or view." (learn.microsoft.com/windows/apps/develop/ui/controls/animated-icon)
+   * Nielsen Norman Group: "the more frequent the animation, the more subtle and shorter", 100 to 400 ms (nngroup.com/articles/animation-duration).
+   */
+  const MOVES: ReadonlySet<IconName> = new Set<IconName>(['back', 'side', 'maximize', 'minimize', 'fit', 'undo', 'redo']);
+
   /** What an agent works with, each in its colour on light and on dark. */
   const tones: Partial<Record<IconName, [string, string]>> = {
     chat: ['#1d63d1', '#74aeff'], bot: ['#6246d6', '#ada0ff'], loop: ['#0b7a55', '#4fd6a0'], list: ['#04738c', '#4fcbe6'], skills: ['#8a5a00', '#f2c14e'], folder: ['#b3360f', '#ff9b70'],
@@ -36,7 +44,7 @@
 </script>
 
 <script lang="ts">
-  /** One icon in the colour of the text beside it. It moves when the mouse comes to its button. */
+  /** One icon in the colour of the text beside it. */
   let { name, solid = false, vivid = false }: { name: IconName; solid?: boolean; /** In its own colour. */ vivid?: boolean } = $props();
   const size = $derived(name in small ? 16 : 20);
   const filled = $derived(solid || name === 'pinned');
@@ -45,10 +53,10 @@
     return (svg: SVGSVGElement) => {
       svg.replaceChildren(...renderIcon(data).childNodes);
       const button = svg.closest('button, summary, a, label');
-      if (!button) return;
+      if (!button || !MOVES.has(name)) return;
       // Most icons are never pointed at, so their movement is only made when it is needed.
       let moving: ReturnType<typeof move> | undefined;
-      const start = () => { moving ??= move(svg, data); moving.start(); };
+      const start = () => { moving ??= move(svg, data, { duration: 0.4 }); moving.start(); };
       const rest = () => moving?.stop();
       button.addEventListener('pointerenter', start);
       button.addEventListener('pointerleave', rest);

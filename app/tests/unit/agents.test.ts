@@ -90,7 +90,7 @@ describe('a run', () => {
     const run = await finish(at, add(at, { name: 'a', tools: [own('calculate')] }), 'x');
     expect(run.state).toBe('done');
     const results = asked[1].messages.filter((m: any) => m.role === 'tool').map((m: any) => m.content);
-    expect(results).toEqual([expect.stringContaining('not valid JSON'), expect.stringContaining('missing: sum'), expect.stringContaining('These exist: calculate'), expect.stringContaining('is no sum')]);
+    expect(results).toEqual([expect.stringContaining('not valid JSON'), expect.stringContaining('missing: sum'), expect.stringContaining('Available: calculate'), expect.stringContaining('is no sum')]);
   });
 
   it('ends with a reason: turns, a cut or empty answer, a refused request, a missing model', async () => {
@@ -166,7 +166,7 @@ describe('a run', () => {
     expect(await readFile(home, 'c.txt')).toBe('changed');
     await expect(readFile(home, 'b.txt')).rejects.toThrow('There is no');
     expect(asked[2].messages.at(-1).content).toContain('Not this one.');
-    expect(() => at.runner.decide(id, first.id, { agree: true })).toThrow('not waiting');
+    expect(() => at.runner.decide(id, first.id, { agree: true })).toThrow('n’t waiting');
   });
 
   it('asks only once when told so, and stops while it waits or while the model writes', async () => {
@@ -255,7 +255,7 @@ describe('pictures and sound', () => {
     const again = await finish(at, agent, '', { from: { run: run.id, step: run.steps.find((s) => s.kind === 'model')!.id } });
     expect(asked[3].messages[0].content).toEqual(parts);
     expect(again.given).toEqual(run.given);
-    expect(() => at.runner.start({ agentId: add(at, { name: 'b', model: 'blind' }).id, input: 'x', images: [picture] })).toThrow('cannot see pictures');
+    expect(() => at.runner.start({ agentId: add(at, { name: 'b', model: 'blind' }).id, input: 'x', images: [picture] })).toThrow('can’t see pictures');
   });
 
   it('come from tools, and a model that cannot see is told so', async () => {
@@ -275,6 +275,71 @@ describe('pictures and sound', () => {
     const at = desk(ask);
     await finish(at, add(at, { name: 'a', mustUse: true, tools: [own('calculate')] }), '2+2');
     expect(asked.map((b) => b.tool_choice)).toEqual(['required', undefined]);
+    expect(asked[0].messages[0].content).toContain('your next message is only a call of a tool');
+    expect(JSON.stringify(asked[1].messages)).not.toContain('your next message is only');
+  });
+  it('never gives a call that was written as words for the answer', async () => {
+    const call = { calls: [['current_time', {}]] as [string, unknown][] };
+    const words = '<tool_call>\n<function=current_time>\n</function>\n</tool_call>';
+    const { ask, asked } = script(call, words, 'It is noon.', call, words, words, call, words, `It is noon. ${words}`);
+    const at = desk(ask);
+    const agent = add(at, { name: 'a', tools: [own('current_time')], maxTurns: 2 });
+    expect(await finish(at, agent, 'x')).toMatchObject({ state: 'done', output: 'It is noon.' });
+    expect(asked.map((b) => [b.tool_choice, b.tools?.length])).toEqual([[undefined, 1], ['none', 1], [undefined, undefined]]);
+    expect(await finish(at, agent, 'x')).toMatchObject({ state: 'failed', error: expect.stringContaining('instead of writing its answer') });
+    expect(await finish(at, agent, 'x')).toMatchObject({ state: 'done', output: 'It is noon.' });
+    // Also one that was given no tools at all.
+    const none = script(words, 'Hola means hello.');
+    const other = desk(none.ask);
+    expect(await finish(other, add(other, { name: 'b', tools: [] }), 'x')).toMatchObject({ state: 'done', output: 'Hola means hello.' });
+    expect(none.asked[1].messages.at(-1).content).toContain('You have no tools');
+  });
+
+  it('has to answer before the context is full, and in its last turn, with what its tools brought', async () => {
+    writeFileSync(join(home, 'long.txt'), 'word '.repeat(4000));
+    const again = (n: number) => ({ calls: [['read_file', { path: 'long.txt', from: n }]] as [string, unknown][] });
+    const reader = (body: any) => (body.tool_choice === 'none' ? 'All I found.' : again(body.messages.length));
+    const { ask, asked } = script(...Array.from({ length: 30 }, () => reader));
+    const at = desk(ask, 4096);
+    const run = await finish(at, add(at, { name: 'a', maxTurns: 30, folder: home, tools: [own('read_file')] }), 'Read on and on');
+    expect([run.state, run.output, run.full]).toEqual(['done', 'All I found.', true]);
+    expect(asked.length).toBeLessThan(20);
+    expect(asked.at(-1).messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('Write the whole answer now') });
+    expect(JSON.stringify(asked.at(-1).messages).length).toBeLessThan(4096 * 4);
+    // In the last of its turns too, although there is room.
+    const few = script(...Array.from({ length: 5 }, () => reader));
+    const other = desk(few.ask, 65_536);
+    expect(await finish(other, add(other, { name: 'b', maxTurns: 3, folder: home, tools: [own('read_file')] }), 'Read on')).toMatchObject({ state: 'done', output: 'All I found.' });
+    expect(few.asked).toHaveLength(3);
+  });
+  it('reads its instructions again after each result when a task wants that, with what is not opened yet', async () => {
+    writeFileSync(join(home, 'a.txt'), 'One.');
+    const { ask, asked } = script({ calls: [['read_file', { path: 'a.txt' }]] }, 'Done.');
+    const at = desk(ask);
+    const agent = newAgent({ name: 't', folder: home, tools: [own('read_file')] });
+    const { id } = at.runner.start({ agentId: agent.id, input: 'Three words on https://a.example/x' }, { agent, remind: true });
+    expect((await at.runner.done(id)).output).toBe('Done.');
+    expect(JSON.stringify(asked[0].messages)).not.toContain('instructions again');
+    expect(asked[1].messages.at(-1)).toEqual({ role: 'user', content: 'The result stands above. One address is not opened yet. Call the tool again in the same way as before, with the same other values, for the next one: https://a.example/x' });
+    // One that only repeats itself has to write with what it has.
+    const same = { calls: [['read_file', { path: 'a.txt' }]] as [string, unknown][] };
+    const loop = script(...Array.from({ length: 9 }, () => (body: any) => (body.tool_choice === 'none' ? 'One.' : same)));
+    const other = desk(loop.ask);
+    const run = await other.runner.done(other.runner.start({ agentId: agent.id, input: 'Read it' }, { agent, remind: true }).id);
+    expect([run.state, run.output]).toEqual(['done', 'One.']);
+    expect(loop.asked.at(-1).messages.at(-1).content).toContain('The instructions again:\nRead it');
+  });
+  it('asks once more when the model answers out of its head, and then takes the answer', async () => {
+    const { ask, asked } = script('It is sunny.', { calls: [['calculate', { sum: '2+2' }]] }, 'Four.');
+    const at = desk(ask);
+    const agent = add(at, { name: 'a', mustUse: true, effort: 'off', tools: [own('calculate')] });
+    expect((await finish(at, agent, '2+2')).output).toBe('Four.');
+    expect(asked[1].messages.at(-1)).toEqual({ role: 'user', content: 'You have not used a tool yet. Call the one that fits now.' });
+    expect(asked.map((b) => b.max_tokens)).toEqual([1024, undefined, undefined]);
+    const stubborn = script('Sunny.', 'Sunny.', 'Still sunny.');
+    const other = desk(stubborn.ask);
+    expect((await finish(other, add(other, { name: 'b', mustUse: true, tools: [own('calculate')] }), 'x')).output).toBe('Still sunny.');
+    expect(stubborn.asked.map((b) => b.tool_choice)).toEqual(['required', 'required', undefined]);
   });
 });
 
@@ -413,13 +478,13 @@ describe('tools', () => {
     writeFileSync(join(folder, 'raw.bin'), Buffer.from([1, 0, 2]));
     symlinkSync(home, join(folder, 'out'), 'junction');
     for (const path of ['../secret.txt', 'out/secret.txt', join(home, 'secret.txt'), 'sub/../../secret.txt', '\\\\server\\share\\x', 'boat.txt:hidden', 'CON']) {
-      await expect(readFile(folder, path), path).rejects.toThrow(/outside|not a name/);
-      await expect(write(folder, path, 'x'), path).rejects.toThrow(/outside|not a name/);
+      await expect(readFile(folder, path), path).rejects.toThrow(/outside|n’t a name/);
+      await expect(write(folder, path, 'x'), path).rejects.toThrow(/outside|n’t a name/);
     }
     expect(await listFolder(folder, '.')).toContain('boat.txt (20 bytes)');
     expect(await searchFiles(folder, 'paint', AbortSignal.timeout(5000))).toBe('boat.txt:2: needs PAINT');
     expect(await write(folder, 'sub/new/x.txt', 'hé')).toBe('Saved sub\\new\\x.txt, 3 bytes.');
-    await expect(readFile(folder, 'raw.bin')).rejects.toThrow('not a text file');
+    await expect(readFile(folder, 'raw.bin')).rejects.toThrow('n’t a text file');
     await expect(readFile('', 'x')).rejects.toThrow('No folder');
   });
 

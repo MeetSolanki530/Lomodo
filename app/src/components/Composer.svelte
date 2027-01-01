@@ -16,7 +16,11 @@
   let { app, hint = strings.chat.hint }: { app: App; hint?: string | undefined } = $props();
   const text = strings.chat;
   // svelte-ignore state_referenced_locally
-  let draft = $state(app.words);
+  const place = app.chat?.id ?? `new ${app.characterId ?? app.project?.id ?? ''}`;
+  // svelte-ignore state_referenced_locally
+  let draft = $state(app.words || (app.drafts.get(place) ?? ''));
+  // Kept until it is sent, also when one goes to another page.
+  $effect(() => { if (draft.trim()) app.drafts.set(place, draft); else app.drafts.delete(place); });
   // svelte-ignore state_referenced_locally
   app.words = '';
   let images = $state<string[]>([]);
@@ -38,7 +42,11 @@
   const hears = $derived(!cannot && (app.model?.audioIn ?? false));
   /** A model for the chat is on its way. What is sent now waits for it. */
   const soon = $derived(!app.canChat && (app.models.find((m) => m.id === app.loading?.id)?.chats ?? false));
-  let waits = $state(false);
+  // svelte-ignore state_referenced_locally
+  let waits = $state(app.leaving.has(place));
+  $effect(() => { if (waits) app.leaving.add(place); else app.leaving.delete(place); });
+  /** What it waits for. Without the name nobody finds the chat that wants a yes or no. */
+  const before = $derived(app.asksIn ? text.waitsYes(app.chats.find((c) => c.id === app.asksIn)?.title || strings.chats.untitled) : text.waitsOther);
   /** No model for the chat is loaded. Sending then opens the list at the top of the page, which also leads to new ones. */
   const choosing = $derived(!app.canChat && !soon && app.status !== null);
   const canSend = $derived((app.canChat || soon || choosing) && !recording && !coming && (draft.trim() !== '' || images.length > 0 || sounds.length > 0 || files.length > 0));
@@ -152,9 +160,18 @@
   function send() {
     if (menu) return take(found[at]);
     if (!canSend || app.replying) return;
-    if (choosing) { note = ''; document.querySelector<HTMLElement>('[popovertarget=chat-model-menu]')?.click(); return; }
+    if (choosing) {
+      note = '';
+      const list = document.querySelector<HTMLElement>('[popovertarget=chat-model-menu]');
+      if (list) { list.click(); return; }
+      // Beside something from the library there is no such list. The model that made it is loaded, and then the message leaves by itself.
+      const by = app.chat?.messages.flatMap((m) => m.made ?? []).findLast((f) => f.by)?.by;
+      const model = app.models.find((m) => m.chats && m.name === by) ?? app.models.find((m) => m.chats && m.id === app.lastModel);
+      if (model) { waits = true; void app.load(model.id); } else { note = text.chooseFirst; document.querySelector<HTMLElement>('[popovertarget=model-menu]')?.click(); }
+      return;
+    }
     note = '';
-    if (!app.canChat) { waits = true; return; }
+    if (!app.canChat || app.answering) { waits = true; return; }
     waits = false;
     // "/short-mail berth 27" picks the skill and asks at once.
     const [, name, rest] = /^\/([\w-]+)\s+([\s\S]+)$/.exec(draft) ?? [];
@@ -168,6 +185,8 @@
     void app.send(words, { must: first, images: $state.snapshot(images), audio: $state.snapshot(sounds), files: files.map((f) => ({ name: f.name, text: f.text })) });
     files = [];
     draft = '';
+    // A new chat gets a field of its own, so this one goes before it could say that it is empty.
+    app.drafts.delete(place);
     images = [];
     sounds = [];
   }
@@ -180,7 +199,7 @@
 
   $effect(() => {
     if (!waits) return;
-    if (app.canChat) untrack(send); else if (!soon) waits = false;
+    if (app.canChat) { if (!app.answering) untrack(send); } else if (!soon) waits = false;
   });
 
   function key(event: KeyboardEvent) {
@@ -253,7 +272,7 @@
   <div class={['row', { tall }]}>
     <AddMenu none={app.model === null} {sees} {hears} texts={accept} onskill={() => open('/')} ontool={() => open('@')} onfiles={add} />
     <!-- svelte-ignore a11y_autofocus -->
-    <textarea bind:this={box} bind:value={draft} rows="1" aria-label={text.input} placeholder={hint} aria-expanded={menu} aria-controls={menu ? 'skill-list' : undefined} aria-activedescendant={menu ? `skill-${at}` : undefined} aria-autocomplete="list" role="combobox" autofocus onkeydown={key} onpaste={paste} oninput={() => (caret = box?.selectionStart ?? 0)} onselect={() => (caret = box?.selectionStart ?? 0)} onkeyup={() => (caret = box?.selectionStart ?? 0)} onclick={() => (caret = box?.selectionStart ?? 0)}></textarea>
+    <textarea data-message bind:this={box} bind:value={draft} rows="1" aria-label={text.input} placeholder={app.answering && !app.replying ? text.elsewhere : hint} aria-expanded={menu} aria-controls={menu ? 'skill-list' : undefined} aria-activedescendant={menu ? `skill-${at}` : undefined} aria-autocomplete="list" role="combobox" autofocus onkeydown={key} onpaste={paste} oninput={() => (caret = box?.selectionStart ?? 0)} onselect={() => (caret = box?.selectionStart ?? 0)} onkeyup={() => (caret = box?.selectionStart ?? 0)} onclick={() => (caret = box?.selectionStart ?? 0)}></textarea>
     <div class="tools">
     {#if hears}
       <button type="button" class={['plain', 'record', { on: recording }]} aria-label={recording ? text.stopRecording : text.record} title={recording ? text.stopRecording : text.record} onclick={toggleRecording}>
@@ -265,7 +284,7 @@
     </div>
   </div>
 </form>
-<p class={['note', { error: !coming && !waits, muted: waits }]} role="status">{coming ? strings.files.reading(coming) : waits ? text.waits : note}</p>
+<p class={['note', { error: !coming && !waits, muted: waits }]} role="status">{coming ? strings.files.reading(coming) : waits ? (app.canChat ? before : text.waits) : note}</p>
 
 <style>
   form { position: relative; container-type: inline-size; border: 1px solid var(--line-strong); border-radius: 26px; background: var(--surface); }

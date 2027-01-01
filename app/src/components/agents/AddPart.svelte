@@ -31,6 +31,7 @@
     ...(['files', 'web', 'console', 'sums'] as const).map((id) => ({ id, name: adding.groups[id][0], about: adding.groups[id][1], icon: ({ files: 'folder', web: 'globe', console: 'console', sums: 'sum' } as const)[id], items: own({ files: ['list_folder', 'search_files', 'read_file', 'open_media', 'write_file'], web: ['read_web_page'], console: ['run_command'], sums: ['calculate', 'current_time'] }[id]) })),
     ...(box?.servers ?? []).map((s) => ({ id: `mcp:${s.id}`, name: s.name, about: s.live.state === 'ready' ? text.toolCount(s.live.tools.length) : s.live.state === 'starting' ? adding.starting : text.server, icon: 'plug' as const, server: s.id, items: s.live.tools.filter((t) => !has(t.from, t.name)).map(itemOf) })),
     ...(box?.http.length ? [{ id: 'http', name: adding.web, about: text.toolCount(box.http.length), icon: 'api' as const, items: box.http.filter((t) => !has('http', t.name)).map((t) => itemOf({ from: 'http', name: t.name, description: t.description, risky: t.method !== 'GET' })) }] : []),
+    ...(box?.code.length ? [{ id: 'code', name: adding.code, about: text.toolCount(box.code.length), icon: 'console' as const, items: box.code.filter((t) => !has('code', t.name)).map((t) => itemOf({ from: 'code', name: t.name, description: t.description, risky: true })) }] : []),
   ]);
   const open = $derived(groups.find((g) => g.id === shown));
   const server = $derived(box?.servers.find((s) => s.id === open?.server));

@@ -14,7 +14,7 @@
   /** A longer one than the model knows makes no difference. */
   const lengths = $derived(CONTEXTS.filter((n) => n === now || !model.contextMax || n <= model.contextMax));
   /** Nothing is cut off in the middle. */
-  const busy = $derived(app.replying || app.talking || app.calling);
+  const busy = $derived(app.answering !== null || app.talking || app.calling || app.planner.runs.some((r) => r.state === 'running'));
   let menu: HTMLElement;
   function pick(context: number) {
     menu.hidePopover();
@@ -34,7 +34,8 @@
 </div>
 
 <style>
-  .opener { height: 26px; min-height: 0; gap: 8px; padding: 0 6px 0 8px; margin: 0 -6px 0 -8px; border: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+  /* Its ground reaches a little over the words on both sides, so it must be wider than its place. */
+  .opener { max-width: none; height: 26px; min-height: 0; gap: 8px; padding: 0 6px 0 8px; margin: 0 -6px 0 -8px; border: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
   .opener :global(svg) { margin-left: -4px; }
   .opener .muted { font-weight: 400; }
   .now { font-weight: 500; color: var(--action); }

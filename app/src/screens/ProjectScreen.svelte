@@ -44,8 +44,8 @@
 {#if asking}
   <Sheet title={text.sure(project.name)} close={text.close} width={440} onclose={() => (asking = false)}>
     {#if chats.length}
-      <label class={['way', { chosen: keep === 'keep' }]}><input type="radio" name="chats" value="keep" bind:group={keep} /><span>{text.keepChats(chats.length)}<span class="muted">{text.keepHelp}</span></span></label>
-      <label class={['way', { chosen: keep === 'delete' }]}><input type="radio" name="chats" value="delete" bind:group={keep} /><span>{text.dropChats}<span class="muted">{text.dropHelp}</span></span></label>
+      <label class={['way', { chosen: keep === 'keep' }]}><input type="radio" name="chats" value="keep" bind:group={keep} /><span>{text.keepChats(chats.length)}<span class="muted">{text.keepHelp(chats.length)}</span></span></label>
+      <label class={['way', { chosen: keep === 'delete' }]}><input type="radio" name="chats" value="delete" bind:group={keep} /><span>{text.dropChats(chats.length)}<span class="muted">{text.dropHelp}</span></span></label>
     {/if}
     <p class="muted">{text.diskHelp}</p>
     {#snippet foot()}<button type="button" onclick={() => (asking = false)}>{text.cancel}</button><button type="button" class="danger" onclick={() => { asking = false; void app.removeProject(project.id, keep); }}>{text.delete}</button>{/snippet}

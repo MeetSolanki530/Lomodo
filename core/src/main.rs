@@ -6,6 +6,8 @@ mod farewell;
 mod folder;
 mod job;
 mod look;
+mod notice;
+mod print;
 mod service;
 mod sign;
 mod startup;

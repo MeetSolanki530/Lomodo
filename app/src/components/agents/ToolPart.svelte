@@ -50,7 +50,7 @@
       {:else}<p class="muted">{text.nothing}</p>{/each}
     {/if}
   {/snippet}
-  {#snippet tabs()}<span class="kind muted">{server?.name ?? text.from[use.from as 'own' | 'http' | 'skill'] ?? text.server}</span>{#if use.from === 'skill'}<button class="opener" onclick={() => { studio.opened = null; studio.app.skill = use.name; studio.app.screen = 'skills'; }}>{text.skillPage}</button>{:else}<button class="primary opener" disabled={!ready} title={folderMissing ? text.folderFirst : 'Ctrl+Enter'} onclick={run}><Icon name="play" />{text.runStep}</button>{/if}{/snippet}
+  {#snippet tabs()}<span class="kind muted">{server?.name ?? text.from[use.from as 'own' | 'http' | 'code' | 'skill'] ?? text.server}</span>{#if use.from === 'skill'}<button class="opener" onclick={() => { studio.opened = null; studio.app.skill = use.name; studio.app.screen = 'skills'; }}>{text.skillPage}</button>{:else}<button class="primary opener" disabled={!ready} title={folderMissing ? text.folderFirst : 'Ctrl+Enter'} onclick={run}><Icon name="play" />{text.runStep}</button>{/if}{/snippet}
   {#snippet settings()}
     <div class="scroll sheet">
       <p data-content>{info?.description ?? server?.live.error ?? ''}</p>

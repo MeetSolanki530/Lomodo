@@ -9,7 +9,7 @@
 
 <style>
   .tag { display: inline-block; flex: none; padding: 0 7px; border: 1px solid currentColor; border-radius: 4px; font-size: 12px; font-weight: 400; line-height: 18px; white-space: nowrap; vertical-align: 1px; }
-  .gpu { color: var(--gpu); }
-  .split { color: var(--spill); }
+  .gpu { color: var(--gpu-text); }
+  .split { color: var(--spill-text); }
   .none { color: var(--danger); }
 </style>

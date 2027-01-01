@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import type { App } from '../lib/app.svelte.ts';
   import type { Project } from '../lib/backend/types.ts';
   import { accept, readText } from '../lib/reading.ts';
@@ -12,11 +13,18 @@
   /** Green, amber and red mean something else in this app. */
   const colours = ['#5b8fd6', '#a878d0', '#3f9fab', '#cf6fa4', '#b07a4e', '#8a918c'];
   // svelte-ignore state_referenced_locally
-  let name = $state(project?.name ?? '');
+  const key = `project ${project?.id ?? 'new'}`;
+  /** Left by mistake, such as by a click beside the window. Cancel throws it away. */
   // svelte-ignore state_referenced_locally
-  let colour = $state(project?.colour ?? colours[app.projects.length % colours.length]!);
+  const left = app.forms.get(key) as { name: string; colour: string; instructions: string } | undefined;
   // svelte-ignore state_referenced_locally
-  let instructions = $state(project?.instructions ?? '');
+  let name = $state(left?.name ?? project?.name ?? '');
+  // svelte-ignore state_referenced_locally
+  let colour = $state(left?.colour ?? project?.colour ?? colours[app.projects.length % colours.length]!);
+  // svelte-ignore state_referenced_locally
+  let instructions = $state(left?.instructions ?? project?.instructions ?? '');
+  $effect(() => { if (name !== (project?.name ?? '') || instructions !== (project?.instructions ?? '')) app.forms.set(key, { name, colour, instructions }); else app.forms.delete(key); });
+  function drop() { onclose(); void tick().then(() => app.forms.delete(key)); }
   let files = $state.raw<File[]>([]);
   let notes = $state<string[]>([]);
   let busy = $state(false);
@@ -35,8 +43,9 @@
       files = [];
       onmade?.(next.id);
       app.toasts.tell(strings.toasts.saved(next.name));
-      if (notes.length) app.problem = notes.join(' ');
-      onclose();
+      // Not as the problem of a page, because this leads to another page, which would hide it.
+      if (notes.length) app.toasts.tell(notes.join(' '), 'error');
+      drop();
     }
     busy = false;
   }
@@ -50,16 +59,19 @@
     {#if !project}
       <!-- svelte-ignore a11y_no_static_element_interactions (the button does the same) -->
       <div class="drop" ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); add(e.dataTransfer?.files ?? []); }}>
-        <Icon name="folder" /><p>{#if files.length}<span data-content>{files.map((f) => f.name).join(', ')}</span>{:else}<span>{text.drop}</span><span class="muted">{text.kinds}</span>{/if}</p><button type="button" onclick={() => picker!.click()}>{text.choose}</button>
+        <Icon name="folder" /><p>{#if files.length}<span class="picked" data-content>{#each files as file (file.name)}<button type="button" title={text.takeOut(file.name)} aria-label={text.takeOut(file.name)} onclick={() => (files = files.filter((f) => f !== file))}><span>{file.name}</span><Icon name="close" /></button>{/each}</span>{:else}<span>{text.drop}</span><span class="muted">{text.kinds}</span>{/if}</p><button type="button" onclick={() => picker!.click()}>{text.choose}</button>
       </div>
       <input bind:this={picker} type="file" multiple hidden {accept} onchange={() => { add(picker!.files ?? []); picker!.value = ''; }} />
     {/if}
   </form>
-  {#snippet foot()}<button type="button" onclick={onclose}>{text.cancel}</button><button class="primary" form="project" disabled={!name.trim() || busy}>{project ? text.save : text.make}</button>{/snippet}
+  {#snippet foot()}<button type="button" onclick={drop}>{text.cancel}</button><button class="primary" form="project" disabled={!name.trim() || busy}>{project ? text.save : text.make}</button>{/snippet}
 </Sheet>
 
 <style>
   form { display: grid; gap: 16px; }
+  .picked { display: flex; flex-wrap: wrap; gap: 6px; }
+  .picked button { max-width: 100%; min-height: 28px; padding: 0 6px 0 10px; gap: 4px; font-size: 13px; }
+  .picked span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   legend { padding: 0; margin-bottom: 5px; font-size: 13px; color: var(--muted); }
   .colours { display: flex; flex-wrap: wrap; gap: 8px; }
   .colours label { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 4px; }

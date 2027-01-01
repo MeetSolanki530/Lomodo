@@ -15,7 +15,9 @@
   const border = (one: Element | null) => one?.closest('[role=separator]') ?? null;
 
   function show() {
-    if (!owner?.isConnected) return hide();
+    // The menu of this button is open and says more.
+    const menu = owner?.getAttribute('popovertarget');
+    if (!owner?.isConnected || (menu && document.getElementById(menu)?.matches(':popover-open'))) return hide();
     box.showPopover();
     const at = owner.getBoundingClientRect();
     const { width, height } = box.getBoundingClientRect();

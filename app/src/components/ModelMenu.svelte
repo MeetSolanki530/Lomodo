@@ -94,7 +94,7 @@
   .menu.page[popover] { position-area: bottom span-right; margin: 6px 0; }
   .opener.page { min-width: 0; font-size: 16px; font-weight: 600; }
   .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  ul { list-style: none; margin: 0; padding: 0; max-height: 45vh; overflow-y: auto; scrollbar-gutter: stable; scrollbar-width: thin; }
+  ul { list-style: none; margin: 0; padding: 0; max-height: 45vh; overflow-y: auto; scrollbar-gutter: stable; }
   li { position: relative; }
   .row { display: grid; grid-template-columns: 16px minmax(0, 1fr) 50px 58px 44px; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 3px 10px; text-align: left; }
   .voices .row { grid-template-columns: 16px minmax(0, 1fr) 118px 50px 58px 44px; }

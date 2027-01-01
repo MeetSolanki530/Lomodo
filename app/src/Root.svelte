@@ -28,18 +28,20 @@
   import ChatScreen from './screens/ChatScreen.svelte';
   import DecisionsScreen from './screens/DecisionsScreen.svelte';
   import DownloadsScreen from './screens/DownloadsScreen.svelte';
+  import LibraryScreen from './screens/LibraryScreen.svelte';
   import HistoryScreen from './screens/HistoryScreen.svelte';
   import ModelsScreen from './screens/ModelsScreen.svelte';
   import EmbeddingsScreen from './screens/EmbeddingsScreen.svelte';
   import TranscribeScreen from './screens/TranscribeScreen.svelte';
   import SpeechScreen from './screens/SpeechScreen.svelte';
+  import ImagesScreen from './screens/ImagesScreen.svelte';
   import TalkScreen from './screens/TalkScreen.svelte';
   import SettingsScreen from './screens/SettingsScreen.svelte';
   import ProjectScreen from './screens/ProjectScreen.svelte';
   import CharactersScreen from './screens/CharactersScreen.svelte';
   import SkillsScreen from './screens/SkillsScreen.svelte';
 
-  const screens = ['chat', 'talk', 'downloads', 'history', 'models', 'characters', 'agents', 'tools', 'skills', 'transcribe', 'speech', 'embeddings', 'decisions', 'api', 'settings'] as const;
+  const screens = ['chat', 'talk', 'downloads', 'history', 'models', 'characters', 'agents', 'tools', 'skills', 'transcribe', 'speech', 'images', 'embeddings', 'decisions', 'library', 'tasks', 'api', 'settings'] as const;
   const app = new App(createBackend());
   /** The logo comes together once for each window, and never for somebody who wants no movement. */
   let opening = $state(!sessionStorage.getItem('opened') && !matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -182,6 +184,9 @@
     {:else if app.screen === 'talk'}<TalkScreen {app} onback={() => (app.screen = before)} />
     {:else if app.screen === 'transcribe'}<TranscribeScreen {app} />
     {:else if app.screen === 'speech'}<SpeechScreen {app} />
+    {:else if app.screen === 'images'}<ImagesScreen {app} />
+    {:else if app.screen === 'library'}<LibraryScreen {app} />
+    {:else if app.screen === 'tasks'}{#await import('./screens/TasksScreen.svelte') then { default: TasksScreen }}<TasksScreen {app} />{/await}
     {:else if app.screen === 'embeddings'}<EmbeddingsScreen {app} />
     {:else if app.screen === 'decisions'}<DecisionsScreen {app} />
     {:else if app.screen === 'agents'}{#await import('./screens/AgentsScreen.svelte') then { default: AgentsScreen }}<AgentsScreen {app} />{/await}
@@ -202,7 +207,8 @@
  <div class="corner" {@attach corner}>
   <Toasts {app} />
   {#if !calling}<LoadBox {app} {folded} onfold={fold} />{/if}
-  {#if app.screen !== 'history' && !calling}<DownloadBox {app} {folded} onfold={fold} />{/if}
+  <!-- Both pages show it by themselves. -->
+  {#if app.screen !== 'history' && app.screen !== 'downloads' && !calling}<DownloadBox {app} {folded} onfold={fold} />{/if}
   {#if coming}<UpdateBox {app} {folded} onfold={fold} onhide={() => putAside(`${app.update.version} ready`)} />{/if}
  </div>
 </div>

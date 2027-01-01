@@ -53,7 +53,7 @@ export class Programs {
     const all = names.map((n) => this.skills.use(n)).flatMap(programsOf);
     // Models also write the short path that stands in the skill.
     const found = all.includes(wanted) ? [wanted] : all.filter((p) => p.slice(p.indexOf('/') + 1) === wanted);
-    if (found.length !== 1) throw new Error(`There is no program '${wanted.slice(0, 200)}'. These exist: ${all.join(', ') || 'none'}.`);
+    if (found.length !== 1) throw new Error(`There is no program '${wanted.slice(0, 200)}'. Available: ${all.join(', ') || 'none'}.`);
     const skill = skillIn(found[0]);
     const job: Job = { skill: this.skills.folderOf(skill), path: found[0]!.slice(skill.length + 1), args: list(input.arguments), input: typeof input.input === 'string' ? input.input : '', given, folder, save };
     const go = async (now: AbortSignal): Promise<string> => {

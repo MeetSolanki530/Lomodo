@@ -56,7 +56,7 @@
 {#if s}
   {#if !app.part}
     <div class="scroll"><ul class="parts" aria-label={strings.nav.settings}>
-      {#each PARTS as one, i (one)}<li><button class="plain" aria-label={text.parts[one]} aria-describedby={`about-${one}`} onclick={() => (app.part = one)}><Sign of={`settings/${one}`} wait={i * 60} /><span class="name">{text.parts[one]}<span class="muted" id={`about-${one}`}>{text.about[one]}</span></span><Icon name="right" /></button></li>{/each}
+      {#each PARTS as one (one)}<li><button class="plain" aria-label={text.parts[one]} aria-describedby={`about-${one}`} onclick={() => (app.part = one)}><Sign of={`settings/${one}`} /><span class="name">{text.parts[one]}<span class="muted" id={`about-${one}`}>{text.about[one]}</span></span><Icon name="right" /></button></li>{/each}
     </ul></div>
   {:else}<div class="topic">
   <header><button class="plain icon" aria-label={text.back} title={text.back} onclick={() => (app.part = '')}><Icon name="back" /></button><Sign of={`settings/${app.part}`} /><h1>{text.parts[app.part]}</h1></header>

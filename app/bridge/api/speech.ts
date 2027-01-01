@@ -44,7 +44,7 @@ export function wishOf(model: Pick<LocalModel, 'voice' | 'languages' | 'name'>, 
   if (!isReadable(input, knows) || (language !== null && !knows.includes(language))) throw new ApiError(400, 'language_not_supported', `${model.name} only reads ${knows.map(languageName).join(', ')}.`, 'input');
   const named = typeof voice === 'object' ? (voice as Item | null)?.id : voice;
   const speaker = speakerFor(kind, String(named ?? ''));
-  if (!speaker) throw new ApiError(400, 'voice_not_found', `There is no voice '${String(named)}'. These exist: ${speakersOf(kind).map((s) => s.id).join(', ')}.`, 'voice');
+  if (!speaker) throw new ApiError(400, 'voice_not_found', `There is no voice '${String(named)}'. Available: ${speakersOf(kind).map((s) => s.id).join(', ')}.`, 'voice');
   if (typeof speed !== 'number' || !(speed >= 0.25 && speed <= 4)) throw new ApiError(400, 'invalid_speed', "'speed' must be from 0.25 to 4.", 'speed');
   if (speed !== 1 && !kindOfVoice(kind).speed) throw new ApiError(400, 'speed_not_supported', `${model.name} has only one speed. Leave out 'speed'.`, 'speed');
   return { text: input, voice: speaker.id, speed };

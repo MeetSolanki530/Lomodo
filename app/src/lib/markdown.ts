@@ -42,7 +42,8 @@ const speaker = new Marked(settings, formulas((text, whole) => hold(` ${say(text
 
 function convert(marked: Marked, markdown: string): string {
   drawn = [];
-  const html = purifier.sanitize(marked.parse(markdown) as string, {
+  // Models write narrow spaces, which are hardly to be seen in the fonts of this app.
+  const html = purifier.sanitize(marked.parse(markdown.replace(/[\u2009\u202f]/g, '\u00a0')) as string, {
     ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'del', 'code', 'pre', 'ul', 'ol', 'li', 'blockquote', 'a', 'hr',
       'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
     ALLOWED_ATTR: ['href', 'start', 'align'],
@@ -88,4 +89,16 @@ export function settle(source: string): string {
     line = line.endsWith('**') && (open.match(/\*\*/g)?.length ?? 0) % 2 === 0 ? open : `${open}**`;
   }
   return before + line;
+}
+
+/** The parts of a document with their place in its text, so that one of them can be changed. One part for all of it when they cannot be told apart. */
+export function blocksOf(markdown: string): { text: string; start: number; end: number }[] {
+  const all = [{ text: markdown, start: 0, end: markdown.length }];
+  // The library counts other line ends and tabs in its own way.
+  if (/[\r\t]/.test(markdown)) return all;
+  const tokens = reader.lexer(markdown);
+  // Links that are explained at the end belong to all parts.
+  if (Object.keys(tokens.links).length || tokens.map((t) => t.raw).join('') !== markdown) return all;
+  let at = 0;
+  return tokens.flatMap(({ type, raw }) => { const start = at; at += raw.length; return type === 'space' ? [] : [{ text: raw, start, end: at }]; });
 }

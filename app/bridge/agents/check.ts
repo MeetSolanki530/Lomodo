@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import type { Agent, HttpTool, McpServer } from '../../src/lib/backend/agents.ts';
+import { functionsIn, signatureOf } from '../../src/lib/agents/functions.ts';
+import type { Agent, CodeTool, HttpTool, McpServer } from '../../src/lib/backend/agents.ts';
 
 export const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const TOOL_NAME = /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/;
@@ -53,10 +54,25 @@ export function checkServer(server: McpServer) {
   if (server.url ? !/^https?:\/\/\S+$/.test(server.url) : !server.command?.trim()) wrong('Give the command that starts the server, or its address.');
 }
 
-export function checkHttpTool(tool: HttpTool, others: HttpTool[]) {
+type Named = Pick<HttpTool, 'id' | 'name' | 'description'>;
+/** What counts for every tool of the user. */
+function checkTool(tool: Named, others: Named[]) {
   if (!TOOL_NAME.test(tool.name)) wrong('The name can have letters, digits and _, and starts with a letter.');
-  if (others.some((t) => t.id !== tool.id && t.name === tool.name)) wrong(`Another tool is already called ${tool.name}.`);
+  if (others.some((t) => t.id !== tool.id && t.name.toLowerCase() === tool.name.toLowerCase())) wrong(`Another tool is already called ${tool.name}.`);
   if (!tool.description.trim()) wrong('Describe what it does. The model decides by this text when to use it.');
+}
+export function checkCodeTool(tool: CodeTool, others: Named[]) {
+  checkTool(tool, others);
+  if (tool.language !== 'python' && tool.language !== 'node') wrong('A function is written in Python or JavaScript.');
+  if (!tool.code.trim()) wrong('Write the function, or open a file with it.');
+  if (tool.code.length > 200_000) wrong('The code is too long. 200,000 letters are possible.');
+  const all = functionsIn(tool.language, tool.code);
+  if (!all.includes(tool.name)) wrong(all.length ? `The code has no function ${tool.name}. It has: ${all.slice(0, 8).join(', ')}. Name the tool like the function that is to be called.` : `The code has no function yet. Begin one with: ${tool.language === 'python' ? `def ${tool.name}(…):` : `function ${tool.name}(…) {`}`);
+  if (!signatureOf(tool.language, tool.code, tool.name)) wrong(`The brackets of ${tool.name}(…) are not closed.`);
+}
+
+export function checkHttpTool(tool: HttpTool, others: Named[]) {
+  checkTool(tool, others);
   // A model may fill in values, but never choose where the request goes.
   if (!/^https?:\/\/[^/{}?#\s]+([/?#]\S*)?$/.test(tool.url)) wrong('The address must start with http:// or https://, with values only after the name of the site.');
   for (const { name } of tool.values) if (!VALUE_NAME.test(name)) wrong(`'${name}' is no name for a value. Use letters, digits and _.`);

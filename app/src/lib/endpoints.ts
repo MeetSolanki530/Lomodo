@@ -1,8 +1,8 @@
 import type { Model } from './backend/types.ts';
 
-export type EndpointId = 'voices' | 'characters' | 'makeCharacter' | 'character' | 'removeCharacter' | 'skills' | 'makeSkill' | 'skill' | 'removeSkill' | 'agents' | 'makeAgent' | 'runAgent' | 'runs' | 'run' | 'approve' | 'chat' | 'responses' | 'response' | 'removeResponse' | 'messages' | 'countTokens' | 'embeddings' | 'decide' | 'upload' | 'files' | 'file' | 'removeFile' | 'speech' | 'transcription' | 'realtime' | 'models' | 'model';
+export type EndpointId = 'voices' | 'characters' | 'makeCharacter' | 'character' | 'removeCharacter' | 'skills' | 'makeSkill' | 'skill' | 'removeSkill' | 'agents' | 'makeAgent' | 'runAgent' | 'runs' | 'run' | 'approve' | 'chat' | 'responses' | 'response' | 'removeResponse' | 'messages' | 'countTokens' | 'embeddings' | 'decide' | 'upload' | 'files' | 'file' | 'removeFile' | 'speech' | 'transcription' | 'realtime' | 'image' | 'editImage' | 'models' | 'model';
 /** What the loaded model must be able to do. */
-export type Need = 'chats' | 'embeds' | 'decides' | 'speaks' | 'talks' | 'hears';
+export type Need = 'chats' | 'embeds' | 'decides' | 'speaks' | 'talks' | 'hears' | 'draws';
 export interface Endpoint {
   id: EndpointId;
   method: 'GET' | 'POST' | 'DELETE';
@@ -22,7 +22,7 @@ export const angry = { type: 'noul', instructions: 'Is this customer losing pati
 const messages = [{ role: 'user', content: question }];
 
 /** The whole public API, in the order of the page. */
-export const groups: { id: 'agents' | 'text' | 'anthropic' | 'numbers' | 'decisions' | 'sound' | 'characters' | 'skills' | 'files' | 'list'; endpoints: Endpoint[] }[] = [
+export const groups: { id: 'agents' | 'text' | 'anthropic' | 'numbers' | 'decisions' | 'sound' | 'images' | 'characters' | 'skills' | 'files' | 'list'; endpoints: Endpoint[] }[] = [
   { id: 'text', endpoints: [
     { id: 'chat', method: 'POST', path: '/chat/completions', need: 'chats', body: (model) => ({ model, messages }),
       fields: { 'messages*': 'list', model: 'string', stream: 'boolean', max_tokens: 'number', temperature: 'number', skills: 'list', tools: 'list', tool_choice: 'string or object', parallel_tool_calls: 'boolean', response_format: 'object', chat_template_kwargs: 'object' } },
@@ -63,6 +63,12 @@ export const groups: { id: 'agents' | 'text' | 'anthropic' | 'numbers' | 'decisi
       fields: { 'file*': 'file', model: 'string', response_format: 'string', 'timestamp_granularities[]': 'string', language: 'string', prompt: 'string', stream: 'boolean', temperature: 'number' } },
     { id: 'realtime', method: 'GET', path: '/realtime', need: 'talks', fields: {}, body: () => ({}) },
   ] },
+  { id: 'images', endpoints: [
+    { id: 'image', method: 'POST', path: '/images/generations', need: 'draws', body: (model) => ({ model, prompt: 'A red bicycle leaning on a blue garden door, morning light, photo', size: 'auto' }),
+      fields: { 'prompt*': 'string', model: 'string', n: 'number', size: 'string', quality: 'string', steps: 'number', guidance: 'number', negative_prompt: 'string', seed: 'number', output_format: 'string', output_compression: 'number', stream: 'boolean', partial_images: 'number' } },
+    { id: 'editImage', method: 'POST', path: '/images/edits', need: 'draws', body: (model) => ({ model, prompt: 'The same scene in deep snow', image: 'data:image/png;base64,PICTURE', strength: 0.6 }),
+      fields: { 'prompt*': 'string', 'image*': 'file', mask: 'file', strength: 'number', model: 'string', size: 'string', n: 'number', quality: 'string', steps: 'number', guidance: 'number', negative_prompt: 'string', seed: 'number', output_format: 'string' } },
+  ] },
   { id: 'characters', endpoints: [
     { id: 'characters', method: 'GET', path: '/characters', fields: {} },
     { id: 'makeCharacter', method: 'POST', path: '/characters', body: () => ({ name: 'Captain Ada', who: 'Captain of a steamer in 1880. Knows nothing that came after her time.', manner: 'Short, dry sentences.', first_message: 'The barometer has dropped since noon. What do you want to know?', examples: [{ user: 'Is a red sky bad?', character: 'In the morning, aye. I lost a good hat to a red dawn off Lisbon.' }] }),
@@ -94,5 +100,5 @@ export const writesSpeech = (model: Model) => model.audioIn && (model.chats || m
 export function can(need: Need | undefined, model: Model | null | undefined): boolean {
   if (!need) return true;
   if (!model) return false;
-  return { chats: model.chats, embeds: model.embeds, decides: model.decides, speaks: model.audioOut, talks: model.audioOut && model.chats, hears: writesSpeech(model) }[need];
+  return { chats: model.chats, embeds: model.embeds, decides: model.decides, speaks: model.audioOut, talks: model.audioOut && model.chats, hears: writesSpeech(model), draws: false }[need];
 }

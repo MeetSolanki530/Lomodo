@@ -37,6 +37,10 @@ export class Dictation {
   #before: string | null = null;
   #coming: Promise<LocalModel> | null = null;
   #closed = false;
+  /** Counts up when it is switched off. What began before is no longer wanted. */
+  #round = 0;
+  /** The model is on its way out of the memory. */
+  #leaving: Promise<void> = Promise.resolve();
   #told = '';
   /** The speech model that was wanted at the last look at the settings. */
   #chosen = '';
@@ -92,8 +96,10 @@ export class Dictation {
     const model = this.#writer();
     const before = this.#before;
     this.#before = null;
-    // It may still be on its way into the memory.
-    if (model && !this.#closed) void Promise.resolve(this.#coming).catch(() => {}).then(() => (this.#child || this.#closed ? undefined : this.desk.leave(model.id, before))).catch(() => {});
+    // Whoever switches it on again right away begins anew, and does not wait for what was stopped here.
+    this.#coming = null;
+    this.#round++;
+    if (model && !this.#closed) this.#leaving = this.desk.leave(model.id, before).catch(() => {});
   }
 
   #stop() { const child = this.#child; [this.#child, this.#follow, this.#told] = [null, null, '']; child?.kill(); }
@@ -158,19 +164,27 @@ export class Dictation {
     return this.#child && this.#writer() && this.#writer()!.id !== model.id ? this.#ready() : model;
   }
   #bring(): Promise<LocalModel> {
-    return (this.#coming ??= (async () => {
+    if (this.#coming) return this.#coming;
+    const round = this.#round;
+    const off = () => { if (round !== this.#round) throw new Error(text.switchedOff); };
+    const coming: Promise<LocalModel> = (async () => {
       const model = this.#writer();
       if (!model) throw new Missing(text.getModel);
+      // Switched off and on again at once: until it is out, it would still look as if it were there.
+      await this.#leaving;
+      off();
       // An answer is finished first.
-      for (let left = 300; this.desk.busy() && this.desk.loaded() !== model.id && left; left--) await new Promise((done) => setTimeout(done, 200));
+      for (let left = 300; this.desk.busy() && this.desk.loaded() !== model.id && left; left--) { await new Promise((done) => setTimeout(done, 200)); off(); }
       if (this.desk.busy() && this.desk.loaded() !== model.id) throw new Error(text.busy);
       const now = this.desk.current();
       // A speech model that was chosen before is not what the person chats with.
       if (now && now !== model.id && !this.desk.models().find((m) => m.id === now)?.transcribes) this.#before = now;
       if (this.desk.loaded() !== model.id) await this.desk.load(model.id);
+      off();
       this.tell();
       return model;
-    })().finally(() => { this.#coming = null; }));
+    })().finally(() => { if (this.#coming === coming) this.#coming = null; });
+    return (this.#coming = coming);
   }
 
   #fail(error: unknown) { this.#show(error instanceof Missing ? text.noModel : text.failed, error instanceof Error ? error.message : String(error)); }

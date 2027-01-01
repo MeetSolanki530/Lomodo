@@ -5,12 +5,13 @@
   import { strings } from '../lib/strings.ts';
   import Face from './Face.svelte';
   import Icon from './Icon.svelte';
+  import Mark from './Mark.svelte';
 
   /** A chat or a call in the side panel. Its buttons lie over the end of the name, so nothing moves. */
   let { app, chat, inner = false, onopen }: { app: App; chat: ChatSummary; /** Below its project. */ inner?: boolean; onopen: () => void } = $props();
   const text = strings.chats;
   const move = strings.projects;
-  let asking = $state(false);
+  const asking = $derived(app.deleting === chat.id);
   let naming = $state(false);
   let menu = $state<HTMLElement>();
   const who = $derived(chat.character ? app.characters.find((c) => c.id === chat.character) : undefined);
@@ -35,18 +36,18 @@
 <li class={{ open: here, inner }}>
   {#if asking}
     <div class="ask" role="group" aria-label={text.sure}>
-      <p>{text.sure}</p>
-      <button class="danger" onclick={() => { asking = false; void app.removeChat(chat.id); }}>{text.remove}</button>
-      <button onclick={() => (asking = false)}>{text.keep}</button>
+      <p data-content>{text.sureOf(chat.title)}</p>
+      <button class="danger" onclick={() => void app.removeChat(chat.id)}>{text.remove}</button>
+      <button onclick={() => (app.deleting = null)}>{text.keep}</button>
     </div>
   {:else if naming}
     <input class="name" aria-label={text.name} maxlength="100" value={chat.title} {@attach select} onkeydown={key} onblur={(e) => save(e.currentTarget.value)} />
   {:else}
-    <button class="plain title" data-content aria-current={here ? 'true' : undefined} onclick={() => { if (chat.call) app.openCall(chat.id); else void app.openChat(chat.id); onopen(); }} title={who ? `${chat.title}, ${who.name}` : chat.title}><span class="words">{chat.title || text.untitled}</span>{#if who}<span class="tag"><Face character={who} size={18} /><span class="hidden-label">{who.name}</span></span>{:else if chat.call}<span class="tag call"><Icon name="phone" /><span class="hidden-label">{strings.talk.call}</span>{clock(chat.call.seconds)}</span>{/if}</button>
+    <button class="plain title" data-content aria-current={here ? 'true' : undefined} onclick={() => { if (chat.call) app.openCall(chat.id); else void app.openChat(chat.id); onopen(); }} title={who ? `${chat.title}, ${who.name}` : chat.title}>{#if app.answering === chat.id && !here}<span class="answers" title={text.answers}><Mark size={16} does="thinks" /></span>{/if}<span class="words">{chat.title || text.untitled}</span>{#if who}<span class="tag"><Face character={who} size={18} /><span class="hidden-label">{who.name}</span></span>{:else if chat.call}<span class="tag call"><Icon name="phone" /><span class="hidden-label">{strings.talk.call}</span>{clock(chat.call.seconds)}</span>{/if}</button>
     <span class="tools">
       {#if app.projects.length && !who && !chat.call}<button class="plain icon" aria-label={move.moveOf(chat.title)} title={move.move} popovertarget="move-{chat.id}"><Icon name="project" /></button>{/if}
       <button class="plain icon" aria-label={`${text.rename}: ${chat.title}`} title={text.rename} onclick={() => (naming = true)}><Icon name="edit" /></button>
-      <button class="plain icon" aria-label={`${text.remove}: ${chat.title}`} title={text.remove} onclick={() => (asking = true)}><Icon name="remove" /></button>
+      <button class="plain icon" aria-label={`${text.remove}: ${chat.title}`} title={text.remove} onclick={() => (app.deleting = chat.id)}><Icon name="remove" /></button>
     </span>
     <div id="move-{chat.id}" class="menu" popover aria-label={move.moveOf(chat.title)} bind:this={menu}>
       <p class="muted">{move.move}</p>
@@ -60,7 +61,9 @@
   li { position: relative; display: flex; border-radius: 4px; }
   li:hover { background: var(--hover); }
   li.open { background: var(--selected); }
+  li.open .title { font-weight: 650; }
   .title { flex: 1; min-width: 0; display: flex; align-items: center; padding: 4px 11px; border: 0; text-align: left; }
+  .answers { flex: none; display: grid; margin-right: 7px; }
   .words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* Whose chat it is. It makes room for the buttons. */
   .tag { flex: none; display: grid; place-items: center; height: 24px; margin-left: auto; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 12px; }

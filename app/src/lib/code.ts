@@ -18,11 +18,17 @@ export function colour(code: string, language: string): string {
   return html;
 }
 
+/** A page or drawing that can be looked at, and not only a few lines of one. */
+export function viewable(code: string, language: string): 'html' | 'svg' | '' {
+  if (/^\s*<svg\b[\s\S]*<\/svg>\s*$/i.test(code)) return 'svg';
+  return /^html?$/.test(language) && /<(?:!doctype|html|body|style|script)\b/i.test(code) ? 'html' : '';
+}
+
 /** A block of code with the name of its language, colours, and a button that copies it. */
 export function drawCode(code: string, info = ''): string {
   const language = (/^[\w+#.-]+/.exec(info.trim())?.[0] ?? '').toLowerCase();
   const name = hljs.getLanguage(language)?.name?.split(',')[0] ?? language;
-  return `<div class="code"><div class="head"><span>${escape(name)}</span><button type="button" class="plain" data-copy>${strings.chat.copyCode}</button></div><pre tabindex="0"><code>${colour(code, language)}</code></pre></div>`;
+  return `<div class="code"><div class="head"><span>${escape(name)}</span>${viewable(code, language) ? `<button type="button" class="plain" data-view="${viewable(code, language)}">${strings.artifacts.viewCode}</button>` : ''}<button type="button" class="plain" data-copy>${strings.chat.copyCode}</button></div><pre tabindex="0"><code>${colour(code, language)}</code></pre></div>`;
 }
 
 /** Copies the block whose button was pressed. */

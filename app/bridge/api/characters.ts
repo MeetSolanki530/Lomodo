@@ -87,7 +87,7 @@ export class CharacterApi {
     const known = [...Object.keys(names), 'examples', 'starters', 'model', 'temperature'];
     const strange = Object.keys(body).find((k) => !known.includes(k) && !['object', 'updated_at'].includes(k));
     if (strange) wrong(`'${strange}' is not a field of a character. These are: ${known.join(', ')}.`, strange);
-    for (const [field, to] of Object.entries(names)) if (field in body) { const v = body[field] ?? ''; if (typeof v !== 'string') wrong(`'${field}' must be a text.`, field); next[to] = v as string; }
+    for (const [field, to] of Object.entries(names)) if (field in body) { const v = body[field] ?? ''; if (typeof v !== 'string') wrong(`'${field}' must be text.`, field); next[to] = v as string; }
     if ('examples' in body) next.examples = list(body.examples).map((e) => { if (typeof e?.user !== 'string' || typeof e.character !== 'string') wrong("Each example needs 'user' and 'character'.", 'examples'); return { you: e.user as string, they: e.character as string }; });
     if ('starters' in body) next.starters = list(body.starters).map(String);
     if ('temperature' in body) next.temperature = body.temperature === null ? null : Number(body.temperature);

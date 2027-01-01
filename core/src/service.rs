@@ -82,6 +82,12 @@ impl Service {
                 if line == "folder" {
                     crate::folder::ask(&app);
                 }
+                if let Some(notice) = line.strip_prefix("notice ") {
+                    crate::notice::show(&app, notice);
+                }
+                if let Some(job) = line.strip_prefix("print ") {
+                    crate::print::make(&app, job);
+                }
                 if let Some(file) = line.strip_prefix("install ") {
                     crate::update::install(&app, file);
                 }

@@ -54,7 +54,7 @@
     <ol role="log" aria-label={text.name} data-content>
       {#each shown as line (line.id)}<li class={line.level}><time>{time(line.at)}</time><span class="from">{text.sources[line.from]}</span><span class="text">{line.text}</span></li>{/each}
     </ol>
-    {#if !shown.length}<p class="muted">{lines.length ? text.nothing : text.quiet}</p>{/if}
+    {#if !shown.length}<p class="muted">{lines.some((line) => line.id > emptied) ? text.nothing : text.quiet}</p>{/if}
   </div>
   {#if !follow}<button class="newest" onclick={() => { follow = true; if (view) view.scrollTop = view.scrollHeight; }}><Icon name="down" />{text.newest}</button>{/if}
 </div>
@@ -66,6 +66,7 @@
   input[type='search'] { flex: 1 1 140px; min-width: 0; max-width: 300px; height: 30px; font-size: 14px; }
   .end { display: flex; align-items: center; gap: 2px; margin-left: auto; }
   .end button { min-height: 28px; font-size: 14px; }
+  .end :global(button.icon) { border-color: transparent; }
   [aria-pressed='true'] { background: var(--selected); }
   .view { flex: 1; padding: 6px 0 10px; }
   .view p { padding: 10px 16px; }

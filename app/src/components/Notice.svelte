@@ -32,8 +32,8 @@
   .head :global(.icon + .icon) { margin-left: -8px; }
   .sign { flex: none; display: grid; color: var(--muted); }
   .sign :global(svg) { width: 16px; height: 16px; }
-  .gpu .sign { color: var(--gpu); }
-  .cpu .sign { color: var(--spill); }
+  .gpu .sign { color: var(--gpu-text); }
+  .cpu .sign { color: var(--spill-text); }
   .error, .error .sign { color: var(--danger); }
   .words { flex: 1; min-width: 0; max-height: 40vh; overflow: auto; overflow-wrap: anywhere; text-wrap-style: balance; }
   .head > :global(button) { flex: none; min-height: 30px; font-size: 14px; }

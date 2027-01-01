@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { randomBytes } from 'node:crypto';
 import { engineFacts, memoryOf } from '../../bridge/engine/facts.ts';
+import { PICTURES, PictureProgram } from '../../bridge/media/program.ts';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -32,7 +33,7 @@ afterEach(async () => {
 describe('home folder', () => {
   it('has one subfolder per job', () => {
     folders(home);
-    expect(readdirSync(home).sort()).toEqual(['box', 'data', 'engine', 'logs', 'models', 'skills']);
+    expect(readdirSync(home).sort()).toEqual(['box', 'data', 'engine', 'library', 'logs', 'models', 'skills']);
   });
 });
 
@@ -69,7 +70,7 @@ describe('GGUF', () => {
     const data = testModel('Tiny');
     expect(parseGguf(data)).toMatchObject({ 'general.name': 'Tiny', 'llama.context_length': 32768, 'general.license': 'mit' });
     for (let end = 24; end < data.length; end += 7) expect(() => parseGguf(data.subarray(0, end))).not.toThrow();
-    expect(() => parseGguf(Buffer.from('nope, not a model file'))).toThrow('not a GGUF');
+    expect(() => parseGguf(Buffer.from('nope, not a model file'))).toThrow('n’t a GGUF');
   });
   it.each([['Qwen3.5-4B-Q4_K_M.gguf', 'Q4_K_M'], ['a-UD-IQ2_XXS.gguf', 'UD-IQ2_XXS'], ['a.f16.gguf', 'F16'], ['plain.gguf', '']])(
     'finds the compression in %s', (name, quant) => expect(quantOf(name)).toBe(quant));
@@ -165,7 +166,7 @@ describe('Library', () => {
     closers.push(() => hub.close());
     const l = new Library(() => home, () => {}, hub.url, 6, undefined, () => 5000);
     await l.download('maker/Full-GGUF', 'Full-Q4_0.gguf', false);
-    await vi.waitFor(() => expect(l.downloads()[0]).toMatchObject({ state: 'failed', error: expect.stringMatching(/^There is not enough room on \w:/) }));
+    await vi.waitFor(() => expect(l.downloads()[0]).toMatchObject({ state: 'failed', error: expect.stringMatching(/^There isn’t enough room on \w:/) }));
   });
 
   it('deletes a damaged download and says so', async () => {
@@ -229,7 +230,7 @@ describe('Library', () => {
     expect((await l.repoFiles('b/Mixed')).files.map((f) => f.path)).toEqual(['m-Q8_0.gguf']);
     for (const id of ['b/In-folders', 'b/Eyes-only', 'b/Whisper', 'b/Deaf', 'b/Foreign-helper', 'b/New-helper', 'b/Unknown', 'b/Unknown-decider']) {
       expect((await l.repoFiles(id)).files, id).toEqual([]);
-      await expect(l.download(id, 'm-Q8_0.gguf', true)).rejects.toThrow('cannot run here');
+      await expect(l.download(id, 'm-Q8_0.gguf', true)).rejects.toThrow('can’t run here');
     }
     // The sound file comes along, also when nobody asks for it.
     expect(await l.repoFiles('a/Ears-GGUF')).toMatchObject({ transcribes: true, helper: { audioIn: true, vision: false } });
@@ -254,9 +255,22 @@ describe('Library', () => {
   });
   it('knows the model types of the engine in the installer', () => expect(listedFor, 'run node scripts/supported.mjs').toBe(RELEASE));
 
+  it('downloads a file once, however often somebody presses', async () => {
+    const hub = await startHub('maker/Tiny-GGUF', [{ path: 'Tiny-Q8_0.gguf', data: testModel('Tiny', 900_000) }], 60);
+    closers.push(() => hub.close());
+    const own = new Library(() => home, () => {}, hub.url);
+    await Promise.all([1, 2, 3, 4].map(() => own.download('maker/Tiny-GGUF', 'Tiny-Q8_0.gguf', false)));
+    expect(own.downloads()).toHaveLength(1);
+    await vi.waitFor(() => expect(own.downloads()[0]).toMatchObject({ state: 'done' }), { timeout: 10_000 });
+    expect(readdirSync(join(home, 'Tiny-GGUF'))).toEqual(['Tiny-Q8_0.gguf']);
+    // After a failed question it can be tried again.
+    await expect(own.download('maker/Tiny-GGUF', 'gone.gguf', false)).rejects.toThrow();
+    await expect(own.download('maker/Tiny-GGUF', 'gone.gguf', false)).rejects.toThrow();
+    expect(() => own.rename(own.models()[0]!.id, 'મારું મોડેલ')).toThrow('letters a to z');
+  });
   it('refuses names that leave the model folder', async () => {
-    await expect(library().repoFiles('maker/..')).rejects.toThrow('not a Hugging Face');
-    await expect(library().search('x')).rejects.toThrow('Cannot reach');
+    await expect(library().repoFiles('maker/..')).rejects.toThrow('n’t a Hugging Face');
+    await expect(library().search('x')).rejects.toThrow('Can’t reach');
   });
 });
 
@@ -585,7 +599,7 @@ describe('Gateway', () => {
     // An error is an answer too. Only the API can be called.
     const refusal = await engine.tryApi({ method: 'POST', path: '/v1/chat/completions', body: '{oops' });
     expect([refusal.status, await refusal.text()]).toEqual([400, expect.stringContaining('invalid_json')]);
-    await expect(engine.tryApi({ method: 'GET', path: '@example.com/v1/models' })).rejects.toThrow('not an address');
+    await expect(engine.tryApi({ method: 'GET', path: '@example.com/v1/models' })).rejects.toThrow('n’t an address');
     Object.assign(engine.gateway.target!, { speaks: false, hears: false });
     for (const [path, code] of [['speech', 'speech_not_supported'], ['transcriptions', 'audio_not_supported']]) {
       const refused = await call(`/v1/audio/${path}`, { model: 'good', input: 'Hi' });
@@ -755,6 +769,9 @@ describe('what the Engine page tells', () => {
     const facts = await engineFacts(root, box, shelf);
     expect(facts).toMatchObject({ cuda: '13.5', folder: root, packages: { python: ['pyyaml 6.0.3'], node: ['@a/b 2.0.0', 'left-pad 1.3.0'], bytes: expect.any(Number) }, python: { version: '3.14.6', own: false }, node: process.version.slice(1) });
     expect(facts.parts.filter((p) => p.id !== 'tiny')).toMatchObject([{ id: 'llama', version: RELEASE, bytes: 3000 }, { id: 'cuda', version: '13.5', bytes: 500 }, { id: 'node', version: process.version.slice(1) }, { id: 'python', bytes: 70 }]);
+    // The engine for images, as it came with the installer.
+    const drawn = new PictureProgram(join(root, 'engine'), shelf, { ...PICTURES, name: 'python.nupkg', bytes: 70 }, '');
+    expect((await engineFacts(root, box, shelf, [['pictures', drawn]])).parts).toContainEqual({ id: 'pictures', version: '1352', bytes: 70 });
     expect(facts.processor.threads).toBeGreaterThan(0);
     expect(facts.ram.free).toBeLessThan(facts.ram.total);
     expect((await engineFacts(join(root, '../b1-cpu'))).cuda).toBe('');

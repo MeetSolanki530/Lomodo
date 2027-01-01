@@ -29,6 +29,6 @@
   .list:not(.hidden) { display: none; }
   @media (max-width: 760px) { .list:not(.hidden) { display: inline-grid; } }
   /* Only the chat scrolls. */
-  .work { flex: 1; min-height: 0; display: flex; }
+  .work { position: relative; flex: 1; min-height: 0; display: flex; }
   h1 { flex: 1; min-width: 0; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

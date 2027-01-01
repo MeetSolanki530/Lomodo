@@ -38,14 +38,19 @@ export class Toasts {
     if (on) { this.#timers.forEach((timer) => clearTimeout(timer)); this.#timers.clear(); } else this.list.forEach((one) => this.#wait(one));
   }
   close() { this.#timers.forEach((timer) => clearTimeout(timer)); this.#timers.clear(); clearTimeout(this.#settling); this.list = []; }
-  #wait({ id, tone }: Toast) { this.#timers.set(id, setTimeout(() => this.drop(id), tone === 'error' ? LONG : SHORT)); }
+  #wait({ id, tone }: Toast) { this.#timers.set(id, setTimeout(() => this.drop(id), tone === 'error' || tone === 'cpu' ? LONG : SHORT)); }
 
   /** The model that is loaded, as far as it was told. Undefined until the app knows it. */
   #there: { id: string; name: string } | null | undefined;
   #place: ReturnType<typeof placeNow> = null;
   #settling: ReturnType<typeof setTimeout> | undefined;
+  /** The model that was last said to be slow, and why. It is not said again each time it wakes up. */
+  #slow = '';
+  /** An image is being made, and may need the room of the model. */
+  drawing = false;
   /** Tells when a model came or went, whoever asked for it: a person, an agent, another app, or the clock. */
-  model(before: Status | null, now: Status, models: Model[], context: number) {
+  model(before: Status | null, now: Status, models: Model[], context: number, /** The person wants the processor. */ chosen = false) {
+    if (before && now.voice?.place === 'cpu' && before.voice?.place !== 'cpu' && now.memoryTotal && !chosen) this.tell(strings.toasts.voiceOnCpu(models.find((m) => m.id === now.voice!.modelId)?.name ?? strings.nav.speech), 'cpu', 'voice');
     const nameOf = (id: string) => models.find((m) => m.id === id)?.name ?? '';
     if (this.#there === undefined) {
       const id = now.state === 'running' ? now.modelId : now.resting;
@@ -63,13 +68,23 @@ export class Toasts {
     } else if (now.state === 'running' && now.modelId) {
       const [id, name] = [now.modelId, nameOf(now.modelId)];
       this.#there = { id, name };
-      // A model that wakes up was never away for the person.
-      if (there?.id === id || !name) return;
-      const place = now.onlyCpu ? 'none' : this.#place;
+      if (!name) return;
+      // What the engine says counts more than what was expected. TinyASR is made for the processor.
+      const on = models.find((m) => m.id === id)?.tiny ? 'tiny' : now.runs?.on;
+      const slow = on === 'both' || on === 'cpu' ? `${id} ${on}` : '';
+      const news = slow !== '' && slow !== this.#slow;
+      this.#slow = slow;
+      // A model that wakes up was never away for the person. Only that it is slow now is news.
+      if (there?.id === id && !news) return;
+      if (slow && !chosen) {
+        const [there = 0, all = 0] = now.runs?.layers ?? [];
+        return this.tell(on === 'both' ? text.partly(name, there, all) : now.memoryTotal ? text.notOnCard(name) : text.noCard(name), 'cpu', 'model');
+      }
+      const place = on === 'tiny' ? null : now.onlyCpu || on === 'cpu' ? 'none' : on === 'cuda' ? 'gpu' : this.#place;
       const left = there?.name ? ` ${text.unloaded(there.name)}` : '';
-      this.tell((place === 'gpu' ? text.onCard(name) : place === 'split' ? text.shared(name) : now.onlyCpu ? text.onCpu(name) : text.loaded(name)) + left, place === 'gpu' ? 'gpu' : place === 'split' || now.onlyCpu ? 'cpu' : 'plain', 'model');
+      this.tell((place === 'gpu' ? text.onCard(name) : place === 'split' ? text.shared(name) : place === 'none' ? text.onCpu(name) : text.loaded(name)) + left, place === 'gpu' ? 'gpu' : place === 'split' || place === 'none' ? 'cpu' : 'plain', 'model');
     } else if (now.state === 'stopped' && now.resting) {
-      if (there?.name && before?.state === 'running') this.tell(text.rests(there.name), 'plain', 'model');
+      if (there?.name && before?.state === 'running') this.tell((this.drawing ? text.madeRoom : text.rests)(there.name), 'plain', 'model');
     } else if (now.state === 'stopped' && there) {
       this.#settling = setTimeout(() => { this.#there = null; if (there.name) this.tell(text.unloaded(there.name), 'plain', 'model'); }, SETTLES);
     } else if (now.state === 'failed') this.#there = null;

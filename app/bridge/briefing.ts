@@ -9,7 +9,7 @@ import type { Skills } from './skills.ts';
 import type { Store } from './store.ts';
 
 /** What the page asks for beside the messages. The engine does not know these. */
-interface Asked { /** The page can run programs of skills. */ programs?: boolean | 'done'; skills?: string[]; project?: string; choose?: 'names' | 'auto' | 'all'; learn?: boolean; makes?: boolean; character?: string | Character; /** Read by the service before (toolsFor). */ uses?: string[]; must?: string[]; /** May say that it needs no tool. */ direct?: boolean; messages: { role: string; content: unknown }[]; tools?: unknown[] }
+interface Asked { /** The page can run programs of skills. */ programs?: boolean | 'done'; skills?: string[]; project?: string; choose?: 'names' | 'auto' | 'all'; learn?: boolean; makes?: boolean; /** There are files in this chat that it can edit. */ edits?: boolean; character?: string | Character; /** Read by the service before (toolsFor). */ uses?: string[]; must?: string[]; /** May say that it needs no tool. */ direct?: boolean; messages: { role: string; content: unknown }[]; tools?: unknown[] }
 
 /** The part of the context that files may fill. The rest is for the conversation. */
 export const FILE_ROOM = 0.5;
@@ -29,7 +29,7 @@ function filesOf(store: Store, project?: string): Asked['messages'] {
 
 /** Turns what the page asks for into what the engine reads. */
 export function briefed(from: { store: Store; skills: Skills }, body: string, context: number, offered: Record<string, unknown>[] = []): string {
-  const { skills = [], project, choose, learn, makes, character: wanted, uses: _, must = [], direct, programs, ...request } = JSON.parse(body) as Asked;
+  const { skills = [], project, choose, learn, makes, edits, character: wanted, uses: _, must = [], direct, programs, ...request } = JSON.parse(body) as Asked;
   const character = typeof wanted === 'string' ? from.store.characters().find((c) => c.id === wanted) : wanted;
   if (!skills.length && !project && !choose && !learn && !makes && !character && !offered.length) return JSON.stringify(request);
   const ratings = learn ? from.store.ratings() : [];
@@ -48,7 +48,7 @@ export function briefed(from: { store: Store; skills: Skills }, body: string, co
   const tool = choose && choose !== 'names' && !forced ? from.skills.chooser(chosen, choose === 'all') : null;
   const shelf = choose ? from.skills.shelf(chosen) : '';
   const runs = programs === true && !forced ? programTools(chosen.map((name) => from.skills.use(name))) : [];
-  const all = [...(direct && !forced && (offered.length || tool || runs.length) ? [NEEDS_NONE] : []), ...(request.tools ?? []), ...offered, ...runs, ...(tool ? [tool] : []), ...(makes && !forced ? [MAKES] : [])];
+  const all = [...(direct && !forced && (offered.length || tool || runs.length) ? [NEEDS_NONE] : []), ...(request.tools ?? []), ...offered, ...runs, ...(tool ? [tool] : []), ...(makes && !forced ? [...(edits ? [EDITS] : []), MAKES] : [])];
   const tools = all.length ? { tools: all, ...(forced ? { tool_choice: { type: 'function', function: { name: forced } } } : {}) } : {};
   if (character) {
     const voice = voiceOf(character);
@@ -80,10 +80,18 @@ const WITH_TOOLS = () => `Today is ${new Date().toLocaleDateString('en-GB', { we
 
 const NEEDS_NONE = { type: 'function', function: { name: DIRECT, description: 'No tool is needed. For writing, translating, code, small talk and advice, and for knowledge that stays the same: how and why things work, history, nature, geography, famous people.', parameters: { type: 'object', properties: {} } } };
 
+/** One passage is swapped, and the rest of the file stays letter by letter (src/lib/edit.ts). */
+const EDITS = {
+  type: 'function', function: {
+    name: 'edit_file', description: 'Changes a passage of a file of this chat, or adds something at its end. Use it when the user wants something changed in a file that exists, and call it once for each place. For a change of nearly everything use create_file.\nExample: {"name":"invitation.md","old":"We start at 5 pm.","new":"We start at 6 pm."} changes this one line. Example: {"name":"invitation.md","old":"","new":"Bring a chair."} adds a line at the end.',
+    parameters: { type: 'object', properties: { name: { type: 'string', description: 'Name of the file' }, old: { type: 'string', description: 'The passage to replace, copied exactly from the file. It must stand there only once, so take a whole line or more. Always give it to change something. Only an empty one adds new at the end of the file.' }, new: { type: 'string', description: 'What stands there instead, or what is added at the end. Empty to delete the passage.' }, all: { type: 'boolean', description: 'True to replace it at every place' } }, required: ['name', 'old', 'new'] },
+  },
+};
+
 /** The page shows the file, and the person decides whether it is saved. */
 const MAKES = {
   type: 'function', function: {
-    name: 'create_file', description: 'Gives the user a file to save. Use it only when the user asks for a file or a document to download, never for a normal answer or a short example. Text formats only, such as md, txt, csv, html, json, svg or source code.',
+    name: 'create_file', description: 'Makes a file that opens beside the chat and that the user can save: a web page or small app (html), a drawing or diagram (svg), a document, report or letter (md, with # before each heading), a table (csv), text or code. Use it only when the user asks for such a thing or for a file, never for a normal answer or a short example. To write a file anew, send all of it under the same name. A web page is one whole file with its CSS and JavaScript inside, because nothing is loaded from the internet. For a Word or PDF document write md, which the user can save as Word or PDF.\nExample: {"name":"packing-list.csv","columns":["Item","Number"],"rows":[["Socks","4"],["Towel","1"]]} makes a table. Example: {"name":"letter.md","text":"# Dear neighbours\\n\\n..."} makes a document.',
     parameters: { type: 'object', properties: { name: { type: 'string', description: 'File name with its ending, such as packing-list.csv' }, text: { type: 'string', description: 'The whole content of the file. Leave it out for a CSV file.' }, columns: { type: 'array', items: { type: 'string' }, description: 'Only for a CSV file: the names of the columns' }, rows: { type: 'array', items: { type: 'array', items: { type: 'string' } }, description: 'Only for a CSV file, in place of text: each row as a list of values, without the names of the columns' } }, required: ['name'] },
   },
 };

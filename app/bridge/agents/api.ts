@@ -144,7 +144,7 @@ export class AgentApi {
     const known = 'name description kind model instructions tools agents folder thinking temperature output_schema save_as must_use max_turns rounds'.split(' ');
     const strange = Object.keys(body).find((k) => !known.includes(k));
     if (strange) throw new ApiError(400, 'invalid_request', `'${strange}' is not a field of an agent. These are: ${known.join(', ')}.`, strange);
-    const text = (field: string) => { const v = body[field]; if (v !== null && typeof v !== 'string') throw new ApiError(400, 'invalid_request', `'${field}' must be a text.`, field); return v ?? ''; };
+    const text = (field: string) => { const v = body[field]; if (v !== null && typeof v !== 'string') throw new ApiError(400, 'invalid_request', `'${field}' must be text.`, field); return v ?? ''; };
     const list = (field: string) => { const v = body[field]; if (!Array.isArray(v) || v.some((i) => !i || typeof i !== 'object')) throw new ApiError(400, 'invalid_request', `'${field}' must be a list of objects.`, field); return v as Item[]; };
     if ('name' in body) next.name = text('name');
     if ('description' in body) next.description = text('description');

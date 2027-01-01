@@ -17,6 +17,8 @@ const button = (name) => page.getByRole('button', { name, exact: true });
 const heading = (name, timeout = 60_000) => page.getByRole('heading', { name, exact: true }).waitFor({ timeout });
 let failed = false;
 try {
+  // The page of the installed app opens only with its key.
+  if (process.env.APP_PAGE_KEY) await page.goto(`${address}/?key=${process.env.APP_PAGE_KEY}`);
   await page.goto(`${address}/talk`);
   if (own) {
     console.log('microphone', await page.evaluate(async () => {
@@ -45,8 +47,9 @@ try {
   const load = row.getByRole('button', { name: `Load ${model}`, exact: true });
   if (await load.count()) await load.click();
   else await page.keyboard.press('Escape');
-  await page.getByRole('heading', { name: model, exact: true }).waitFor({ timeout: 90_000 });
-  await button('Start call').click();
+  // Before a call the page greets, so the loaded model is read from the bar below.
+  await page.locator('footer [popovertarget=model-menu]').filter({ hasText: model }).waitFor({ timeout: 90_000 });
+  await button('Start call').click({ timeout: 90_000 });
   await heading('Listening');
   if (process.env.THINK) {
     await button('Call settings').click();

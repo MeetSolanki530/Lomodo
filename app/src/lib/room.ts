@@ -40,3 +40,11 @@ export function placeNow(model: Pick<Model, 'talk' | 'bytes'> & Partial<Pick<Mod
   if (Math.max(0, need - Math.max(0, gpu)) + RESERVE > ram) return 'none';
   return status.memoryTotal ? 'split' : null;
 }
+
+/** About what a model takes of the graphics card and of the RAM with so many tokens, when no other model is loaded. */
+export function shareOf(model: Pick<Model, 'talk' | 'bytes'> & Partial<Pick<Model, 'vision' | 'audioIn'>>, status: Pick<Status, 'memoryTotal'>, context: number): { gpu: number; ram: number } {
+  const need = model.bytes + roomFor(model, context) + (model.vision || model.audioIn ? SENSES : 0);
+  const gpu = Math.min(need, Math.max(0, status.memoryTotal - HELD - MARGIN));
+  // Less than 50 MB is within what such a calculation can know.
+  return { gpu, ram: need - gpu > 50 * MB ? need - gpu : 0 };
+}

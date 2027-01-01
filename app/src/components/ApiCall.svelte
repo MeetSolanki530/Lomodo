@@ -26,7 +26,8 @@
   const model = $derived(tester.modelFor(call));
   const known = $derived(trialsFor(call.id, model ?? app.model));
   const switches = $derived(switchesFor(call.id, model ?? app.model));
-  const able = $derived(!call.need || model !== null);
+  const picks = $derived(tester.picksOf(call));
+  const able = $derived(!call.need || (call.need === 'draws' ? app.imageModels.some((m) => !m.missing) : model !== null));
   const ready = $derived(able && (!byId || tester.idOf(call).trim() !== ''));
   const sample = $derived(['transcription', 'upload'].includes(call.id) || ['spoken', 'recording'].includes(tester.trialOf(call) ?? ''));
   /** The request as it stands on the left. Null while its JSON is not complete. */
@@ -41,12 +42,13 @@
   /** The address around the id. */
   const [before, after] = $derived(call.path.split(':id') as [string, string | undefined]);
   /** Why it cannot be sent, or what goes along. */
-  const hint = $derived(!able ? text.needs[call.need!] : model && model !== app.model && call.need ? text.loads(model.name) : call.id === 'makeSkill' ? text.sampleSkill : sample ? text.sample : '');
+  const hint = $derived(!able ? text.needs[call.need!] : model && model !== app.model && call.need ? text.loads(model.name) : call.id === 'makeSkill' ? text.sampleSkill : call.id === 'editImage' && request?.image === 'data:image/png;base64,PICTURE' ? text.samplePicture : sample ? text.sample : '');
   const code = (key: string) => (!request ? '' : call.id === 'realtime' ? liveExample(language, app.status?.address ?? '', key, model?.short ?? 'model-name', request) : example(language, call.id, app.status?.address ?? '', key, id, request));
 
   /** To the models that can do it: those on this PC to load one, or the search when there is none. */
   function help() {
     const need = call.need!;
+    if (need === 'draws') return app.visit('images');
     if (app.models.some((m) => can(need, m))) app.visit('downloads');
     else app.findModels(({ chats: 'chat', embeds: 'embeddings', decides: 'decisions', speaks: 'voices', talks: 'omni', hears: 'speech' } as const)[need]);
   }
@@ -94,7 +96,7 @@
       <div class="address" data-content><span class={['method', call.method]}>{call.method}</span><span class="path">/v1{before}{#if byId}<b>{id}</b>{after}{/if}</span></div>
       {#if byId}<input id="call-id" aria-label={text.id} placeholder={id} spellcheck="false" value={tester.idOf(call)} oninput={(e) => (tester.ids[call.id] = e.currentTarget.value)} onkeydown={(e) => { if (e.key === 'Enter') send(); }} />{/if}
       {#if tester.running}<button class="send" onclick={() => tester.running?.abort()}>{text.stop}</button>
-      {:else}<button class="send primary" disabled={!ready} title={call.body ? text.keys : undefined} onclick={send}>{text.send}</button>{/if}
+      {:else}<button class="send primary" disabled={!ready} title={able && byId && !ready ? text.needsId : call.body ? text.keys : undefined} onclick={send}>{text.send}</button>{/if}
     </div>
     <p class="muted"><span>{text.calls[call.id].about}</span>{#if hint}{#if able}<span class="hint">{hint}</span>{:else}<button class="hint link" onclick={help}>{hint}</button>{/if}{/if}</p>
   </div>
@@ -104,8 +106,16 @@
       <!-- For every call at the same place and height, so that nothing jumps from one to the next. -->
       <div class="bar">
           {#if known.length > 1}<select aria-label={text.trial} value={tester.trialOf(call)} onchange={(e) => tester.choose(call, e.currentTarget.value as Trial)}>{#each known as trial}<option value={trial}>{text.trials[trial]}</option>{/each}</select>{/if}
+          {#each picks as { field, options } (field)}
+            {const value = $derived(String(tester.parsed(call)[field] ?? ''))}
+            <select class="pick" aria-label={text.picks[field as keyof typeof text.picks][0]} {value} onchange={(e) => tester.pick(call, field, e.currentTarget.value)}>
+              <option value="">{text.picks[field as keyof typeof text.picks][1]}</option>
+              {#each options as [code, name] (code)}<option value={code}>{name}</option>{/each}
+              {#if value && !options.some(([code]) => code === value)}<option {value}>{value}</option>{/if}
+            </select>
+          {/each}
           {#each switches as what}<label><input type="checkbox" checked={isOn(call.id, what, tester.parsed(call))} onchange={(e) => tester.flip(call, what, e.currentTarget.checked)} />{text.switches[what]}</label>{/each}
-          {#if known.length < 2 && !switches.length}<span class="muted">{text.body}</span>{/if}
+          {#if known.length < 2 && !switches.length && !picks.length}<span class="muted">{text.body}</span>{/if}
       </div>
       {#if bare}<div class="scroll wire"><p class="muted">{text.noBody}</p><pre data-content>Authorization: Bearer YOUR_API_KEY</pre></div>
       {:else}
@@ -158,6 +168,8 @@
   .languages { flex-wrap: wrap; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 4px; width: 100%; font-size: 13px; }
   .above { margin-bottom: 10px; }
   .bar select { flex: 0 1 auto; min-width: 110px; }
+  /* Three of them share the line. */
+  .bar select.pick:nth-last-of-type(n + 3), .bar select.pick:nth-last-of-type(n + 3) ~ select.pick { flex: 1 1 0; min-width: 84px; text-overflow: ellipsis; }
   .bar label { flex: none; }
   .languages > :global(.icon) { border-color: transparent; }
   .languages button { min-height: 24px; padding: 0 6px; font-size: 12px; }

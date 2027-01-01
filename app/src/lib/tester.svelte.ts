@@ -3,7 +3,7 @@ import type { App } from './app.svelte.ts';
 import { toWav } from './audio.ts';
 import type { ApiRequest, Backend, Model } from './backend/types.ts';
 import { type Endpoint, type EndpointId, can } from './endpoints.ts';
-import { requestFor, trialsFor, turn, type Switch, type Trial } from './trials.ts';
+import { picked, picksFor, requestFor, trialsFor, turn, type Switch, type Trial } from './trials.ts';
 
 export type Shown = Pick<Answer, 'thinking' | 'text' | 'tools' | 'raw' | 'first' | 'events' | 'error'> & { status: number; ms: number; sound: string };
 const pretty = (body: object) => JSON.stringify(body, null, 2);
@@ -53,11 +53,12 @@ export class Tester {
     if (usable && can(call.need, model)) return model;
     return (settings?.autoLoad && call.need && models.find((m) => can(call.need, m))) || null;
   }
-  #nameFor(call: Endpoint) { return this.modelFor(call)?.short ?? this.name; }
+  #nameFor(call: Endpoint) { if (call.need === 'draws') return this.app.imageModels.find((m) => !m.missing)?.short ?? 'image-model'; return (this.modelFor(call) ?? this.app.models.find((m) => call.need && can(call.need, m)))?.short ?? this.name; }
 
   trialOf(call: Endpoint) { return this.#trials[call.id] ?? trialsFor(call.id, this.modelFor(call) ?? this.app.model)[0]; }
   bodyOf(call: Endpoint) { return this.bodies[call.id] ?? (call.body ? pretty(this.#plain(call)!) : ''); }
-  idOf(call: Endpoint) { return this.ids[call.id] ?? (call.id === 'model' ? this.name : call.id === 'runAgent' ? this.app.studio.agents[0]?.name ?? '' : call.path.startsWith('/runs/') ? this.#lastRun || (this.app.studio.runs[0]?.id ?? '') : call.id === 'file' || call.id === 'removeFile' ? this.#lastFile : this.#lastResponse); }
+  idOf(call: Endpoint) { return this.ids[call.id] ?? (call.id === 'model' ? this.name : call.id === 'runAgent' ? this.app.studio.agents[0]?.name ?? '' : call.path.startsWith('/runs/') ? this.#lastRun || (this.app.studio.runs[0]?.id ?? '') : call.id === 'file' || call.id === 'removeFile' ? this.#lastFile
+    : call.path.startsWith('/characters/') ? this.app.characters[0]?.short ?? '' : call.path.startsWith('/skills/') ? this.app.skills.find((s) => s.on && !s.problem)?.name ?? '' : call.path.startsWith('/agents/') ? this.app.studio.agents[0]?.name ?? '' : call.path.startsWith('/responses/') ? this.#lastResponse : ''); }
   #plain(call: Endpoint) {
     const trial = this.trialOf(call);
     return trial ? requestFor(call.id, trial, this.#nameFor(call)) : call.body?.(this.#nameFor(call));
@@ -69,6 +70,12 @@ export class Tester {
     this.#trials[call.id] = trial;
     this.bodies[call.id] = pretty(requestFor(call.id, trial, this.#nameFor(call), this.parsed(call)));
   }
+  /** Lists beside the request. They belong to the model that the request names, which the reader may have changed. */
+  picksOf(call: Endpoint) {
+    const named = this.app.models.find((m) => m.short === this.parsed(call)?.model);
+    return picksFor(call.id, named ?? this.modelFor(call), this.app.models);
+  }
+  pick(call: Endpoint, field: string, value: string) { this.bodies[call.id] = pretty(picked(field, value, this.parsed(call))); }
   flip(call: Endpoint, what: Switch, on: boolean) { this.bodies[call.id] = pretty(turn(call.id, what, this.parsed(call), on)); }
 
   /** Shows the answer while it arrives. */

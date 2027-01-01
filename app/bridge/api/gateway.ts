@@ -9,6 +9,7 @@ import { ResponseEvents, Unsupported, callsTool, chatRequest, customCalls, custo
 import type { AgentApi } from '../agents/api.ts';
 import type { SkillApi } from './skills.ts';
 import type { CharacterApi } from './characters.ts';
+import type { PictureApi } from './pictures.ts';
 import { ANTHROPIC_ERRORS, ApiError, refusal, refused } from './errors.ts';
 import { join, refuse, sayBusy } from './live.ts';
 import { json, parse, readAll, readJson } from './http.ts';
@@ -75,6 +76,8 @@ export class Gateway {
   skills: SkillApi | null = null;
   /** Characters, which are asked like a model. */
   characters: CharacterApi | null = null;
+  /** Images, from an engine of their own. */
+  pictures: PictureApi | null = null;
 
   /** The model that reads aloud, in a process of its own. It never takes the place of the model in use. */
   voice: VoiceEngine | null = null;
@@ -98,6 +101,8 @@ export class Gateway {
 
   /** Somebody is waiting for an answer, or talks with the model. */
   get busy() { return this.turns.busy || this.#live.size > 0; }
+  /** A call is open. */
+  get talking() { return this.#live.size > 0; }
 
   /** The port is open and other apps are answered. */
   get serves() { return this.#at !== '' && !this.paused; }
@@ -143,13 +148,13 @@ export class Gateway {
     this.#facts.set(response, facts);
     response.once('close', () => this.noted({
       method: request.method ?? '', path: (request.url ?? '').split('?')[0]!, ms: Date.now() - began, model: facts.model ?? '',
-      status: response.headersSent ? response.statusCode : 0, error: facts.error ?? (response.writableFinished ? '' : 'The other app hung up.'),
+      status: response.headersSent ? response.statusCode : 0, error: facts.error ?? (response.writableFinished ? '' : 'The other app closed the connection.'),
     }));
   }
 
   /** Refuses while the API is paused, but not the app itself. */
   #open(headers: IncomingMessage['headers']) {
-    if (this.paused && headers['x-lomodo-inside'] !== this.inside) throw new ApiError(503, 'server_paused', 'The API is switched off in Lomodo. It is switched on at the bottom of its window, or with the icon next to the clock.');
+    if (this.paused && headers['x-lomodo-inside'] !== this.inside) throw new ApiError(503, 'server_paused', 'The API is switched off in Lomodo. Switch it on at the top of the API page in Lomodo, or with the icon next to the clock.');
   }
 
   #allowed(headers: IncomingMessage['headers']) {
@@ -190,6 +195,8 @@ export class Gateway {
       this.#facts.get(response)!.model = wanted;
       const reader = pathname === '/v1/audio/speech' && request.method === 'POST' ? this.#readerFor(wanted) : undefined;
       if (reader && this.voice) return await this.#read(request, response, reader);
+      if (/^\/v1\/images(\/|$)/.test(pathname) && this.pictures) { this.#facts.get(response)!.model = await this.pictures.handle(request, response, pathname); return; }
+      if (this.pictures?.knows(wanted)) throw new ApiError(400, 'chat_not_supported', `'${wanted}' only makes images. Use /v1/images/generations.`, 'model');
       if (this.#find(wanted)?.reads) throw new ApiError(400, 'chat_not_supported', `'${wanted}' only reads texts aloud. Use /v1/audio/speech.`, 'model');
       // An agent brings its own model, so nothing is loaded for this request itself.
       if (wanted?.startsWith('agent/') && this.agents && await this.agents.asModel(request, response, pathname)) return;
@@ -293,11 +300,14 @@ export class Gateway {
     if (wanted) {
       const found = others.find((m) => isCalled(m, wanted));
       if (found && this.#find(wanted) === found) return json(response, 200, describe(found, false));
+      const picture = this.pictures?.models().find(({ id }) => id === wanted);
+      if (picture) return json(response, 200, picture);
       if (/^(agent|character)\//.test(wanted)) { /* Below. */ }
       else if (!this.target) throw this.#absent(wanted);
       else this.#check(wanted);
     }
-    const agents = [...this.agents?.models() ?? [], ...this.characters?.models() ?? []];
+    const pictures = this.pictures?.models() ?? [];
+    const agents = [...this.agents?.models() ?? [], ...this.characters?.models() ?? [], ...pictures];
     if (/^(agent|character)\//.test(wanted)) {
       const agent = agents.find(({ id }) => id === wanted);
       const [kind, name] = wanted.split('/');

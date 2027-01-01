@@ -12,7 +12,8 @@
 <style>
   .bar { position: relative; width: 100%; border-radius: 3px; overflow: hidden; background: var(--selected); }
   /* Moved, not made wider, so that nothing is laid out or painted again. */
-  span { position: absolute; inset: 0; border-radius: 3px; background: var(--action); transition: transform 500ms linear; }
+  /* The stripe ends where the filled part ends. */
+  span { position: absolute; inset: 0; overflow: hidden; border-radius: 3px; background: var(--action); transition: transform 500ms linear; }
   i { position: absolute; inset: 0; animation: pass 2.4s steps(36) infinite; }
   i::after { content: ''; position: absolute; inset: 0 0 0 auto; width: 48px; background: var(--on-action); opacity: 0.3; transform: skewX(-24deg); }
   /* Nobody knows how long: it breathes in its place, and does not run to and fro. */

@@ -50,7 +50,7 @@
       <span class="muted" aria-hidden="true">/</span>
       <h1 data-content>{root.name}</h1>
       <span class="modes"><Choice label={text.tabsLabel} options={['editor', 'runs']} names={text.tabs} value={studio.view} onpick={(v) => { studio.view = v; studio.step = null; studio.adding = null; studio.past = null; if (v === 'runs') void studio.load(); }} /></span>
-      <span class={['state', studio.refused ? 'error' : 'muted']} title={studio.refused?.why}>{studio.refused ? text.notSaved : studio.pending ? text.saving : text.isSaved}</span>
+      <span class="state muted">{studio.refused ? '' : studio.pending ? text.saving : text.isSaved}</span>
       <button class="opener" aria-pressed={studio.code} onclick={() => { studio.code = !studio.code; studio.adding = null; studio.view = 'editor'; }}><Icon name="api" />{text.code}</button>
       <button class="plain icon" aria-label={text.menu} title={text.menu} popovertarget="agent-menu"><Icon name="more" /></button>
       <div id="agent-menu" class="menu" popover aria-label={text.menu} bind:this={menu}>
@@ -58,6 +58,7 @@
         <button class="plain row danger" onclick={() => { menu?.hidePopover(); asking = true; }}><Icon name="remove" />{text.remove}</button>
       </div>
     </header>
+    {#if studio.refused && !studio.opened}<p class="refused error" role="alert">{text.notSaved}: {studio.refused.why}</p>{/if}
     {#if asking}<div class="ask" role="alertdialog" aria-label={text.sure}><span>{text.sure}</span><button class="danger" onclick={() => { asking = false; void studio.remove(root.id); }}>{text.yes}</button><button onclick={() => (asking = false)}>{text.keep}</button></div>{/if}
     {#if studio.view === 'runs'}<Runs {studio} {root} />
     {:else}
@@ -148,6 +149,7 @@
   .two .muted { font-size: 13px; }
   .entries td.wait { color: var(--text); font-weight: 600; }
   .entries td.side.error { color: var(--danger); }
+  .refused { flex: none; padding: 7px 20px; font-size: 13px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
   @media (max-width: 860px) {
     .work { overflow-y: auto; }
     .left { overflow-y: auto; }

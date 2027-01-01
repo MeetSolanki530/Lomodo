@@ -5,7 +5,7 @@ const SIZES: Record<number, number> = { 0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4
 
 /** Reads the facts at the start of a GGUF file. Long lists (the vocabulary) are skipped, short ones have a value for each layer. */
 export function parseGguf(data: Buffer): Record<string, Value> {
-  if (data.toString('latin1', 0, 4) !== 'GGUF') throw new Error('This is not a GGUF file.');
+  if (data.toString('latin1', 0, 4) !== 'GGUF') throw new Error('This isn’t a GGUF file.');
   const facts: Record<string, Value> = {};
   let at = 24;
   const size = () => { const n = Number(data.readBigUInt64LE(at)); at += 8; return n; };
@@ -49,7 +49,7 @@ export function parseGguf(data: Buffer): Record<string, Value> {
         if (at + SIZES[item] * count > data.length) throw new RangeError('end');
         facts[name] = Array.from({ length: count }, () => Number(scalar(item)));
       } else if (SIZES[item]) at += SIZES[item] * count;
-      else throw new Error('Nested lists are not supported.');
+      else throw new Error('Nested lists aren’t supported.');
     }
   } catch (error) {
     // The part that was read may end before the facts do. Keep what was found.

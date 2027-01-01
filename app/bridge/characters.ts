@@ -50,13 +50,13 @@ const wrong = (message: string): never => { throw new Error(message); };
 /** Refuses what could not be used, with the reason. */
 export function checkCharacter(c: Character, others: Character[]) {
   if (!c.name.trim()) wrong('The character needs a name.');
-  if (c.name.length > 60) wrong('This name is too long. 60 letters are possible.');
+  if (c.name.length > 60) wrong('This name is too long. 60 characters are possible.');
   if (!NAME.test(c.short) || c.short.length > 50) wrong('The name for apps needs small letters and digits, with dashes between the words, such as captain-ada.');
   if (others.some((o) => o.id !== c.id && o.short === c.short)) wrong(`Another character is already called ${c.short}.`);
   if (!c.who.trim() && !c.manner.trim() && !c.rules.trim()) wrong('Say who the character is, or how it speaks.');
   if (!/^#[\da-f]{6}$/i.test(c.colour)) wrong('This is no colour.');
   if (c.temperature !== null && !(c.temperature >= 0 && c.temperature <= 2)) wrong('The temperature must be from 0 to 2.');
-  for (const text of [c.who, c.manner, c.rules, c.first, ...c.examples.flatMap((e) => [e.you, e.they])]) if (typeof text !== 'string' || text.length > 40_000) wrong('One of the texts is too long. 40,000 letters are possible.');
+  for (const text of [c.who, c.manner, c.rules, c.first, ...c.examples.flatMap((e) => [e.you, e.they])]) if (typeof text !== 'string' || text.length > 40_000) wrong('One of the texts is too long. 40,000 characters are possible.');
   if (c.examples.length > 40 || c.starters.length > 6 || c.firsts.length > 30) wrong('There are too many examples.');
   if (c.picture && (!/^data:image\/(png|jpeg|webp);base64,/.test(c.picture) || c.picture.length > 1_500_000)) wrong('This picture cannot be used. It must be PNG, JPEG or WebP and not too large.');
 }

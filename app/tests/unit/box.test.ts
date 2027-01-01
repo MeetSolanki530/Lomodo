@@ -58,7 +58,7 @@ describe('the box for programs of skills', () => {
     expect(await run('scripts/find.js')).toBe('Line 1: too long\n\n(It ended with code 1.)');
     await expect(run('scripts/fail.js')).rejects.toThrow('The program ended with code 2.\nNo column price\nBefore that it said:\nstarted');
     await expect(run('scripts/needs.js')).rejects.toThrow('The Node package left-pad is missing.');
-    await expect(run('scripts/go.sh')).rejects.toThrow('cannot run here');
+    await expect(run('scripts/go.sh')).rejects.toThrow('can’t run here');
   }, 60_000);
   it('saves what a program made, but nothing that could start by itself', async () => {
     const said = await run('scripts/make.js');
@@ -75,19 +75,19 @@ describe('the box for programs of skills', () => {
     await expect(going).rejects.toThrow('Stopped.');
   }, 60_000);
   it('refuses names of packages that are something else', async () => {
-    for (const name of ['--index-url=http://x', '../x', 'a b', 'git+https://x', 'C:\\x', '']) await expect(box.install('python', [name], signal()), name).rejects.toThrow('not the name of a package');
-    await expect(box.install('node', ['@a/b;x'], signal())).rejects.toThrow('not the name');
+    for (const name of ['--index-url=http://x', '../x', 'a b', 'git+https://x', 'C:\\x', '']) await expect(box.install('python', [name], signal()), name).rejects.toThrow('n’t the name of a package');
+    await expect(box.install('node', ['@a/b;x'], signal())).rejects.toThrow('n’t the name');
     await expect(box.install('python', [], signal())).rejects.toThrow('between 1 and 20');
   });
   it('says in plain words why a package could not be installed', () => {
     const first = (kind: 'python' | 'node', said: string) => notInstalled(kind, ['abc'], said).split('\n')[0];
-    expect(first('python', 'ERROR: Could not find a version that satisfies the requirement abc (from versions: none)\nERROR: No matching distribution found for abc')).toBe('abc could not be installed. There is no package abc for this version of Python on pypi.org. Its name may be wrong.');
-    expect(first('python', "WARNING: Retrying after connection broken by 'NewConnectionError(getaddrinfo failed)'\nERROR: No matching distribution found for abc")).toBe('abc could not be installed. pypi.org could not be reached. Look at the internet connection.');
+    expect(first('python', 'ERROR: Could not find a version that satisfies the requirement abc (from versions: none)\nERROR: No matching distribution found for abc')).toBe('abc couldn’t be installed. There is no package abc for this version of Python on pypi.org. Its name may be wrong.');
+    expect(first('python', "WARNING: Retrying after connection broken by 'NewConnectionError(getaddrinfo failed)'\nERROR: No matching distribution found for abc")).toBe('abc couldn’t be installed. pypi.org couldn’t be reached. Look at the internet connection.');
     expect(first('node', "npm error code E404\nnpm error 404  'abc@*' is not in this registry.")).toContain('There is no package abc');
-    expect(first('node', 'npm error code ENOTFOUND')).toContain('npmjs.com could not be reached');
+    expect(first('node', 'npm error code ENOTFOUND')).toContain('npmjs.com couldn’t be reached');
     expect(first('python', 'error: Microsoft Visual C++ 14.0 or greater is required.')).toContain('would have to be built with developer tools');
     expect(first('python', 'OSError: [Errno 28] No space left on device')).toContain('The disk is full.');
-    expect(first('python', 'Something odd')).toBe('abc could not be installed.');
+    expect(first('python', 'Something odd')).toBe('abc couldn’t be installed.');
   });
   it('names the package that is missing', () => {
     expect(failure("Traceback\nModuleNotFoundError: No module named 'yaml.x'", 1)).toMatch(/^The Python package pyyaml is missing\.\nTraceback/);
@@ -111,7 +111,7 @@ describe('a program that misses a package', () => {
     expect(await use('run_skill_program', { program: 'scripts/a.py' }, 'one')).toBe('8412');
     const bare = new Programs({ run: async () => { throw new Error('No text'); } } as never, skills as never);
     await expect(bare.use('run_skill_program', run, ['s'], { save: () => '' }, signal())).rejects.toThrow('No text\n(The program was given no input and no arguments.)');
-    await expect(use('run_skill_program', { program: 's/../../x.py' }, 'one')).rejects.toThrow('These exist: s/scripts/a.py');
+    await expect(use('run_skill_program', { program: 's/../../x.py' }, 'one')).rejects.toThrow('Available: s/scripts/a.py');
   });
 });
 
@@ -142,7 +142,7 @@ describe.skipIf(!process.env.BOX_ONLINE)('packages in the box', () => {
     await box.remove('python', 'pyyaml');
     await box.remove('node', 'left-pad');
     expect(packagesIn(box.folder)).toMatchObject({ python: [], node: [] });
-    await expect(box.remove('python', '-r x')).rejects.toThrow('not the name');
+    await expect(box.remove('python', '-r x')).rejects.toThrow('n’t the name');
     await box.install('python', ['pyyaml'], AbortSignal.timeout(200_000));
     await box.clear();
     expect(packagesIn(box.folder)).toEqual({ python: [], node: [], bytes: 0 });
@@ -153,7 +153,7 @@ describe.skipIf(!process.env.BOX_ONLINE)('packages in the box', () => {
     process.env.HTTPS_PROXY = 'http://127.0.0.1:9';
     try {
       await expect(box.install('python', ['pyyaml'], AbortSignal.timeout(200_000))).rejects.toThrow('pypi.org could not be reached');
-      await expect(box.install('node', ['left-pad'], AbortSignal.timeout(200_000))).rejects.toThrow('npmjs.com could not be reached');
+      await expect(box.install('node', ['left-pad'], AbortSignal.timeout(200_000))).rejects.toThrow('npmjs.com couldn’t be reached');
     } finally { delete process.env.HTTPS_PROXY; }
   }, 400_000);
   it('and on a PC with neither Python nor npm, both are fetched first (19 MB)', async () => {

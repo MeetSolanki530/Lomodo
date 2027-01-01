@@ -1,7 +1,7 @@
 /** How an agent uses another one: hands the conversation over, gives it one job, or has it as a step in its order. */
 export type Use = 'handoff' | 'tool' | 'step';
 
-/** 'own' are the tools of the app, 'http' the web requests of the user, 'mcp:<id>' a server. */
+/** 'own' are the tools of the app, 'http' the web requests of the user, 'code' the functions that the user wrote, 'mcp:<id>' a server. */
 export interface ToolUse {
   from: string;
   name: string;
@@ -73,6 +73,20 @@ export interface HttpTool {
   headers: Record<string, string>;
   values: { name: string; type: 'string' | 'number' | 'boolean'; about: string; required: boolean }[];
 }
+/** A function in Python or JavaScript that the user wrote. It has the name of the tool, and runs in the box. */
+export interface CodeTool {
+  id: string;
+  name: string;
+  description: string;
+  language: 'python' | 'node';
+  code: string;
+  /** From pypi.org or npmjs.com. */
+  packages: string[];
+  /** What the function takes, as its first line says. */
+  values: HttpTool['values'];
+}
+/** Where code cannot be read, and why, in the words of Python or Node.js. */
+export interface CodeFault { line: number; message: string }
 export interface ToolInfo {
   from: string;
   name: string;
@@ -80,10 +94,12 @@ export interface ToolInfo {
   schema: Record<string, unknown>;
   /** Changes or sends something, so asking first is the usual choice. */
   risky: boolean;
+  /** Only for the model: calls, each with what comes back. */
+  examples?: [input: Record<string, unknown>, output: string][];
 }
 export interface ServerState { id: string; state: 'off' | 'starting' | 'ready' | 'failed'; error?: string; tools: ToolInfo[] }
 /** Everything an agent can be given. */
-export interface Toolbox { own: ToolInfo[]; http: HttpTool[]; servers: (McpServer & { live: ServerState })[]; /** Instructions for kinds of work, only those that are switched on. */ skills?: { name: string; description: string; text: string; /** It has some that can run. */ programs?: boolean }[] }
+export interface Toolbox { own: ToolInfo[]; http: HttpTool[]; code: CodeTool[]; servers: (McpServer & { live: ServerState })[]; /** Instructions for kinds of work, only those that are switched on. */ skills?: { name: string; description: string; text: string; /** It has some that can run. */ programs?: boolean }[] }
 
 export interface ToolResult { text: string; /** Pictures and sounds as data addresses. */ media?: string[] }
 
@@ -138,6 +154,10 @@ export interface RunSummary {
 }
 export interface Run extends RunSummary {
   steps: Step[];
+  /** The answer ends where the limit of its length was reached. */
+  cut?: boolean;
+  /** The context was nearly full, so the model had to answer with what its tools had brought until then. */
+  full?: boolean;
   /** Values that agents saved. */
   values: Record<string, string>;
   /** The agents as they were. */
@@ -180,6 +200,11 @@ export interface AgentCalls {
   connectServer(id: string): Promise<ServerState>;
   saveHttpTool(tool: HttpTool): Promise<void>;
   removeHttpTool(id: string): Promise<void>;
+  /** Also gets its packages, so this can take a while. */
+  saveCodeTool(tool: CodeTool): Promise<void>;
+  removeCodeTool(id: string): Promise<void>;
+  /** Reads the code without running it. */
+  checkCode(language: CodeTool['language'], code: string): Promise<CodeFault | null>;
   /** Uses a tool once, without an agent. */
   tryTool(use: ToolUse, input: unknown, folder: string): Promise<ToolResult>;
   startRun(request: RunRequest): Promise<Run>;

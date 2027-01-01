@@ -26,12 +26,13 @@
 {#if making}<ProjectForm {app} onclose={() => (making = false)} onmade={(id) => { void app.openProject(id); onopen(); }} />{/if}
 
 <style>
-  section { flex: none; max-height: 45%; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+  section { flex: none; max-height: 45%; overflow-y: auto; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
   header { display: flex; align-items: center; padding-left: 11px; color: var(--muted); }
   h2 { flex: 1; font-size: 15px; color: var(--text); }
   ul { list-style: none; margin: 0; padding: 0; }
   li button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 10px; border: 0; text-align: left; }
   .open, .open:hover:not(:disabled) { background: var(--selected); }
+  li button.open { font-weight: 650; }
   .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .sign { display: grid; flex: none; }
 </style>

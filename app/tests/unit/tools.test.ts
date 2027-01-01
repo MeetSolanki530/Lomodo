@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { ownTools, useOwn } from '../../bridge/agents/own.ts';
+import { refused } from '../../bridge/api/errors.ts';
+import { ownTools, taught, useOwn } from '../../bridge/agents/own.ts';
 import { resultsOf, videoAddress } from '../../bridge/agents/search.ts';
 import { worked } from '../../bridge/agents/sums.ts';
 import { readable } from '../../bridge/agents/web.ts';
@@ -67,11 +68,22 @@ describe('sums and dates', () => {
     expect([worked('(14 * 37 - 9) / 23'), worked('12 * 7'), worked('10 / 4'), worked('1 / 3 / 7'), worked('9 / 3')]).toEqual(['22.1304347826087 (22 whole, and 3 left over)', '84', '2.5 (2 whole, and 2 left over)', '0.0476190476190476', '3']);
   });
   it('count the days until another one', async () => {
-    const say = async (until?: string) => (await useOwn('current_time', until ? { until } : {}, '', AbortSignal.timeout(1000))).text;
+    const say = async (date?: string) => (await useOwn('current_time', date ? { date } : {}, '', AbortSignal.timeout(1000))).text;
     const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
     expect([await say(day(45)), await say(day(1)), await say(day(-3)), await say(day(0))].map((t) => /(in \d+ days?|\d+ days? ago|today)/.exec(t)?.[0])).toEqual(['in 45 days', 'in 1 day', '3 days ago', 'today']);
     expect(await say()).not.toContain('is in');
     await expect(say('2027-02-30')).rejects.toThrow('no date');
+  });
+  it('are not mixed up: a date in a sum is refused, and the model hears where days are counted', () => {
+    for (const sum of ['(2027-01-01) - (2025-08-12)', 'today - 2025-08-12']) expect(() => worked(sum)).toThrow('current_time');
+    expect(worked('2027 - 01 - 12')).toBe('2014');
+  });
+  it('are rounded also when they are tiny, or to hundreds', () => {
+    expect(['round(1 / 30000000, 2)', 'round(1234.5, 0 - 2)', 'round(1.005, 2)'].map(worked)).toEqual(['0', '1200', '1.01']);
+  });
+  it('are exact for long whole numbers', () => {
+    expect(['123456789 * 987654321', '2^100', '-3 ^ 2', '(2 + 3) * -4', '0.1 + 0.2', '7 7', '2^-1', '(1 + 2'].map((sum) => { try { return worked(sum); } catch { return 'no'; } }))
+      .toEqual(['121932631112635269', '1267650600228229401496703205376', '-9', '-20', '0.3', 'no', '0.5', 'no']);
   });
 });
 
@@ -90,6 +102,22 @@ describe('pages', () => {
   it('are read without the data in their marks and the marks of sources', () => {
     expect(readable(`<head><title>T</title></head><table data-x='{"a":"<b>no</b> > x"}'><tr><td>Yes<sup id="c" class="reference"><a href="#n">[1]</a></sup></td></tr></table><p title="a > b">Text</p>`, 'https://a.b/')).toBe('T\n\nYes |\n\nText');
   });
+  it('come with the next step when they do not open', async () => {
+    await expect(useOwn('read_web_page', { url: 'http://127.0.0.1:1/' }, '', AbortSignal.timeout(5000))).rejects.toThrow('You have not read this page.');
+  });
+  it('shows a model for each tool how it is called and what comes back', async () => {
+    for (const tool of ownTools) {
+      const { properties, required } = tool.schema as { properties: Record<string, unknown>; required: string[] };
+      expect(tool.examples?.length, tool.name).toBeGreaterThan(0);
+      for (const [input, output] of tool.examples!) {
+        expect(Object.keys(input).every((k) => k in properties) && required.every((k) => k in input), tool.name).toBe(true);
+        expect(taught(tool)).toContain(`Example: ${JSON.stringify(input)} gives: ${output}`);
+      }
+    }
+    // What the examples of the calculator promise is what it really says.
+    for (const [input, output] of ownTools.find((t) => t.name === 'calculate')!.examples!) expect(output.split(' ')[0]).toBe((await useOwn('calculate', input, '', AbortSignal.timeout(1000))).text);
+    expect(taught({ description: 'Sends a mail' })).toBe('Sends a mail');
+  });
   it('has no tool for chats that is not there', () => { expect(FOR_CHATS.every((name) => ownTools.some((t) => t.name === name))).toBe(true); });
 });
 
@@ -99,4 +127,10 @@ it('zooms with two fingers in steps that can be seen, and never jumps', () => {
   for (let i = 0; i < 10; i++) zoom = pinched(zoom, -3);
   expect(zoom).toBeGreaterThan(1.3);
   expect([pinched(1, 100), pinched(1, -100), pinched(0.25, 500), pinched(1.6, -500)].map((z) => Number(z.toFixed(2)))).toEqual([0.84, 1.19, 0.25, 1.6]);
+});
+
+it('tells another app that a model cannot see, as a fault of the request and not of the server', () => {
+  const told = refused(500, JSON.stringify({ error: { message: 'image input is not supported - hint: if this is unexpected, you may need to provide the mmproj' } }), '/v1/chat/completions');
+  expect([told.status, told.code, told.param]).toEqual([400, 'not_supported', 'model']);
+  expect(told.message).toContain('no image input');
 });

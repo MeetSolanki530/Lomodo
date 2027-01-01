@@ -43,7 +43,7 @@ for (const theme of ['light', 'dark'] as const) {
     await load(page);
     await ask(page, 'What does this test show?');
     await expect(button(page, 'Try again')).toBeVisible();
-    for (const screen of ['Chat', 'Talk', 'Characters', 'Agents', 'Transcribe', 'Models', 'Downloads', 'Skills', 'Embeddings', 'Decisions', 'API', 'Settings']) {
+    for (const screen of ['Chat', 'Talk', 'Characters', 'Agents', 'Transcribe', 'Models', 'Downloads', 'Skills', 'Embeddings', 'Decisions', 'Library', 'API', 'Settings']) {
       await open(page, screen);
       if (screen === 'Models') {
         await button(page, /Beta-2B/).click();
@@ -169,11 +169,11 @@ test('load, switch off and delete a model', async ({ page }) => {
   await expect(page.getByText('In use', { exact: true })).toBeVisible();
   await page.locator('[popovertarget=model-menu]').click();
   const menu = page.getByLabel('Your models');
-  await menu.getByRole('button', { name: 'Stop' }).click();
+  await menu.getByRole('button', { name: 'Unload' }).click();
   await expect(menu).toBeHidden();
   await expect(button(page, 'Load: Alpha 1B')).toBeEnabled();
   await button(page, 'Alpha 1B').click();
-  await expect(page.locator('main dl')).toContainText('Longest context');
+  await expect(page.locator('main dl')).toContainText('Maximum context');
   await button(page, 'Delete from PC').click();
   await button(page, 'Delete').click();
   await expect(page.getByText('Nothing here yet.')).toBeVisible();
@@ -306,7 +306,7 @@ test('API: the code is always the request beside it', async ({ page }) => {
   await page.getByRole('radio', { name: 'curl' }).click();
   await expect(code).toContainText('"temperature": 0.3');
   await request.fill('{"model": ');
-  await expect(code).toContainText('not valid JSON yet');
+  await expect(code).toContainText('isn’t valid JSON yet');
   await expect(button(page, 'Copy: Example code')).toHaveCount(0);
 });
 
@@ -317,7 +317,7 @@ test('the plus shows what can be added, and takes other kinds of pictures', asyn
   await expect(menu.getByRole('button', { name: /^Image/ })).toContainText('PNG, JPEG, WebP, GIF, BMP');
   // This model only sees.
   await expect(menu.getByRole('button', { name: /^Sound/ })).toBeDisabled();
-  await expect(menu.getByRole('button', { name: /^Sound/ })).toContainText('This model cannot hear');
+  await expect(menu.getByRole('button', { name: /^Sound/ })).toContainText('This model can’t hear');
   await page.screenshot({ path: 'shots/add.png' });
   const chosen = page.waitForEvent('filechooser');
   await menu.getByRole('button', { name: /^Image/ }).click();
@@ -330,9 +330,9 @@ test('the plus shows what can be added, and takes other kinds of pictures', asyn
   await (await chosen).setFiles([{ name: 'a.webp', mimeType: 'image/webp', buffer: Buffer.from(webp) }]);
   await expect(page.getByAltText('Attached image')).toHaveAttribute('src', /^data:image\/png;base64/);
   await page.locator('input[type=file]').setInputFiles({ name: 'b.gif', mimeType: 'image/gif', buffer: Buffer.from('no picture') });
-  await expect(page.getByText('This file could not be read as an image.')).toBeVisible();
+  await expect(page.getByText('This file couldn’t be read as an image.')).toBeVisible();
   await page.locator('input[type=file]').setInputFiles({ name: 'c.pdf', mimeType: 'application/pdf', buffer: Buffer.from('x') });
-  await expect(page.getByText('c.pdf could not be read. It may be damaged, or not be text.')).toBeVisible();
+  await expect(page.getByText('c.pdf couldn’t be read. It may be damaged, or not be text.')).toBeVisible();
   await button(page, 'Send').click();
   await expect(page.getByRole('log')).toContainText('I see an image.');
 });
@@ -481,9 +481,9 @@ test.describe('a model that nobody uses', () => {
     await ask(page, 'Are you awake?');
     await expect(page.getByRole('log')).toContainText('Test reply with code.', { timeout: 15_000 });
     await openPart(page, 'Running a model');
-    await page.getByLabel('Stop when not used').selectOption('After 1 minute');
+    await page.getByLabel('Unload when not used').selectOption('After 1 minute');
     await page.reload();
-    await expect(page.getByLabel('Stop when not used')).toHaveValue('1');
+    await expect(page.getByLabel('Unload when not used')).toHaveValue('1');
   });
 });
 
@@ -629,6 +629,11 @@ test.describe('on a new PC', () => {
     // The name stays on one line, next to the amount.
     expect((await page.locator('.card .name').first().boundingBox())!.height).toBeLessThan(30);
     await page.screenshot({ path: 'shots/downloads.png' });
+    // My models has only what is there.
+    await open(page, 'Downloads');
+    await expect(page.getByRole('progressbar')).toHaveCount(0);
+    await expect(page.locator('main').getByText('Beta 2B')).toHaveCount(0);
+    await button(page, 'Downloads').click();
     // When it is done it can be loaded there, and stands with the models.
     await expect(button(page, 'Load')).toBeVisible({ timeout: 20_000 });
     await open(page, 'Downloads');
@@ -907,7 +912,7 @@ test.describe('Talk', () => {
     await expect(page.getByRole('list', { name: 'What was said' })).toContainText('Order 7Q-22');
     await page.screenshot({ path: 'shots/talk-ended.png' });
     await expect(button(page, 'Call again')).toBeEnabled();
-    await button(page, 'Go on as chat').click();
+    await button(page, 'Continue as a chat').click();
     await expect(page.getByLabel('Message')).toBeVisible();
     await expect(page.getByText(/^Question 4 had/)).toBeVisible();
     await expect(page.getByLabel('Attached sound')).toHaveCount(4);
@@ -979,7 +984,7 @@ test.describe('Talk', () => {
     await state(page, 'Listening');
     await button(page, 'Hang up').click();
     await page.locator('[popovertarget=model-menu]').click();
-    await page.getByLabel('Your models').getByRole('button', { name: 'Stop' }).click();
+    await page.getByLabel('Your models').getByRole('button', { name: 'Unload' }).click();
     await button(page, 'Call again').click();
     await state(page, 'Listening');
   });
@@ -1098,7 +1103,7 @@ test.describe('with a speech model', () => {
     await button(page, 'Stop').click();
     await expect(page.getByText('Stopped before the end.')).toBeVisible();
     await page.locator('input[type=file]').setInputFiles({ name: 'notes.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('no sound') });
-    await expect(page.getByRole('alert')).toContainText('could not be read as sound');
+    await expect(page.getByRole('alert')).toContainText('couldn’t be read as sound');
     await button(page, 'Dismiss').click();
     await button(page, 'Record').click();
     // The test tone can start late on a busy PC.
@@ -1158,6 +1163,38 @@ test.describe('sound for other apps', () => {
     await expect(page.getByLabel('Id in the address')).toHaveValue(/^file-/);
     await button(page, 'Send').click();
     await expect(page.locator('main').getByRole('status').last()).toContainText('deleted');
+  });
+});
+
+test.describe('a speech model whose part is missing', () => {
+  test.use({ models: ['Alpha 1B', 'Tiny'], refusals: true });
+  test('ends with the reason, and not with a bar that goes on', async ({ page }) => {
+    await open(page, 'Transcribe');
+    await page.locator('main .model select').selectOption({ label: 'TinyASR Gujarati, Bangla' });
+    await expect(page.getByText('The part of Lomodo that runs TinyASR is missing.').first()).toBeVisible();
+    await expect(page.getByRole('region', { name: /^Loading / })).toHaveCount(0);
+    await expect(page.locator('footer')).not.toContainText('Loading');
+    await page.waitForTimeout(1500);
+    await expect(page.getByRole('region', { name: /^Loading / })).toHaveCount(0);
+    await page.screenshot({ path: 'shots/load-failed.png' });
+    await open(page, 'Chat');
+    await load(page);
+  });
+});
+
+test.describe('the language of a recording, on the API page', () => {
+  test.use({ models: ['Whisper tiny'] });
+  test('is chosen from a list, stands in the request and in the code, and can be taken out again', async ({ page }) => {
+    await open(page, 'API');
+    await endpoint(page, 'Write down a recording').click();
+    const list = page.getByLabel('Language of the recording');
+    await expect(list.locator('option').first()).toHaveText('Any language');
+    await list.selectOption('Gujarati');
+    await expect(page.getByLabel('Request')).toHaveValue(/"language": "gu"/);
+    await expect(page.locator('#side pre')).toContainText('gu');
+    await page.screenshot({ path: 'shots/api-language.png' });
+    await list.selectOption('Any language');
+    await expect(page.getByLabel('Request')).not.toHaveValue(/"language"/);
   });
 });
 
@@ -1236,18 +1273,18 @@ test('ask again in other words, and go on from an earlier answer in a new chat',
   await ask(page, 'First question');
   await expect(button(page, 'Try again')).toBeVisible();
   await ask(page, 'Second question');
-  await expect(button(page, 'Go on from here in a new chat')).toHaveCount(2);
+  await expect(button(page, 'Continue from here in a new chat')).toHaveCount(2);
   // Escape leaves everything as it was.
   await page.getByText('First question', { exact: true }).last().hover();
   await button(page, 'Edit question').first().click();
   const words = page.getByLabel('Changed question');
   await expect(words).toBeFocused();
   await expect(words).toHaveValue('First question');
-  await expect(page.getByText('Ask again replaces everything below this question.')).toBeVisible();
+  await expect(page.getByText('Asking again replaces everything below this question.')).toBeVisible();
   await page.screenshot({ path: 'shots/edit-question.png' });
   await words.press('Escape');
   await expect(words).toHaveCount(0);
-  await expect(button(page, 'Go on from here in a new chat')).toHaveCount(2);
+  await expect(button(page, 'Continue from here in a new chat')).toHaveCount(2);
   // In a new chat the old one stays.
   await button(page, 'Edit question').first().click();
   await words.fill('Another question');
@@ -1259,7 +1296,7 @@ test('ask again in other words, and go on from an earlier answer in a new chat',
   // Here: what came after it is replaced, also after a restart of the page.
   await page.getByRole('navigation').getByRole('button', { name: 'First question', exact: true }).click();
   await expect(page.getByRole('log')).toContainText('Second question');
-  await button(page, 'Go on from here in a new chat').first().click();
+  await button(page, 'Continue from here in a new chat').first().click();
   await expect(button(page, 'Branch: First question 2')).toBeVisible();
   // It says where it came from, and leads back.
   await expect(page.locator('.branched')).toContainText('Branched from');
@@ -1270,7 +1307,7 @@ test('ask again in other words, and go on from an earlier answer in a new chat',
   await button(page, 'Edit question').first().click();
   await words.fill('Better question');
   await words.press('Enter');
-  await expect(button(page, 'Go on from here in a new chat')).toHaveCount(1);
+  await expect(button(page, 'Continue from here in a new chat')).toHaveCount(1);
   await page.reload();
   await page.getByRole('navigation').getByRole('button', { name: 'First question', exact: true }).click();
   await expect(page.getByRole('log')).toContainText('Better question');
@@ -1324,7 +1361,7 @@ test('settings stay after a restart of the page', async ({ page }) => {
   await openPart(page, 'Updates');
   await expect(page.getByText('llama.cpp 9.9.9 (b999)')).toBeVisible();
   // Only what is new in this version.
-  await expect(page.getByText(/^Tools in chats: type @/)).toBeVisible();
+  await expect(page.getByText(/^Tasks: give a model a job for later/)).toBeVisible();
   await expect(page.getByText(/^1\.7\.[0-2]/)).toHaveCount(0);
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -1369,8 +1406,8 @@ test('the logs show what happens at once, without the key, and other apps can be
   await expect(log).not.toContainText('/v1/files');
   await button(page, 'Go on, 1 new').click();
   await expect(log).toContainText('/v1/files');
-  await button(page, 'Empty the list').click();
-  await expect(page.getByText('Nothing here fits your choice.')).toBeVisible();
+  await button(page, 'Clear the list').click();
+  await expect(page.getByText('Nothing has happened yet.')).toBeVisible();
   // Other apps are refused, and learn why. The key is in no line and in no file.
   await open(page, 'API');
   await page.getByRole('switch', { name: 'Server' }).uncheck();
@@ -1464,17 +1501,17 @@ test.describe('with a voice', () => {
     // It was loaded to read, which is seen in every place, and can be stopped and loaded there.
     const [menu, bar] = [page.locator('#model-menu'), page.locator('footer .facts')];
     await expect(page.getByText('Loaded on the')).toBeVisible();
-    await page.getByRole('button', { name: 'Stop: Voice One' }).click();
+    await page.getByRole('button', { name: 'Unload: Voice One' }).click();
     await expect(page.getByText('Loaded on the')).toHaveCount(0);
     await openPage(page, 'Downloads');
     await page.getByRole('button', { name: 'Load: Voice One' }).click();
-    await expect(page.getByRole('button', { name: 'Stop: Voice One' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Unload: Voice One' })).toBeVisible({ timeout: 15_000 });
     await page.setViewportSize({ width: 1700, height: 740 });
     await expect(bar).toContainText(/Speech\s*Voice One/);
     await page.locator('footer [popovertarget=model-menu]').click();
     await expect(menu).toContainText('Alpha 1B');
     await page.screenshot({ path: 'shots/voice-menu.png' });
-    await menu.getByRole('button', { name: 'Stop: Voice One' }).click();
+    await menu.getByRole('button', { name: 'Unload: Voice One' }).click();
     await expect(bar).not.toContainText('Voice One');
     await expect(menu.getByRole('button', { name: 'Load Voice One' })).toBeVisible();
     await page.keyboard.press('Escape');
@@ -1782,6 +1819,12 @@ test('the bar tells about this PC, and about the model while it runs', async ({ 
 });
 test.describe('while a model loads', () => {
   test.use({ models: ['Omni slow'] });
+  test('names it also when the page is opened in the middle', async ({ page }) => {
+    await pickModel(page, 'Omni slow');
+    await expect(page.locator('footer')).toContainText('Loading Omni slow');
+    await page.reload();
+    await expect(page.getByText('Omni slow is loading')).toBeVisible();
+  });
   test('shows it at once, with a bar and the time, and can be stopped', async ({ page }) => {
     // The service answers late, as it does while it frees the memory of another model.
     await page.route('**/app/call/load', async (route) => { await new Promise((done) => setTimeout(done, 1500)); await route.continue().catch(() => {}); });
@@ -1826,7 +1869,7 @@ test('says why the check for a new version failed', async ({ page }) => {
 
 test('the bar at the bottom shows the model on every page', async ({ page }) => {
   const chosen = page.locator('footer [popovertarget=model-menu]');
-  const pages = ['Chat', 'Talk', 'Agents', 'Transcribe', 'Models', 'Downloads', 'Embeddings', 'Decisions', 'API', 'Settings'];
+  const pages = ['Chat', 'Talk', 'Agents', 'Transcribe', 'Models', 'Downloads', 'Embeddings', 'Decisions', 'Library', 'API', 'Settings'];
   for (const name of pages) { await open(page, name); await expect(chosen, name).toHaveText('Choose a model'); }
   await open(page, 'Chat');
   await load(page);
@@ -1837,7 +1880,7 @@ test('the bar at the bottom shows the model on every page', async ({ page }) => 
   await expect(page.locator('#model-menu')).toBeVisible();
   await expect(page.locator('#chat-model-menu')).toBeHidden();
   await page.screenshot({ path: 'shots/bar-chat.png' });
-  await page.locator('#model-menu').getByRole('button', { name: 'Stop' }).click();
+  await page.locator('#model-menu').getByRole('button', { name: 'Unload' }).click();
   await expect(chosen).toHaveText('Choose a model');
 });
 
@@ -1857,7 +1900,7 @@ test('stays centred on a wide screen', async ({ page }) => {
 
 test('works in a small window', async ({ page }) => {
   await page.setViewportSize({ width: 680, height: 480 });
-  for (const screen of ['Chat', 'Talk', 'Agents', 'Transcribe', 'Models', 'Downloads', 'Embeddings', 'Decisions', 'API', 'Settings']) {
+  for (const screen of ['Chat', 'Talk', 'Agents', 'Transcribe', 'Models', 'Downloads', 'Embeddings', 'Decisions', 'Library', 'API', 'Settings']) {
     await open(page, screen);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), screen).toBe(true);
     await page.screenshot({ path: `shots/small-${screen.toLowerCase()}.png` });
@@ -1893,12 +1936,12 @@ test.describe('with a graphics driver that crashes', () => {
 test.describe('without an engine', () => {
   test.use({ engine: 'missing', refusals: true });
   test('says why, and offers another try', async ({ page }) => {
-    const notice = page.getByRole('status').filter({ hasText: 'The engine is not installed.' });
+    const notice = page.getByRole('status').filter({ hasText: 'The engine isn’t installed.' });
     await expect(notice).toContainText('GitHub no longer has this file.');
     await page.screenshot({ path: 'shots/no-engine.png' });
     await button(page, 'Download engine').click();
     await expect(notice).toBeVisible();
     await pickModel(page, 'Alpha 1B');
-    await expect(page.getByRole('alert')).toContainText('The engine is not installed yet.');
+    await expect(page.getByRole('alert')).toContainText('The engine isn’t installed yet.');
   });
 });

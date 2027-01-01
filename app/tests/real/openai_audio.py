@@ -19,8 +19,12 @@ def check(name, ok, shown=""):
     print(f"{'ok  ' if ok else 'FAIL'} {name}: {str(shown)[:170]!r}", flush=True)
 
 
+NUMBERS = {"nine": "9", "twelve": "12"}
+
+
 def heard(text):
-    return all(word in text.lower() for word in words)
+    """A model may write a number as a word or as digits; both are right."""
+    return all(word in text.lower() or NUMBERS.get(word, word) in text for word in words)
 
 
 def refused(name, status, code, call):

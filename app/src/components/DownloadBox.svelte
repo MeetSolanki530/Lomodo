@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { App } from '../lib/app.svelte.ts';
   import { progressOf } from '../lib/coming.ts';
-  import { gigabytes } from '../lib/format.ts';
+  import { partOf } from '../lib/format.ts';
   import { strings } from '../lib/strings.ts';
   import Notice from './Notice.svelte';
   import Progress from './Progress.svelte';
@@ -20,7 +20,7 @@
     {#snippet words()}<button class="plain name" title={text.show} onclick={() => (app.screen = 'history')} data-content>{one.name}</button>{/snippet}
     {#snippet more()}
       <Progress value={one.done} max={one.total} label={one.name} moves={one.speed > 0} high={4} />
-      <div class="under"><p class="muted">{text.amount(gigabytes(one.done), gigabytes(one.total))}<br />{progressOf(one)}</p><button onclick={() => app.attempt(() => app.backend.cancelDownload(one.id))}>{text.cancel}</button></div>
+      <div class="under"><p class="muted">{partOf(one.done, one.total)}<br />{progressOf(one)}</p><button onclick={() => app.attempt(() => app.backend.cancelDownload(one.id))}>{text.cancel}</button></div>
     {/snippet}
   </Notice>
 {/each}

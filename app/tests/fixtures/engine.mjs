@@ -166,7 +166,9 @@ createServer(async (request, response) => {
   // A small model gets the result of a program in words.
   const [, told] = /\(The program was run for this\. It said:\)\n([^\n]*)/.exec(String(messages[from]?.content ?? '')) ?? [];
   if (told) return response.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(`data: ${JSON.stringify({ model: option('--alias'), choices: [{ delta: { content: `I got **${told}**.` } }] })}\n\ndata: [DONE]\n\n`);
-  const orders = [...String(messages[from]?.content ?? '').matchAll(/call (\w+) (\{.*?\})/g)];
+  // 'file trip.html PGgxPg==' makes a file of any text, which is given in base64.
+  const files = [...String(messages[from]?.content ?? '').matchAll(/file (\S+\.\w+) ([\w+/]{8,}=*)/g)].map(([, name, text]) => ['', 'create_file', JSON.stringify({ name, text: Buffer.from(text, 'base64').toString() })]);
+  const orders = files.length ? files : [...String(messages[from]?.content ?? '').matchAll(/call (\w+) (\{.*?\})/g)];
   if (orders.length && (given?.length || messages.some((m) => m.role === 'tool'))) {
     const results = messages.slice(from + 1).filter((m) => m.role === 'tool');
     const open = orders[results.length];
@@ -181,7 +183,7 @@ createServer(async (request, response) => {
     return response.end('data: [DONE]\n\n');
   }
   // Tools that only the page of the app gives. They change nothing until a question asks for a file or fits a skill.
-  const own = given?.length > 0 && given.every((t) => ['use_skill', 'create_file', 'run_skill_program', 'install_package', 'web_search', 'read_web_page', 'youtube_video', 'weather', 'current_time', 'calculate'].includes(t.function.name));
+  const own = given?.length > 0 && given.every((t) => ['use_skill', 'create_file', 'edit_file', 'run_skill_program', 'install_package', 'web_search', 'read_web_page', 'youtube_video', 'weather', 'current_time', 'calculate'].includes(t.function.name));
   if ((given?.length && !own) || choice === 'none') {
     const free = choice !== 'none';
     // Like the real one.
@@ -202,8 +204,11 @@ createServer(async (request, response) => {
   if (how.enable_thinking && asked.includes('slow thoughts')) for (const part of Array(3).fill('The train leaves at ten past nine, and the walk to the station takes a quarter of an hour.\n\nSo the person has to leave before five to nine. **But** the question also says that the ticket is not bought yet, which takes a few minutes more.\n\n- With a queue it may be ten minutes.\n- Without one it is two.\n\nTo be safe, a quarter to nine is the better answer. ').join('').match(/\S+\s+/g)) { say({ reasoning_content: part }); await wait(35); }
   if (how.enable_thinking) say({ reasoning_content: `Checking the **question**.${asked.includes('much thinking') ? Array.from({ length: 40 }, (_, i) => `\n\nstep ${i + 1}`).join('') : ''}` });
   for (let i = 0; asked.includes('long') && i < 500 && !response.destroyed; i++) { say({ content: 'word ' }, { timings: { predicted_n: i + 1, predicted_per_second: 41.5 } }); await wait(20); }
+  // A fast model that does not come to an end: about 200 words a second, with lists and bold words.
+  if (asked.includes('a torrent')) for (let i = 0; i < 6000 && !response.destroyed; i++) { say({ content: i % 40 ? `word${i} ` : `\n- **Point ${i}** with \`code\` ` }); if (i % 2) await wait(5); }
   if (asked.includes('formula')) for (const part of ['So \\( \\fr', 'ac{2}{3} \\times 12 = 8 \\) holds.\n\n\\[\nx', '^2 = 4\n\\]\n\nIt costs $5.\n\n']) { say({ content: part }); await wait(20); }
   if (asked.includes('which level')) say({ content: `Level: ${JSON.parse(body).reasoning_effort}. ` });
+  if (asked.includes('show page')) say({ content: '```html\n<!doctype html>\n<title>Tide clock</title>\n<h1>High at nine</h1>\n```\n\n' });
   if (asked.includes('show code')) say({ content: '```python\n# note\nprint("hi")\n```\n\n' });
   say({ content: asked.includes('input_audio') ? 'I hear a sound. It is short.' : asked.includes('image_url') ? 'I see an image.' : 'Test reply with `code`.' });
   say({}, { timings: { predicted_n: 6, predicted_per_second: 41.5 } });

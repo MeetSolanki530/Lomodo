@@ -45,25 +45,49 @@ describe('a model that comes or goes', () => {
     say({}, { state: 'loading', modelId: 'a' }, { state: 'running', modelId: 'a' });
     expect(said()).toEqual(['gpu: Ant is loaded on the GPU.']);
   });
+  it('warns when a model runs on the processor, as a whole or in part, and stays longer', () => {
+    say({}, { state: 'loading', modelId: 'b' }, { state: 'running', modelId: 'b', runs: { on: 'both', layers: [12, 28] } });
+    expect(said()).toEqual(['cpu: Bee doesn’t fit on the GPU as a whole (12 of 28 layers are there). The rest runs on the CPU, so answers are slower.']);
+    vi.advanceTimersByTime(6000);
+    expect(said()).toHaveLength(1);
+    toasts = new Toasts();
+    say({}, { state: 'running', modelId: 'b', runs: { on: 'cpu' } });
+    expect(said()[0]).toMatch(/^cpu: Bee has no room on the GPU and runs on the CPU/);
+    toasts = new Toasts();
+    say({ memoryTotal: 0 }, { state: 'running', modelId: 'b', memoryTotal: 0, runs: { on: 'cpu' } });
+    expect(said()[0]).toContain('no NVIDIA graphics card');
+  });
+  it('also warns when a model that wakes up is slow now, but only once, and not when the person chose the processor', () => {
+    const wake = [{ resting: 'a' }, { state: 'loading', modelId: 'a' }, { state: 'running', modelId: 'a', runs: { on: 'cpu' } }] as Partial<Status>[];
+    say(...wake);
+    expect(said()).toHaveLength(1);
+    toasts.drop(toasts.list[0]!.id);
+    say(...wake);
+    expect(said().filter((s) => s.startsWith('cpu'))).toEqual([]);
+    toasts = new Toasts();
+    toasts.model(null, status({}), models, 4096, true);
+    toasts.model(status({}), status({ state: 'running', modelId: 'a', runs: { on: 'cpu' } }), models, 4096, true);
+    expect(said()).toEqual(['cpu: Ant is loaded on the CPU.']);
+  });
   it('says in one message that another one took its place', () => {
     say({ state: 'running', modelId: 'a' }, {}, { state: 'loading', modelId: 'b' }, { state: 'running', modelId: 'b' });
     vi.advanceTimersByTime(1000);
-    expect(said()).toEqual(['cpu: Bee is loaded on GPU and CPU. Ant is stopped.']);
+    expect(said()).toEqual(['cpu: Bee is loaded on GPU and CPU. Ant is unloaded.']);
   });
   it('knows the name of the first model also when the list came later', () => {
     toasts.model(null, status({ state: 'running', modelId: 'a' }), [], 4096);
     toasts.model(status({ state: 'running', modelId: 'a' }), status({ state: 'loading', modelId: 'b' }), models, 4096);
     toasts.model(status({ state: 'loading', modelId: 'b' }), status({ state: 'running', modelId: 'b' }), models, 4096);
-    expect(said()[0]).toContain('Ant is stopped.');
+    expect(said()[0]).toContain('Ant is unloaded.');
   });
   it('says that it was unloaded, by hand or by the clock, but not that it wakes up again', () => {
     say({ state: 'running', modelId: 'a' }, {});
     expect(said()).toEqual([]);
     vi.advanceTimersByTime(500);
-    expect(said()).toEqual(['plain: Ant is stopped.']);
+    expect(said()).toEqual(['plain: Ant is unloaded.']);
     toasts = new Toasts();
     const all = say({ state: 'running', modelId: 'a' }, { resting: 'a' });
-    expect(all.at(-1)![0]).toContain('because nobody used it');
+    expect(all.at(-1)![0]).toContain('wasn’t in use');
     toasts.drop(toasts.list[0]!.id);
     toasts.model(status({ resting: 'a' }), status({ state: 'loading', modelId: 'a' }), models, 4096);
     toasts.model(status({ state: 'loading', modelId: 'a' }), status({ state: 'running', modelId: 'a' }), models, 4096);
@@ -86,5 +110,5 @@ it('tells when a download is over, and an error only where it is not seen', () =
   toasts.downloads(one('downloading'), one('failed', 'The disk is full.'), true);
   expect(toasts.list).toHaveLength(1);
   toasts.downloads(one('downloading'), one('failed', 'The disk is full.'), false);
-  expect(said()).toEqual(['error: Ant was not downloaded. The disk is full.']);
+  expect(said()).toEqual(['error: Ant wasn’t downloaded. The disk is full.']);
 });

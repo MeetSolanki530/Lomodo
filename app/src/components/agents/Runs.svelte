@@ -77,7 +77,7 @@
   .run .muted { font-size: 13px; }
   .line { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
   .question { overflow: hidden; text-overflow: ellipsis; }
-  .done { color: var(--gpu); }
+  .done { color: var(--gpu-text); }
   .waiting { color: var(--text); font-weight: 600; }
   .failed { color: var(--danger); }
   .foot { flex: none; padding: 10px 18px; border-top: 1px solid var(--line); font-size: 13px; }

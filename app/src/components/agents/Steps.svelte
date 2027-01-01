@@ -48,8 +48,8 @@
   .line:focus-visible { outline-offset: -2px; }
   .who { min-width: 0; display: flex; align-items: center; gap: 8px; }
   .who :global(svg) { flex: none; width: 16px; height: 16px; color: var(--muted); }
-  .running .who :global(svg) { color: var(--gpu); }
-  .waiting .who :global(svg) { color: var(--spill); }
+  .running .who :global(svg) { color: var(--gpu-text); }
+  .waiting .who :global(svg) { color: var(--spill-text); }
   :is(.failed, .refused) .who :global(svg) { color: var(--danger); }
   .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
   .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

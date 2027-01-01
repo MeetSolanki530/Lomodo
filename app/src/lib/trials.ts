@@ -1,5 +1,7 @@
 import type { Model } from './backend/types.ts';
+import { languageName } from './call/languages.ts';
 import { type EndpointId, angry, complaint, question } from './endpoints.ts';
+import { heardBy } from './heard.ts';
 
 /** What the API page can try with one call. Each fills in the request, which the reader can still change. */
 export type Trial = 'text' | 'json' | 'tool' | 'picture' | 'recording' | 'words' | 'subtitles' | 'times' | 'typed' | 'spoken' | 'yesNo' | 'choice' | 'score';
@@ -72,6 +74,22 @@ export function switchesFor(id: EndpointId, model: Model | null | undefined): Sw
   return ['chat', 'responses', 'messages'].includes(id) ? ['stream', ...(model?.thinking ? ['think' as const] : [])] : [];
 }
 
+/** One field of a request that is chosen from a list beside it. Without a choice the field is left out. */
+export interface Pick { field: string; options: [value: string, label: string][] }
+/** 'model' is the one that the request names, and 'all' are those on this PC. */
+export function picksFor(id: EndpointId, model: Model | null | undefined, all: Model[]): Pick[] {
+  if (id === 'transcription' && model?.whisper) return [{ field: 'language', options: heardBy(model, all).map((code) => [code, languageName(code)]) }];
+  // Those that OpenAI names, and the usual two of smaller models.
+  if (id === 'image' || id === 'editImage') return [{ field: 'size', options: ['auto', '512x512', '768x768', '1024x1024', '1536x1024', '1024x1536', '1792x1024', '1024x1792'].map((s) => [s, s.replace('x', ' × ')]) }, { field: 'quality', options: ['low', 'medium', 'high', 'xhigh', 'max'].map((q) => [q, q]) }, { field: 'output_format', options: [['jpeg', 'JPEG'], ['webp', 'WebP']] }];
+  return [];
+}
+export function picked(field: string, value: string, body: Body): Body {
+  const { [field]: _, ...rest } = body;
+  return value ? { ...rest, [field]: value } : rest;
+}
+/** What the reader chose stays when another trial fills in the request. */
+const KEPT: Partial<Record<EndpointId, string[]>> = { transcription: ['language'] };
+
 /** Read from the request itself, so that it also follows what the reader types. */
 export function isOn(id: EndpointId, what: Switch, body: Body): boolean {
   if (what === 'stream') return body.stream === true;
@@ -94,6 +112,7 @@ export function turn(id: EndpointId, what: Switch, body: Body, on: boolean): Bod
 /** The request for a trial. Keeps the switches of the one before. */
 export function requestFor(id: EndpointId, trial: Trial, model: string, before: Body = {}): Body {
   let body: Body = id === 'realtime' ? { ...requests[id]![trial] } : { model, ...requests[id]![trial] };
+  for (const field of KEPT[id] ?? []) if (before[field]) body = { ...body, [field]: before[field] };
   for (const what of ['stream', 'think'] as const) if (id !== 'realtime' && isOn(id, what, before) !== isOn(id, what, body)) body = turn(id, what, body, isOn(id, what, before));
   return body;
 }

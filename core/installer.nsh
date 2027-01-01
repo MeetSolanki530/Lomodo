@@ -7,6 +7,49 @@
   ${EndIf}
 !macroend
 
+; One page more, before the files are copied: whether Lomodo starts with Windows, for tasks that run at their time.
+; The template of Tauri has no place for a page, so the page of the files brings it along.
+!macroundef MUI_PAGE_INSTFILES
+!macro MUI_PAGE_INSTFILES
+  Var StartBox
+  Var StartChoice
+  Page custom StartPage StartPageLeave
+  !insertmacro MUI_PAGE_INIT
+  !insertmacro MUI_PAGEDECLARATION_INSTFILES
+
+  Function StartPage
+    StrCpy $StartChoice ""
+    ; An update asks nothing and changes nothing.
+    ${If} $PassiveMode = 1
+    ${OrIf} $UpdateMode = 1
+      Abort
+    ${EndIf}
+    !insertmacro MUI_HEADER_TEXT "Start with Windows" "Scheduled tasks need Lomodo to be running at their time."
+    nsDialogs::Create 1018
+    Pop $R0
+    ${If} $R0 == error
+      Abort
+    ${EndIf}
+    ${NSD_CreateLabel} 0 0 100% 40u "You can give a model work for later, such as a news summary every morning. Lomodo then waits as an icon next to the clock, without a window, and loads a model only when a task begins."
+    Pop $R0
+    ${NSD_CreateCheckbox} 0 48u 100% 12u "&Start ${PRODUCTNAME} with Windows"
+    Pop $StartBox
+    ${NSD_Check} $StartBox
+    ${NSD_CreateLabel} 0 68u 100% 24u "You can change this at any time in the settings of ${PRODUCTNAME}."
+    Pop $R0
+    nsDialogs::Show
+  FunctionEnd
+
+  Function StartPageLeave
+    ${NSD_GetState} $StartBox $R0
+    ${If} $R0 == ${BST_CHECKED}
+      StrCpy $StartChoice "on"
+    ${Else}
+      StrCpy $StartChoice "off"
+    ${EndIf}
+  FunctionEnd
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   ; The program itself is compressed. The engines below are packed already, so they are stored as they are.
   SetCompress auto
@@ -21,6 +64,13 @@
 !include "${__FILEDIR__}\..\app\build\engines.nsh"
 
 !macro NSIS_HOOK_POSTINSTALL
+  ; The app reads the choice at its next start (app/bridge/main.ts), and from then on its own setting counts.
+  ${If} $StartChoice != ""
+    FileOpen $R0 "$INSTDIR\service\startup" w
+    FileWrite $R0 "$StartChoice"
+    FileClose $R0
+  ${EndIf}
+
   ; Makes "lomodo" work in a terminal.
   nsExec::Exec '"$INSTDIR\service\cli\lomodo.exe" --add-to-path'
   Pop $R0

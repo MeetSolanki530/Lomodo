@@ -40,6 +40,9 @@ export function valuesFor(url: string, known: HttpTool['values'], before = ''): 
   return [...known.filter((v) => v.about || !old.includes(v.name)), ...names.filter((n) => !known.some((v) => v.name === n)).map((name) => ({ name, type: 'string' as const, about: '', required: true }))];
 }
 
+/** What a tool of the user takes, as a model reads it. */
+export const schemaOf = (values: HttpTool['values']) => ({ type: 'object', properties: Object.fromEntries(values.map((v) => [v.name, { type: v.type, description: v.about }])), required: values.filter((v) => v.required).map((v) => v.name) });
+
 export interface Field { name: string; type: string; about: string; required: boolean }
 /** What a tool takes, from its JSON schema. */
 export const fieldsOf = (schema: Record<string, unknown> = {}): Field[] => Object.entries((schema.properties ?? {}) as Record<string, { type?: unknown; description?: string }>)

@@ -155,10 +155,28 @@ test('appearance: the widest font and the largest text fit a small window on eve
   await page.getByLabel('Time and duration').check();
   await page.getByLabel('Font', { exact: true }).selectOption({ label: 'OpenDyslexic' });
   await page.evaluate(() => document.fonts.ready);
-  for (const screen of ['Chat', 'Talk', 'Characters', 'Agents', 'Transcribe', 'Models', 'Downloads', 'Skills', 'Speech', 'Embeddings', 'Decisions', 'API', 'Settings']) {
+  for (const screen of ['Chat', 'Talk', 'Characters', 'Agents', 'Transcribe', 'Models', 'Downloads', 'Skills', 'Speech', 'Embeddings', 'Decisions', 'Library', 'API', 'Settings']) {
     await openPage(page, screen);
     await page.waitForTimeout(150);
     expect.soft(await sideways(page), screen).toEqual([]);
     await page.screenshot({ path: `shots/look-small-${screen.toLowerCase()}.png` });
   }
+});
+
+test('small icons stand still under the mouse, and the few that move are quick', async ({ page }) => {
+  /** Where each line of the icon stands, and how clear it is. */
+  const look = (name: string) => page.getByRole('button', { name, exact: true }).first().locator('svg').evaluate((one) => [...one.querySelectorAll('*')].map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return [x, y, width, height].map((n) => n.toFixed(1)).join(' ') + getComputedStyle(e).opacity + getComputedStyle(e).strokeDashoffset; }).join());
+  for (const name of ['Add', 'Make a project', 'Search chats']) {
+    const button = page.getByRole('button', { name, exact: true }).first();
+    if (!await button.count()) continue;
+    const before = await look(name);
+    await button.hover();
+    for (let i = 0; i < 8; i++) { expect(await look(name), name).toBe(before); await page.waitForTimeout(40); }
+  }
+  // This one shows where the sidebar goes.
+  const still = await look('Hide sidebar');
+  await page.getByRole('button', { name: 'Hide sidebar', exact: true }).hover();
+  await expect.poll(() => look('Hide sidebar'), { intervals: [15] }).not.toBe(still);
+  await page.waitForTimeout(400);
+  expect(await look('Hide sidebar')).toBe(still);
 });

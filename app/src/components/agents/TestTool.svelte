@@ -6,7 +6,7 @@
   import Json from './Json.svelte';
 
   /** What a tool takes, and a way to use it once without an agent. */
-  let { studio, use, folder = '', schema }: { studio: Studio; use: ToolUse; folder?: string; schema: Record<string, unknown> } = $props();
+  let { studio, use, folder = '', schema, tries = true }: { studio: Studio; use: ToolUse; folder?: string; schema: Record<string, unknown>; /** False when it cannot run here. Then only what it takes is shown. */ tries?: boolean } = $props();
   const text = strings.agents;
   const values = $derived(fieldsOf(schema));
   let given = $state<Record<string, string>>({});
@@ -27,9 +27,15 @@
 <form onsubmit={(e) => { e.preventDefault(); void test(); }}>
   <h3>{text.takes}</h3>
   {#each values as value (value.name)}
-    <label><span><code data-content>{value.name}</code>{#if value.required}{' '}{text.required}{/if}</span><input spellcheck="false" title={value.about} placeholder={value.about} bind:value={given[value.name]} /></label>
+    <div class="field">
+      {#snippet name()}<span><code data-content>{value.name}</code>{' '}{value.required ? text.required : text.optional}</span>{/snippet}
+      {#if tries}<label>{@render name()}{#if value.type === 'boolean'}<select bind:value={given[value.name]}><option value={undefined}></option><option value="true">{text.yesNo[0]}</option><option value="false">{text.yesNo[1]}</option></select>
+        {:else if value.type === 'number' || value.type === 'integer'}<input type="number" step="any" value={given[value.name] ?? ''} oninput={(e) => (given[value.name] = e.currentTarget.value)} />
+        {:else}<input spellcheck="false" bind:value={given[value.name]} />{/if}</label>{:else}{@render name()}{/if}
+      {#if value.about}<p class="muted" data-content>{value.about}</p>{/if}
+    </div>
   {:else}<p class="muted">{text.nothing}</p>{/each}
-  <div><button disabled={busy || values.some((v) => v.required && !given[v.name])}>{text.test}</button></div>
+  {#if tries}<div><button disabled={busy || values.some((v) => v.required && !given[v.name])}>{text.test}</button></div>{/if}
 </form>
 {#if failure}<p class="error" role="alert" data-content>{failure}</p>{/if}
 {#if result}
@@ -41,5 +47,7 @@
 <style>
   h3 { font-size: 14px; }
   code { color: var(--text); }
+  .field { display: grid; gap: 4px; }
+  .field p { margin: 0; font-size: 13px; }
   img { max-width: 100%; border-radius: 4px; }
 </style>

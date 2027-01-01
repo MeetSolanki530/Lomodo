@@ -95,13 +95,13 @@ export interface Download {
 export interface PastDownload { id: number; name: string; repo: string; file: string; withHelper: boolean; modelId: string; bytes: number; state: 'done' | 'failed' | 'cancelled'; at: number; error?: string }
 
 /** A program of the engine that runs now, with the memory it takes. Null when Windows does not tell. */
-export interface EngineProgram { pid: number; program: 'llama' | 'whisper' | 'tiny'; name: string; use: 'model' | 'voice'; card: number | null; ram: number | null }
+export interface EngineProgram { pid: number; program: 'llama' | 'whisper' | 'tiny' | 'pictures' | 'cudaPictures'; name: string; use: 'model' | 'voice' | 'image'; card: number | null; ram: number | null }
 /** What is installed, and what this PC has. */
 export interface EngineFacts {
   app: string; node: string; folder: string;
   /** Empty when the engine only knows the processor. */
   cuda: string;
-  parts: { id: 'llama' | 'whisper' | 'tiny' | 'cuda' | 'node' | 'python' | 'npm'; version: string; bytes: number }[];
+  parts: { id: 'llama' | 'whisper' | 'tiny' | 'pictures' | 'cudaPictures' | 'cuda' | 'node' | 'python' | 'npm'; version: string; bytes: number }[];
   /** What was installed for the programs of skills, with versions: 'pyyaml 6.0.5'. */
   packages: { python: string[]; node: string[]; bytes: number };
   /** The Python that programs of skills run with. 'own' came with Lomodo or was got by it. Missing until one was needed. */
@@ -191,8 +191,12 @@ export interface Message {
   skills?: string[];
   /** Texts that came with a question. */
   files?: { name: string; text: string }[];
-  /** Files that the model made with this answer. */
-  made?: { name: string; text: string }[];
+  /** The run of a task that made this. */
+  task?: { id: string; run: string; name: string };
+  /** The part of an artifact that this question is about. */
+  part?: { name: string; text: string };
+  /** Files that the model made with this answer, and every later version of them. */
+  made?: ChatFile[];
   /** Tools that the model called for it. */
   steps?: Step[];
   /** How many files of its project the model read for it. */
@@ -200,19 +204,26 @@ export interface Message {
   /** What the person thought of this answer. */
   rated?: 'good' | 'bad';
 }
+/** 'changed' is a version that was made afterwards: by the person, or by the model for a marked part. */
+export interface ChatFile { name: string; text: string; at?: number; by?: string; mine?: boolean; changed?: boolean; /** What was asked for. The text is Markdown, and the app makes this from it. */ as?: 'docx' | 'pdf'; /** Its id in the library, when the chat was begun from there. */ library?: string }
 /** One call of a tool in a chat: what the model sent, and what the app made of it. */
 export interface Step {
   tool: string;
   /** As the model wrote it. Long texts are shortened. */
   input: string;
   /** Missing when it did not work. */
-  file?: { name: string; lines: number };
+  file?: { name: string; lines: number; as?: 'docx' | 'pdf' };
   /** What a tool gave back. Long texts are shortened. */
   output?: string;
   /** 'asks' waits until the person agrees, 'runs' is at work, 'unused' was left without an answer. Without a state it is done. */
   state?: 'asks' | 'runs' | 'failed' | 'refused' | 'unused' | 'stopped';
+  /** Why it could run: nobody has to be asked, the person allowed it now or for the whole chat, picked it, or allows such tools in Settings. */
+  by?: 'none' | 'now' | 'chat' | 'picked' | 'settings' | 'task';
   /** Letters of the answer that were written before it. */
   at?: number;
+  /** Letters of the thinking that came before it, and how long all of it had taken until then, in ms. Since 1.7.4. */
+  thought?: number;
+  thoughtMs?: number;
   ms: number;
 }
 /** How something was said in a call. */
@@ -331,7 +342,7 @@ export interface Character {
 }
 
 /** A tool that chats can use. */
-export interface ChatTool { key: string; name: string; /** For the model. */ description: string; /** It reaches other computers, or changes something. */ risky: boolean; from: 'own' | 'http' | 'mcp'; /** The name of its server. */ server?: string }
+export interface ChatTool { key: string; name: string; /** For the model. */ description: string; /** It reaches other computers, or changes something. */ risky: boolean; from: 'own' | 'http' | 'code' | 'mcp'; /** The name of its server. */ server?: string }
 
 export interface SkillFile { path: string; bytes: number; /** It could be run. */ program: boolean; /** Lomodo can run it. */ runs?: boolean }
 /** Instructions for one kind of work, in the open format of agentskills.io. */
@@ -537,10 +548,12 @@ export interface ChatRequest {
 export type Delta =
   | { type: 'thinking'; text: string }
   | { type: 'text'; text: string }
+  /** The last letters of the text were thoughts. */
+  | { type: 'mused'; letters: number }
   | { type: 'stats'; stats: Stats }
   /** The model writes a file, which is not shown until it is done. */
   | { type: 'writing'; letters: number }
-  | { type: 'file'; file: { name: string; text: string } }
+  | { type: 'file'; file: { name: string; text: string; as?: 'docx' | 'pdf' } }
   | { type: 'step'; step: Step }
   /** The last step went on, or is done. */
   | { type: 'stepped'; change: Partial<Step> }
@@ -565,6 +578,14 @@ export type AppEvent =
   | { type: 'settings'; settings: Settings }
   | { type: 'skills'; skills: Skill[] }
   | { type: 'projects'; projects: Project[] }
+  /** Something in the library is new, changed or gone. */
+  | { type: 'library' }
+  | { type: 'imageModels'; models: ImageModel[] }
+  | { type: 'tasks'; tasks: Task[]; runs: TaskRun[] }
+  /** What Windows also shows. */
+  | { type: 'notice'; title: string; text: string; tone: 'plain' | 'error' }
+  /** What is being made now, and how far the engine for it is downloaded. */
+  | { type: 'making'; making: Making | null; coming: { done: number; total: number } | null }
   | { type: 'characters'; characters: Character[] }
   /** Something in the menu next to the clock opens this page. */
   | { type: 'show'; page: string }
@@ -582,7 +603,117 @@ export interface LiveLine { send(event: Record<string, unknown>): void; close():
 /** 'language' is a code such as en-IN. */
 export interface WindowsVoice { name: string; language: string }
 
-/** Calls answered by the local service. */
+/** A model that makes images, on this PC. */
+export interface ImageModel {
+  id: string; name: string; short: string;
+  /** Its kind, such as SDXL. */
+  family: string;
+  /** With its text encoder and decoder. */
+  bytes: number;
+  /** Bytes of the parts that are not here yet. 0 when it can be used. */
+  missing: number;
+  recipe: { steps: number; guidance: number; width: number; height: number; multiple: number; edits: boolean };
+}
+export interface ImageRepo { id: string; name: string; publisher: string; downloads: number; family: string; licence: string; /** The smallest file with all that is still missing. */ smallest: number }
+export interface ImageRepoFile { path: string; bytes: number; sha256: string; family: string; /** Bytes that come besides, such as a text encoder. */ extra: number; licences: string[] }
+/** When a task runs: from a day on, at a time of the clock on the wall. */
+export interface TaskTime { /** Year-month-day. */ date: string; /** Hours:minutes. */ time: string; repeat: 'once' | 'daily' | 'weekdays' | 'weekly' | 'monthly'; /** Of 'weekly': 0 is Sunday. */ days?: number[] }
+/** Work that a model does by itself at its time. */
+export interface Task {
+  id: string; name: string;
+  /** The instructions, in the words of the person. Tools (@weather) and skills (/short-mail) stand in them. */
+  prompt: string;
+  /** The id of the model. There is no usual one, because nobody is there to choose. */
+  model: string;
+  /** Keys such as own/web_search. Whoever saves the task agrees that they run without asking. */
+  tools: string[]; skills: string[];
+  /** The name of its document, without the ending. {name}, {date} and {time} are filled in. Empty is the name and the date. */
+  file?: string;
+  /** A document in the library, or only an answer. */
+  makes: 'document' | 'answer';
+  thinks: boolean;
+  /** Tokens that the model keeps in mind for it: the task, what tools find, and the answer. Empty is the length of the app. */
+  context?: number;
+  /** Tokens that the answer can have at most. Empty is a quarter of the context. */
+  maxTokens?: number;
+  time: TaskTime;
+  /** What happens when the PC was off at that time. */
+  late: 'run' | 'ask' | 'skip';
+  on: boolean; created: number; updated: number;
+}
+export type TaskState = 'waiting' | 'running' | 'asks' | 'done' | 'failed' | 'stopped' | 'missed';
+/** One thing that a run did, in the order in which it happened. */
+export interface TaskStage {
+  kind: 'load' | 'model' | 'tool' | 'skill' | 'made';
+  /** What it did, such as 'Choosing news', or the key of a tool, or the name of a skill. */
+  name: string;
+  began: number; ended: number | null; state: 'running' | 'done' | 'failed';
+  /** Where its details are: the run of the agent, and the step in it. */
+  at?: { run: string; step: string };
+  detail?: string;
+}
+export interface TaskRun {
+  id: string; task: string; name: string; due: number; began: number | null; ended: number | null; state: TaskState;
+  /** Why it waits, asks or failed. */
+  why?: string;
+  /** Not before this time. */
+  next?: number; tries: number;
+  /** Later than planned. */
+  late?: boolean;
+  /** Started by a person, and not by the clock. */
+  byHand?: boolean;
+  model: string;
+  /** The steps of each part of the work, kept with the runs of agents. */
+  runs: string[];
+  /** What it is doing now. */
+  doing?: string;
+  process?: TaskStage[];
+  /** Its document in the library, and what its files are called. */
+  made?: string;
+  file?: string; log?: string;
+  place?: 'cuda' | 'both' | 'cpu';
+  /** Good to know, such as tools that were not used. */
+  notes: string[];
+  tokensIn: number; tokensOut: number; output: string;
+}
+/** Something that stands in the way of a task, or that is good to know before. */
+export interface TaskIssue { level: 'stop' | 'warn'; about: 'name' | 'prompt' | 'model' | 'context' | 'time' | 'tools' | 'start'; text: string }
+/** What the page Images sends. Everything that is left out is as the makers of the model recommend it. */
+export interface ImageAsk { model: string; prompt: string; negative_prompt?: string; size?: string; n?: number; steps?: number; guidance?: number; seed?: number; output_format?: 'png' | 'jpeg' | 'webp'; strength?: number; /** Data addresses. */ images?: string[] }
+/** What the library keeps: pictures of the Playground, and what models made in chats. */
+export type MadeKind = 'image' | 'artifact';
+export interface MadeFile { /** Inside the folder of the library. */ path: string; type: string; bytes: number; /** What the person called it. */ name?: string; /** Of a version. */ at?: number; by?: string; mine?: boolean }
+export interface Made {
+  id: string; /** When it was changed last. */ at: number; /** When it was made. */ began?: number; kind: MadeKind; star: boolean;
+  prompt: string;
+  /** Its name at that time. The model may be gone since then. */
+  model: string;
+  /** What is needed to make it again, such as size, steps and seed. */
+  settings: Record<string, string | number | boolean>;
+  by: 'app' | 'api'; ms: number;
+  /** The chat it comes from. It may be gone since then. */
+  chat?: string;
+  /** Of an artifact, its versions: the last one is the newest. */
+  files: MadeFile[];
+  /** What went in: pictures and texts. */
+  inputs: MadeFile[];
+}
+export interface KeptArtifact { name: string; text: string; /** What it is a version of, when it was opened from the library. */ id?: string; /** The person wrote this version. */ mine?: boolean; chat: string; model: string; /** What was asked for. */ prompt: string; /** Texts and pictures that came with the question. */ given?: { name: string; text: string }[]; images?: string[] }
+/** What is being made now. */
+export interface Making {
+  state: 'waiting' | 'loading' | 'working'; kind: MadeKind; modelId: string;
+  on: 'gpu' | 'cpu' | null;
+  /** Steps. Null while nobody can count them. */
+  done: number | null; of: number | null;
+  /** What it does, in the word of the engine. */
+  stage?: string;
+  /** A small picture of how it looks by now, as a data address. */
+  preview?: string;
+  began: number;
+}
+/** What the library shows. */
+export interface Shown { kind?: MadeKind; /** How it is shown, such as 'page'. */ look?: string; search?: string; star?: boolean; before?: number; most?: number }
+
 export interface Calls extends AgentCalls {
   /** Opens the folder with the files of the log. */
   openLogs(): Promise<void>;
@@ -612,7 +743,48 @@ export interface Calls extends AgentCalls {
   renameChat(id: string, title: string): Promise<void>;
   removeChat(id: string): Promise<void>;
   /** Saves a text in the folder for downloads, and tells where. */
-  saveFile(name: string, text: string): Promise<string>;
+  saveFile(name: string, text: string, as?: 'base64'): Promise<string>;
+  /** Makes a PDF from a page and tells where it is. Only the window of the app can do that. */
+  printFile(name: string, html: string): Promise<string>;
+  /** Gives the address of a page of a model, which is locked up there. It lasts for a few pages more. */
+  preview(html: string): Promise<string>;
+  /** Puts something that a model made into the library. The same name in the same chat is the next version. */
+  keepArtifact(made: KeptArtifact): Promise<void>;
+  /** What the library holds, the newest first. */
+  library(shown: Shown): Promise<Made[]>;
+  /** One thing of the library, however old it is. */
+  madeById(id: string): Promise<Made | null>;
+  /** Saves a task, after the same check as below. */
+  saveTask(task: Task): Promise<Task>;
+  removeTask(id: string): Promise<void>;
+  checkTask(task: Task): Promise<TaskIssue[]>;
+  /** Runs it now, whatever its time is. */
+  runTask(id: string): Promise<TaskRun>;
+  stopTask(run: string): Promise<void>;
+  /** The answer to a run that asks: now, or not at all. */
+  answerTask(run: string, now: boolean): Promise<void>;
+  removeTaskRun(id: string): Promise<void>;
+  /** Gives the document or the log of a run another name. */
+  renameTaskFile(id: string, what: 'file' | 'log', name: string): Promise<void>;
+  /** Everything that a run did, as a file in the folder for downloads. */
+  taskLog(id: string): Promise<string>;
+  /** Fills in a task from words, or changes one. Nothing is saved. */
+  writeTask(words: string, task: Task): Promise<Task>;
+  /** Pages of Hugging Face with image models that run here. */
+  imageRepos(query: string): Promise<ImageRepo[]>;
+  imageFiles(repo: string): Promise<ImageRepoFile[]>;
+  downloadImage(repo: string, file: string): Promise<void>;
+  removeImageModel(id: string): Promise<void>;
+  /** Makes images and puts them into the library. The answer comes when they are done. Null when they were stopped. */
+  makeImage(ask: ImageAsk): Promise<Made | null>;
+  stopImage(): Promise<void>;
+  /** The text of a file in the library. */
+  madeText(id: string, path: string): Promise<string>;
+  /** Saves a picture in the folder for downloads, and tells where. */
+  saveMade(id: string, path: string): Promise<string>;
+  starMade(id: string, on: boolean): Promise<void>;
+  /** Deletes them with their files. */
+  removeMade(ids: string[]): Promise<void>;
   /** The newest first. */
   ratings(): Promise<Rating[]>;
   /** Keeps what was thought of an answer. One for the same answer is replaced. */
